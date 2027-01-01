@@ -19,14 +19,15 @@ def run(*a, ok=True, wait=900):
     return (p.stdout + p.stderr).strip()
 
 GROUPS = max(1, FILES // 50)          # fifty test files each
-WIDE = shape != 'normal'
+WIDE, NODE, READS = shape.split('+')[0] != 'normal', shape.startswith('node'), 10 if shape.endswith('+few') else 1     # +few: one test in ten reads a file
 MODULES = 500 if WIDE else 150 * GROUPS
 def part(i): return f'packages/core/src/features/feature-number-{i // 10:03}/component-part-{i:04}.mjs'
 def up(t): return f"'{'../' * 5}{t}'"
 def write():
     files = {'.gitignore': 'node_modules/\n', 'vitest.config.mjs': 'export default { test: { include: ["test/*.test.mjs"], maxWorkers: 4 } };\n',
              'package.json': json.dumps(dict(name='reports-fixture', private=True, type='module', devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', '@vitest/coverage-v8': '5.0.3'})),
-             'squeal.config.json': json.dumps(dict(coverage=dict(enabled=not WIDE)))}
+             'squeal.config.json': json.dumps(dict(coverage=dict(enabled=not WIDE)) | (dict(nodeTest=[dict(name='app', include=['test/*.test.mjs'])]) if NODE else {}))}
+    if NODE: files['package.json'] = json.dumps(dict(name='reports-fixture', private=True, type='module')); del files['vitest.config.mjs']
     for c in range(10): files[f'src/common{c}.mjs'] = f'export const common{c} = {c};\nexport function plus{c}(x) {{ return x > {c} ? x + {c} : x; }}\n'
     for i in range(MODULES):
         files[part(i)] = f"import {{ plus{i % 10} }} from {up(f'src/common{i % 10}.mjs')};\nexport const v{i} = {i};\nexport function f{i}(x) {{ if (x === {i}) return plus{i % 10}(x); return x ? {i} : 0; }}\n"
@@ -36,8 +37,9 @@ def write():
         files[f'src/group{g:02}x{n}.mjs'] = f"import './shared{g:02}.mjs';\n" + ''.join(f"import {{ f{m} }} from '../{part(m)}';\n" if k == 0 else f"import '../{part(m)}';\n" for k, m in enumerate(own(g, n))) + f'export const index = {g};\nexport const call = (x) => f{own(g, n)[0]}(x);\n'
         files[f'src/shared{g:02}.mjs'] = f'export const shared = {g};\n'
         files[f'test/data/d{i:04}.json'] = json.dumps(dict(n=i)) + '\n'
-        files[f'test/f{i:04}.test.mjs'] = f"import {{ readFileSync }} from 'node:fs';\nimport {{ expect, it }} from 'vitest';\nimport {{ index, call }} from '../src/group{g:02}x{n}.mjs';\nimport {{ shared }} from '../src/shared{g:02}.mjs';\n" \
-            f"it('f{i:04} index', () => {{ call(1); expect(index + shared).toBe({2 * g}); }});\nit('f{i:04} data', () => expect(JSON.parse(readFileSync('test/data/d{i:04}.json', 'utf8')).n).toBe({i}));\n"
+        files[f'test/f{i:04}.test.mjs'] = f"import {{ readFileSync }} from 'node:fs';\nimport {{ expect, it }} from '{'../src/expect.mjs' if NODE else 'vitest'}';\nimport {{ index, call }} from '../src/group{g:02}x{n}.mjs';\nimport {{ shared }} from '../src/shared{g:02}.mjs';\n" \
+            f"it('f{i:04} index', () => {{ call(1); expect(index + shared).toBe({2 * g}); }});\n" + (i % READS == 0) * f"it('f{i:04} data', () => expect(JSON.parse(readFileSync('test/data/d{i:04}.json', 'utf8')).n).toBe({i}));\n"
+    if NODE: files['src/expect.mjs'] = "import assert from 'node:assert';\nexport { test as it } from 'node:test';\nexport const expect = (a) => ({ toBe: (b) => assert.strictEqual(a, b) });\n"
     for p, t in files.items():
         (one / p).parent.mkdir(parents=True, exist_ok=True); (one / p).write_text(t)
 def make():
@@ -45,7 +47,7 @@ def make():
     for d in (H / '.config/squeal', H / 'there', B / 'tmp', B / 'run', one): d.mkdir(parents=True)
     (B / 'run').chmod(0o700)
     (H / 'ssh').write_text('#!/bin/sh\nset -eu\nHOME="${0%/*}/there"\nexport HOME\ncd "$HOME"\nfor cmd; do :; done\nexec sh -c "$cmd"\n'); (H / 'ssh').chmod(0o755)
-    write(); run('npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
+    write(); NODE or run('npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
     run('git', 'init', '-q', '-b', 'main'); run('git', 'add', '.'); run('git', 'commit', '-qm', 'first')
     if REMOTE:
         run('cp', '-al', one / 'node_modules', H / 'there/node_modules')
@@ -131,7 +133,7 @@ def whole(label, program, rnd):
     rec = None
     if PERF:
         pids = [str(p) for p, v in procs().items() if v[0] == 'daemon']
-        rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '199', '-g', '-o', f'/home/runner/perf-{shape}.data', '-p', ','.join(pids)])
+        rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '199', '-g', '-o', f'/home/runner/perf-{shape}-{label}.data', '-p', ','.join(pids)])
         time.sleep(1)
     with Phase('run of all', program, label, rnd): say(run(*sq, 'run', '--all', '--wait', '800000', ok=False)[-160:].replace('\n', ' | '))
     if rec: sp.run(['sudo', 'pkill', '-INT', 'perf']); rec.wait()
