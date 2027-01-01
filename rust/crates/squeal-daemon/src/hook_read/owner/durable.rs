@@ -10,9 +10,17 @@ use squeal_store::repos::KEY_REVISION;
 /// This worktree's own facts, and the walk of each file as last published.
 pub(super) struct Mark {
     own: [u8; 32],
-    /// None: the projection used no walk, so no list of a peer can change what
-    /// it says. In a used store they are 74 MB (032-706).
-    walks: Option<Vec<Walk>>,
+    lists: Lists,
+}
+
+/// Decided by what reads the lists, `scan` or `keys`, never by what the message
+/// says in the end.
+enum Lists {
+    /// The text of each was read, also where nothing was found in it.
+    Read(Vec<Walk>),
+    /// None was, so no other text can change a word of the message. Only which
+    /// files have one: in a used store the texts are 74 MB (032-706).
+    Unread(Vec<bool>),
 }
 
 enum Walk {
@@ -43,23 +51,23 @@ impl Mark {
     }
 
     fn matches(&self, now: &Self, passes: impl Fn(&Walk, &Walk) -> bool) -> bool {
-        let walks = match (&self.walks, &now.walks) {
-            (None, None) => true,
-            (Some(read), Some(now)) => {
+        let lists = match (&self.lists, &now.lists) {
+            (Lists::Unread(had), Lists::Unread(have)) => had == have,
+            (Lists::Read(read), Lists::Read(now)) => {
                 read.len() == now.len()
                     && (read.iter().zip(now))
                         .all(|(a, b)| a.trusted() == b.trusted() || passes(a, b))
             }
             _ => false,
         };
-        self.own == now.own && walks
+        self.own == now.own && lists
     }
 
     /// The same facts as they are now.
     pub(super) fn again(&self, tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Self> {
-        match &self.walks {
-            Some(_) => scan(tx, wt, e, None),
-            None => keys(tx, wt, e),
+        match &self.lists {
+            Lists::Read(_) => scan(tx, wt, e, None),
+            Lists::Unread(_) => keys(tx, wt, e),
         }
     }
 }
@@ -138,21 +146,27 @@ fn changed() -> Error {
     Moved::sql("inventory changed")
 }
 
-/// Without the walks: that the keys are those of the publication.
+/// That the keys are those of the publication, without the text of any list.
+/// Whether a file has one is in the index of its table.
 fn keys(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
     let own = own(tx, wt)?;
     let mut q = tx.prepare(&format!(
-        "SELECT k.project,k.path,k.key,{KEY_REVISION} FROM test_file_keys k
-        WHERE k.worktree_id=?1 ORDER BY k.project,k.path"
+        "SELECT k.project,k.path,k.key,{KEY_REVISION},
+        EXISTS(SELECT 1 FROM test_files t WHERE t.project=k.project AND t.path=k.path)
+        FROM test_file_keys k WHERE k.worktree_id=?1 ORDER BY k.project,k.path"
     ))?;
     let mut rows = q.query([wt])?;
+    let mut have = Vec::with_capacity(e.files.len());
     for f in &e.files {
-        listed(rows.next()?.ok_or_else(changed)?, 3, f, e)?;
+        let row = rows.next()?.ok_or_else(changed)?;
+        listed(row, 3, f, e)?;
+        have.push(row.get(4)?);
     }
-    match rows.next()? {
-        Some(_) => Err(changed()),
-        None => Ok(Mark { own, walks: None }),
+    if rows.next()?.is_some() {
+        return Err(changed());
     }
+    let lists = Lists::Unread(have);
+    Ok(Mark { own, lists })
 }
 
 /// The row of this file, as the engine published it.
@@ -269,6 +283,6 @@ fn scan(
     if rows.next()?.is_some() {
         return Err(changed());
     }
-    let walks = Some(walks);
-    Ok(Mark { own, walks })
+    let lists = Lists::Read(walks);
+    Ok(Mark { own, lists })
 }

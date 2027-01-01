@@ -1,19 +1,66 @@
 //! 032-706: a new turn leaves the results that the hooks before it decoded.
 use super::*;
 
-impl Pair {
-    fn prompts(&self) -> Option<String> {
-        let interactive = Event::Prompt { interactive: true };
-        let hook = event(Harness::ClaudeCode, "main", None, interactive);
-        let reply = call(&self.f, &self.id, hook.clone()).unwrap();
-        if let Reply::Answer {
-            report: Some(r), ..
-        } = &reply
-        {
-            vote(&self.f, &self.id, &hook, r.clone(), true);
-        }
-        news(reply)
+const MAIN: &str = "s";
+const PROMPT: Event = Event::Prompt { interactive: true };
+const STOP: Event = Event::Stop {
+    active: false,
+    guarded: false,
+};
+
+/// The message of one hook of `session`, which arrives.
+pub(in super::super) fn says(p: &Pair, session: &str, hook: Hook) -> Option<String> {
+    let hook = Hook {
+        session: session.into(),
+        ..hook
+    };
+    let reply = p.here(&hook).unwrap();
+    let Reply::Answer { answer, report, .. } = reply else {
+        panic!("expected an answer")
+    };
+    if let Some(report) = report {
+        vote(&p.f, &p.id, &hook, report, true);
     }
+    match answer {
+        Answer::Context(text) | Answer::Block(text) => Some(text.as_str().unwrap().into()),
+        _ => None,
+    }
+}
+
+fn at(p: &Pair, session: &str, now: Event) -> Option<String> {
+    says(p, session, event(Harness::ClaudeCode, "main", None, now))
+}
+
+fn starts(p: &Pair, session: &str) -> String {
+    let source = Some(squeal_json::JsString::from("startup"));
+    let origin = Origin::Start {
+        source: source.clone(),
+    };
+    let opened = disposition_in(&p.f, Harness::ClaudeCode, (session, "main"), origin);
+    let LifecycleReply::Opened(g) = opened.unwrap() else {
+        panic!("expected open")
+    };
+    let start = Event::Start { source };
+    says(
+        p,
+        session,
+        event(Harness::ClaudeCode, "main", Some(g), start),
+    )
+    .unwrap()
+}
+
+fn regressions(text: Option<String>) -> usize {
+    text.map_or(0, |t| t.matches("PASS -> FAIL").count())
+}
+
+/// A turn without news, whose results are decoded then.
+fn decoded() -> Pair {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    at(&p, MAIN, PROMPT);
+    assert_eq!(at(&p, MAIN, STOP), None);
+    p
 }
 
 /// Each prompt and each end of a turn dropped them, for every worktree of the
@@ -21,21 +68,73 @@ impl Pair {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_stop_of_a_later_turn_decodes_no_result() {
-    let p = Pair::new();
-    fixed(&p);
-    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
-    p.prompts();
-    assert_eq!(p.ends(), Ok(None));
+    let p = decoded();
     for turn in 0..3 {
         FETCHED.take();
-        assert_eq!(p.prompts(), None);
-        assert_eq!(p.ends(), Ok(None));
+        assert_eq!(at(&p, MAIN, PROMPT), None);
+        assert_eq!(at(&p, MAIN, STOP), None);
         assert_eq!(FETCHED.take(), 0, "turn {turn}");
     }
     // What a run stores in the turn is read and told, once.
-    p.prompts();
+    at(&p, MAIN, PROMPT);
     run(&p.f, &p.id, &again());
-    let told = p.ends().unwrap().expect("a failure");
-    assert_eq!(told.matches("PASS -> FAIL").count(), 1, "{told}");
+    assert_eq!(regressions(at(&p, MAIN, STOP)), 1);
     p.silent();
+}
+
+/// What one session was told is not what the other was.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn each_of_two_sessions_is_told_once_whatever_the_other_decoded() {
+    let p = decoded();
+    starts(&p, "t");
+    run(&p.f, &p.id, &again());
+    assert_eq!(regressions(at(&p, MAIN, PROMPT)), 1);
+    assert_eq!(at(&p, MAIN, STOP), None);
+    assert_eq!(regressions(at(&p, "t", PROMPT)), 1);
+    for session in ["t", MAIN] {
+        assert_eq!(at(&p, session, PROMPT), None, "{session}");
+        assert_eq!(at(&p, session, STOP), None, "{session}");
+    }
+}
+
+/// A session that starts again knows as little as a new one.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_session_that_starts_again_is_told_what_a_new_one_is_told() {
+    let p = decoded();
+    run(&p.f, &p.id, &again());
+    assert_eq!(regressions(at(&p, MAIN, PROMPT)), 1);
+    assert_eq!(at(&p, MAIN, STOP), None);
+    let reset = starts(&p, MAIN);
+    assert_eq!(reset, starts(&p, "new"));
+    run(&p.f, &p.id, PASS);
+    for session in [MAIN, "new"] {
+        let told = at(&p, session, STOP).expect("the fix");
+        assert_eq!(told.matches("FAIL -> PASS").count(), 1, "{told}");
+        assert_eq!(at(&p, session, STOP), None, "{session}");
+    }
+}
+
+/// Another process writes the store between two turns.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_later_turn_reads_what_another_process_wrote() {
+    let p = decoded();
+    starts(&p, "t");
+    run(&p.f, &p.id, &again());
+    // Decoded for the one session, and not told yet to the other.
+    assert_eq!(regressions(at(&p, MAIN, PROMPT)), 1);
+    assert_eq!(at(&p, MAIN, STOP), None);
+    let path = p.f.service.scratch.database(StoreKind::Main).unwrap();
+    let other = rusqlite::Connection::open(path).unwrap();
+    other.busy_timeout(Duration::from_secs(5)).unwrap();
+    let sql = "UPDATE known_states SET summary='from elsewhere' WHERE outcome='fail'
+        AND worktree_id=(SELECT id FROM worktrees WHERE root=?)";
+    let root = p.f.settings.root.to_str().unwrap();
+    assert_eq!(other.execute(sql, [root]).unwrap(), 1);
+    FETCHED.take();
+    let told = at(&p, "t", STOP).expect("the failure");
+    assert!(told.contains("from elsewhere"), "{told}");
+    assert!(FETCHED.take() > 0);
 }

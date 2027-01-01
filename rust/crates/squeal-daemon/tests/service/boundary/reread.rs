@@ -17,7 +17,7 @@ mod lost;
 #[path = "reread/once.rs"]
 mod once;
 #[path = "reread/quiet.rs"]
-mod quiet;
+pub(super) mod quiet;
 #[path = "reread/started.rs"]
 mod started;
 #[path = "reread/stop.rs"]
@@ -26,6 +26,8 @@ mod stop;
 mod taken;
 #[path = "reread/tool.rs"]
 mod tool;
+#[path = "reread/words.rs"]
+mod words;
 
 pub(super) const GIT: &str = r#"#!/bin/sh
 umask 077
@@ -54,7 +56,11 @@ struct Pair {
 
 impl Pair {
     fn new() -> Self {
-        let (f, id) = live_with(|s| {
+        Self::with(true)
+    }
+
+    fn with(code: bool) -> Self {
+        let (f, id) = live_as(code, |s| {
             s.git = s.root.parent().unwrap().join("git");
             fs::write(&s.git, GIT).unwrap();
             fs::set_permissions(&s.git, fs::Permissions::from_mode(0o700)).unwrap();
