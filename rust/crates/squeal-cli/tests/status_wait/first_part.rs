@@ -147,12 +147,16 @@ fn a_named_test_has_its_answer_before_the_rest_is_listed() {
             &["none.mjs"],
             &["."],
             &[X, "y.test.mjs"],
+            &["y.test.mjs"],
         ] {
             let (got, v, lines) = l.ask(args);
             assert_eq!(got, 3, "{args:?} {lines}");
             assert_eq!(v["selection"]["result"], "none");
             assert!(v["selection"]["othersListed"].is_null());
         }
+        // The time of these ran out. The next question right after them has its answer.
+        let (got, v, lines) = l.ask(&[X]);
+        assert_eq!(got, code, "{} {lines}", v["selection"]);
         // Until the rest is listed the answer is still the early one.
         l.signal("-CONT");
         until(|| !l.lists());
