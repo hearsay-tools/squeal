@@ -82,10 +82,10 @@ const LANES = {
         await sleep(3000);
         const used = meter.seconds();
         const daemon = meter.look().daemon;
-        await sleep(30_000);
+        await sleep(Number(process.env.SILENT ?? 30) * 1000);
         kit.cell("processor seconds in half a minute of writing, no edit", meter.seconds() - used);
         kit.cell("processor, of them the daemon", meter.look().daemon - daemon);
-        for (let n = 0; n < 8; n++) {
+        for (let n = 0; n < (process.env.SILENT ? 0 : 8); n++) {
           const i = 20 + Math.floor(n / 2);
           await edit(
             "edit until its result while a program writes",
@@ -114,7 +114,22 @@ const LANES = {
         }
         return null;
       };
-      if (process.env.ASK === "no") kit.cell("UNASKED seconds after the last write", await watch(200));
+      if (process.env.SILENT) {
+        let without = 0;
+        let before = "";
+        while (seconds(last) < 100) {
+          const all = await side.counts(first);
+          const { json } = await side.status(first, [plan.testPath(0)]);
+          const at = seconds(last);
+          const row = json?.testFiles ?? json?.selection?.testFiles;
+          const text = `${all?.passing === files} ${JSON.stringify(json?.selection?.testFiles?.[0]?.state ?? row)} ${json?.selection?.testFiles?.[0]?.reason ?? ""}`.slice(0, 300);
+          if (text !== before) console.log("TELLS", process.env.SIDE, at.toFixed(1), text);
+          before = text;
+          if (all?.passing !== files) without = at;
+          await sleep(400);
+        }
+        console.log("SILENT", process.env.SIDE, process.env.SILENT, without > 99 ? "no result within 100 s" : `last moment without a result ${without.toFixed(1)}`);
+      } else if (process.env.ASK === "no") kit.cell("UNASKED seconds after the last write", await watch(200));
       else {
         const asked = side.squeal(["run", "--all", "--wait", "200000"], { cwd: first, ms: 260_000 });
         kit.cell("ASKED seconds after the last write", await watch(200));

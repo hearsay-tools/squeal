@@ -1,0 +1,56 @@
+name: Probe 1394 silent
+on: {push: {branches: ['probe/1394-silent']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', GH_TOKEN: '${{ github.token }}', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, STAMP: 42c5c4bf2f27b14638229819ff1e3c0a6238b37d, REVIEWED: 38bfae1ebaf13c0c242b35dabac633ba1de52c25, FOLLOW: b6fdc92510e2a880708340c46bca963574cc29da}
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/p"; mkdir "$p"
+          bench/beta-check/load/package.sh "$STAMP" "$p/beta"
+          bench/beta-check/load/package.sh squeal--v0.1.812 "$p/stable"
+          git fetch -q --depth 1 origin "$BASE" "$STAMP" "$REVIEWED" "$FOLLOW"
+          git worktree add -q "$RUNNER_TEMP/src" "$REVIEWED"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          for side in reviewed follow; do
+            sha=$REVIEWED; [ $side = follow ] && sha=$FOLLOW
+            git -C "$RUNNER_TEMP/src" checkout -q -f "$sha"
+            git diff "$BASE" "$STAMP" | git -C "$RUNNER_TEMP/src" apply
+            (cd "$RUNNER_TEMP/src/rust" && rustup toolchain install && cargo build --release --locked -p squeal-cli)
+            cp -a "$p/beta" "$p/$side"; cp "$CARGO_TARGET_DIR/release/squeal" "$p/$side/bin/squeal"
+          done
+          sha256sum "$p"/*/bin/squeal || true
+          tar -C "$p" -czf "$RUNNER_TEMP/p.tgz" .
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: '${{ runner.temp }}/p.tgz', retention-days: 2, compression-level: 0}
+  silent:
+    needs: packages
+    name: silent ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {name: packages, path: '${{ runner.temp }}/got'}
+      - run: |
+          set -uo pipefail
+          grep -m1 'model name' /proc/cpuinfo
+          mkdir "$RUNNER_TEMP/p"; tar -C "$RUNNER_TEMP/p" -xzf "$RUNNER_TEMP/got/p.tgz"
+          mkdir -p "$HOME/deps/writer" "$RUNNER_TEMP/out"; echo '{"name":"p","private":true}' > "$HOME/deps/writer/package.json"
+          (cd "$HOME/deps/writer" && npm install --silent --no-audit --no-fund vitest@5.0.3)
+          export D17_CGROUP=/sys/fs/cgroup/d17
+          sudo mkdir -p "$D17_CGROUP/harness"; sudo chown -R "$(id -u):$(id -g)" "$D17_CGROUP"; echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
+          for SILENT in 33 63 93; do for SIDE in stable beta reviewed follow; do
+            export SILENT SIDE; echo "== $SILENT $SIDE"
+            arm=beta; [ $SIDE = stable ] && arm=stable
+            timeout 600 node bench/d17/scenes.mjs $arm "$RUNNER_TEMP/p/$SIDE" writer 400 "$RUNNER_TEMP/out/$SILENT$SIDE.json" || echo "ended with $?"
+          done; done
