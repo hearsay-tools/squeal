@@ -4,10 +4,11 @@ A published beta beside stable 0.1.812 on one machine, for D17 of spec 032: ever
 
 ```sh
 bench/d17/run.sh squeal--v0.2.0-beta.267                                        # every job; prints the table
+bench/d17/run.sh <40-character commit>                                          # a beta that is built but not published
 bench/d17/run.sh <beta tag> --lanes jest,pytest --files 60 --pairs 1 --start    # a quick look; only starts it
 ```
 
-It runs on GitHub's machines, at most three jobs at a time, never on the development host. Both sides are what users get: the plugin at the stable tag (`git archive`) and the beta's release archive.
+It runs on GitHub's machines, at most seven jobs at a time, never on the development host. Both sides are what users get: the plugin at the stable tag (`git archive`) and the beta's release archive.
 
 ## How it compares
 
@@ -30,7 +31,7 @@ It runs on GitHub's machines, at most three jobs at a time, never on the develop
 
 | Job | Files | Pairs |
 | --- | ---: | ---: |
-| Vitest 5 | 2,000 | 2, for the time it takes |
+| Vitest 5 | 2,000 | 3 |
 | Vitest 4.1, Jest, node:test, pytest | 100 | 3 |
 | `lint`: a lint check and two named check groups beside Vitest | 100 | 3 |
 | `beside`: a wait for one test while 200 others run | 220 | 3 |

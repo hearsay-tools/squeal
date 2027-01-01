@@ -1,16 +1,16 @@
 // The jobs of one run, for the workflow's matrix: `node jobs.mjs <run.json>` prints them as one line.
 import { readFileSync } from "node:fs";
 
-/** 2,000 test files in Vitest 5, as many as large repositories have; two pairs there for the time it takes. */
+/** 2,000 test files in Vitest 5, as many as large repositories have. The longest jobs come first. */
 export const JOBS = [
-  { lane: "vitest-5", files: 2000, pairs: 2 },
+  { lane: "vitest-5", files: 2000 },
+  { lane: "beside", files: 220 },
+  { lane: "writer", files: 1600 },
   { lane: "vitest-4", files: 100 },
   { lane: "jest", files: 100 },
   { lane: "node-test", files: 100 },
   { lane: "pytest", files: 100 },
   { lane: "lint", files: 100 },
-  { lane: "beside", files: 220 },
-  { lane: "writer", files: 1600 },
   { lane: "writes", files: 200 },
   { lane: "used", files: 2950, pairs: 1 },
   { lane: "docker-jest", files: 100 },

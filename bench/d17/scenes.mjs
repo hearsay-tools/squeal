@@ -44,24 +44,19 @@ const LANES = {
       }
     },
     async session() {
-      for (let n = 0; n < 6; n++) {
+      for (let n = 0; n < 3; n++) {
         put(first, "src/slow.js", `export const ms = ${1501 + n};\n`);
         await side.toolCall("Edit", "src/slow.js", first);
         await sleep(4000);
-        const i = 205 + Math.floor(n / 2);
-        const named = n % 2 === 0;
         const before = await kit.open(first);
-        const what = named ? "the test" : "the source file";
-        await edit(
-          `wait for ${what} while 200 others run`,
-          i,
-          named,
-          named ? ofTest(i) : ofSource(i),
-        );
+        const i = 205 + n;
+        await edit("wait for the test while 200 others run", i, true, ofTest(i));
+        await sleep(2000);
+        await edit("wait for the source file while 200 others run", i, false, ofSource(i));
         const after = await kit.open(first);
         if (!(before > 20 && after > 20))
           kit.note(`not beside 200: ${before} before, ${after} after`);
-        await kit.all(first, named ? 1 : 0, "after the 200");
+        await kit.all(first, 0, "after the 200");
       }
     },
   },
@@ -169,6 +164,8 @@ const LANES = {
         const i = 10 + Math.floor(n / 2);
         await edit("group after each edit, edit until its result", i, n % 2 === 0, ofTest(i));
       }
+      await side.stop(first); // what is still to tell keeps an agent from its pause, and then the group waits
+      await sleep(1500);
       for (let n = 0; n < 6; n++) {
         const i = files / 2 + 10 + Math.floor(n / 2);
         const broken = n % 2 === 0;
@@ -176,15 +173,14 @@ const LANES = {
         await side.toolCall("Edit", plan.modulePath(i), first);
         await sleep(2000);
         const from = now();
-        await side.stop(first);
+        const held = await side.stop(first);
         const ask = ["status", "--wait", "120000", plan.testPath(i)];
         const reply = await side.squeal(ask, { cwd: first, ms: 180_000 });
-        kit.cell(
-          `${broken ? "break" : "fix"}, group at Stop, from Stop until its result`,
-          seconds(from),
-        );
-        if (reply.code !== (broken ? 1 : 0))
-          kit.wrong("group at Stop", `exit ${reply.code} ${reply.text}`);
+        const right = reply.code === (broken ? 1 : 0);
+        const cell = `${broken ? "break" : "fix"}, group at Stop, from Stop until its result`;
+        kit.cell(cell, right ? seconds(from) : null);
+        if (!right)
+          kit.wrong("group at Stop", `exit ${reply.code} ${reply.text} Stop said: ${held}`);
         await sleep(1500);
       }
     },

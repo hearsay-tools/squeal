@@ -118,12 +118,18 @@ export class Kit {
   async all(cwd, failing, what) {
     const ask = ["run", "--all", "--wait", String(LONG)];
     const reply = await this.side.squeal(ask, { cwd, ms: LONG + 60_000 });
-    const ended = now();
+    const answered = now();
     let counts = null;
-    for (let tries = 0; tries < 40; tries++) {
+    // The command can answer before the last result, as after a test that wrote a file. Then the time is that of
+    // the first look that finds them all.
+    for (let tries = 0; now() - answered < 300_000; tries++) {
+      const looked = now();
       counts = await this.side.counts(cwd);
-      if (counts?.passing === this.total - failing && counts.failing === failing)
-        return { ok: true, ended };
+      if (counts?.passing === this.total - failing && counts.failing === failing) {
+        if (tries === 0) return { ok: true, ended: answered };
+        this.note(`${what}: \`run --all --wait\` answered ${round(seconds(answered))} s too early`);
+        return { ok: true, ended: looked };
+      }
       await sleep(250);
     }
     const seen = `exit ${reply.code} ${JSON.stringify(counts)}`;

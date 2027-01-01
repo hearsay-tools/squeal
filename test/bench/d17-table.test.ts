@@ -87,14 +87,14 @@ test("a wrong result stands above the table", () => {
 
 test("the run file chooses lanes, files and pairs, and never more pairs than a job takes", () => {
   expect(jobsOf({}).map((j: { lane: string; pairs: number }) => [j.lane, j.pairs])).toEqual([
-    ["vitest-5", 2],
+    ["vitest-5", 3],
+    ["beside", 3],
+    ["writer", 3],
     ["vitest-4", 3],
     ["jest", 3],
     ["node-test", 3],
     ["pytest", 3],
     ["lint", 3],
-    ["beside", 3],
-    ["writer", 3],
     ["writes", 3],
     ["used", 1],
     ["docker-jest", 3],

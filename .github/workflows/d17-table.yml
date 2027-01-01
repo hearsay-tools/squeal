@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the packages of a commit whose release is not out yet
 
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
@@ -50,7 +51,7 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 7
       matrix:
         job: ${{ fromJSON(needs.package.outputs.jobs) }}
     steps:
