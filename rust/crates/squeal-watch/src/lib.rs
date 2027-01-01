@@ -61,6 +61,25 @@ pub struct Entries {
     pub more: bool,
 }
 
+impl Entries {
+    fn enter(&mut self, name: PathBuf, kinds: Kinds) {
+        if self.names.len() == MAX_HINTS && !self.names.contains_key(&name) {
+            self.lost = true;
+            return;
+        }
+        let known = self.names.entry(name).or_default();
+        known.file |= kinds.file;
+        known.folder |= kinds.folder;
+    }
+    fn add(&mut self, old: Self) {
+        self.lost |= old.lost;
+        self.more |= old.more;
+        for (name, kinds) in old.names {
+            self.enter(name, kinds);
+        }
+    }
+}
+
 /// What came or went under one name.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Kinds {
@@ -157,14 +176,8 @@ impl Feed {
 
     /// An entry of the root itself came or went.
     pub fn entered(&mut self, name: &Path, folder: bool) {
-        let known = &mut self.entries.names;
-        if known.len() == MAX_HINTS && !known.contains_key(name) {
-            self.entries.lost = true;
-            return;
-        }
-        let kinds = known.entry(name.to_owned()).or_default();
-        kinds.file |= !folder;
-        kinds.folder |= folder;
+        let file = !folder;
+        self.entries.enter(name.to_owned(), Kinds { file, folder });
     }
 
     /// A read brings at most 512 events, and `drain` still needs room for its

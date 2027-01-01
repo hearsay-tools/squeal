@@ -8,6 +8,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod top;
+
 const FOLDERS: [&str; 10] = [
     "a", "a/b", "a/b/c", "a/b/c/d", "a/x", "out", "out/in", "e", "e/f", "gone",
 ];
@@ -67,7 +69,7 @@ impl Tree {
             fs::write(root.join(folder).join("file"), "x")?;
         }
         fs::create_dir(dir.join("meanwhile"))?;
-        fs::write(root.join(".gitignore"), "out/\n")?;
+        fs::write(root.join(".gitignore"), "out/\n*.tmp\n*.dir/\n")?;
         // Another process writes the program, or a child of another test could
         // hold it open while it is started.
         let program = format!(

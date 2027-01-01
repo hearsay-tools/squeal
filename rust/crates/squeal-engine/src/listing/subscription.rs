@@ -11,6 +11,14 @@ pub(super) struct Synced {
     folders: BTreeSet<PathId>,
 }
 
+/// What a look leaves behind, also one that failed.
+#[derive(Default)]
+pub(super) struct Around {
+    pub synced: Option<Synced>,
+    /// What the watch told it of the worktree itself.
+    pub top: Option<Entries>,
+}
+
 /// The next look starts anew, and knows nothing of what came and went.
 pub(super) fn failed(watch: &mut Watch) {
     watch.request_reconcile();
@@ -95,23 +103,32 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        let mut synced = self.synced.take();
+        let synced = self.synced.take();
         self.names = None;
         self.doubts_files |= !hints.paths.is_empty() || hints.lost.is_some();
         self.knows_files &= !self.doubts_files && watch.is_quiet();
         // Also if this look asks git: it counts from now on.
         self.doubts_files |= watch.take_unnamed();
         let asked = self.git_looks.get();
-        let pass = self.observe(ledger, watch, hints, now, created_at, &mut synced);
+        let mut around = Around { synced, top: None };
+        let pass = self.observe(ledger, watch, hints, now, created_at, &mut around);
+        let Around { synced, top: told } = around;
         self.knows_files = false;
         let mut pass = match pass {
             Ok(pass) => pass,
             Err(e) => {
                 self.doubts_files = true;
-                if repeats(hints, &e) {
-                    watch.lose_entries();
-                } else {
-                    failed(watch);
+                if !repeats(hints, &e) {
+                    watch.request_reconcile();
+                }
+                // Somebody wrote, and nothing was taken over: what came and went in
+                // the worktree itself is news for the next look. Else each look that
+                // failed would end the runs that list it, and the lists (032-1385).
+                let still = e.kind() == io::ErrorKind::WouldBlock && !watch.needs_rearm();
+                match told.filter(|_| still) {
+                    Some(told) => watch.return_entries(told),
+                    None if still => (),
+                    None => watch.lose_entries(),
                 }
                 return Err(e);
             }

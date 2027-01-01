@@ -679,6 +679,10 @@ if it is the first run that reported the listing.
   everything each time (032-762). On macOS it
   never tells one, since the system names a change later: there ignored entries
   refuse a run too.
+- The watch tells an entry once. A look that fails because somebody wrote gives
+  back what it was told (`Watch::return_entries`, 032-1385), for the next one. To
+  call the names moved after each such look ended the runs and the listing of every
+  test that lists the root.
 - A glob of a module, the runner's settings and a walk list the root with all
   names, as before: a glob loads ignored files too. If a file has both, its key
   has the full list alone.

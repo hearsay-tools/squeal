@@ -19,8 +19,8 @@ mod trees;
 pub(crate) use trees::There;
 mod views;
 pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
-use subscription::Synced;
 pub(crate) use subscription::repeats;
+use subscription::{Around, Synced};
 pub use top::Stamp;
 
 use crate::{
@@ -29,7 +29,7 @@ use crate::{
 };
 use git::{Repository, Status};
 use inspect::{Entry, Root};
-use squeal_watch::{Batch as Hints, Watch, WatchSpec};
+use squeal_watch::{Batch as Hints, Entries, Watch, WatchSpec};
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -387,8 +387,15 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        self.observe(ledger, watch, hints, now, created_at, &mut None)
-            .inspect_err(|_| subscription::failed(watch))
+        self.observe(
+            ledger,
+            watch,
+            hints,
+            now,
+            created_at,
+            &mut Around::default(),
+        )
+        .inspect_err(|_| subscription::failed(watch))
     }
 
     fn observe(
@@ -398,7 +405,10 @@ impl Listing {
         hints: &Hints,
         now: u64,
         created_at: i64,
-        synced: &mut Option<Synced>,
+        Around {
+            synced,
+            top: told_top,
+        }: &mut Around,
     ) -> io::Result<Pass> {
         let (mut status, membership) = self.membership(ledger)?;
         let full = self.full
@@ -596,7 +606,7 @@ impl Listing {
             opaque: std::mem::take(&mut status.excluded),
             nested: std::mem::take(&mut status.nested),
         });
-        let top = self.look_top(&root, &membership, &status.ignored, watch)?;
+        let top = self.look_top(&root, &membership, &status.ignored, watch, told_top)?;
         let batch = Batch {
             trigger,
             created_at,

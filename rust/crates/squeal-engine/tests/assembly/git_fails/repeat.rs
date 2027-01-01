@@ -8,17 +8,17 @@ use squeal_engine::assembly::FileStatus;
 /// not there. A look for the first of them asks git about it: that is the
 /// moment when the folder `data`, where the look was before, moves.
 fn rested(name: &str) -> Bed {
+    rested_and(name, "")
+}
+fn rested_and(name: &str, more: &str) -> Bed {
     let mut bed = Bed::rests(&format!("repeat-{name}"), false);
     for file in ["data/keep.txt", "third/x.txt", "fourth/x.txt"] {
         fs::create_dir_all(bed.t.0.join("repo").join(file).parent().unwrap()).unwrap();
         bed.t.write(file, "old");
     }
-    spec(
-        &bed.t,
-        "b.test.mjs",
-        "for(const f of ['data/maybe.txt','data/other.txt','data/never.txt'])fs.existsSync(f);
-        for(const f of ['third/x.txt','fourth/x.txt'])if(fs.readFileSync(f,'utf8')=='bad')throw Error(f);",
-    );
+    let reads = "for(const f of ['data/maybe.txt','data/other.txt','data/never.txt'])fs.existsSync(f);
+        for(const f of ['third/x.txt','fourth/x.txt'])if(fs.readFileSync(f,'utf8')=='bad')throw Error(f);";
+    spec(&bed.t, "b.test.mjs", &format!("{reads}{more}"));
     git(&bed.t, &["add", "-A"]);
     let by = ["-c", "user.name=x", "-c", "user.email=x"];
     git(&bed.t, &[&by[..], &["commit", "-qm", "x"]].concat());
@@ -103,6 +103,29 @@ fn a_failed_look_for_a_file_is_repeated_for_that_file() {
     assert_eq!(asked[..2], [false, false], "{asked:?}");
     assert_eq!(bed.e.status().hosts, hosts);
     assert_eq!(of_b(&bed).key, key);
+    compares(bed, Outcome::Pass, "nothing");
+}
+
+/// The names of the worktree itself did not move because a look failed. So its
+/// test is not listed again, and no look at everything closes such a listing.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_failed_look_says_nothing_of_the_names_of_the_worktree() {
+    let lists = "fs.readdirSync('.');";
+    let mut bed = rested_and("top", lists);
+    let number = bed.e.ledger().number();
+    disturbed(&mut bed, &["", ""]);
+    assert_eq!(whole(&bed), [false; 3]);
+    assert_eq!(bed.e.ledger().number(), number);
+    compares(bed, Outcome::Pass, "nothing");
+    // Somebody did write there, in the look that failed.
+    let mut bed = rested_and("top-came", lists);
+    disturbed(&mut bed, &["touch came; rm came", ""]);
+    let asked = whole(&bed);
+    assert!(
+        asked[..3] == [false; 3] && asked.contains(&true),
+        "{asked:?}"
+    );
     compares(bed, Outcome::Pass, "nothing");
 }
 
