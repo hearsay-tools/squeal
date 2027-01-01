@@ -27,6 +27,7 @@ mod readers;
 mod refused_start;
 mod relay;
 mod remote;
+mod restart;
 mod shared;
 mod taken_over;
 mod uncovered;
