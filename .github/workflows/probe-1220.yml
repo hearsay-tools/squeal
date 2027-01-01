@@ -1,0 +1,21 @@
+name: Probe planted record
+on: { push: { branches: ["probe/record-1418"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  perf:
+    strategy: { fail-fast: false, matrix: { k: [610] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-new, run-id: 53215438669, github-token: "${{ github.token }}" }
+      - run: |
+          set +e; sudo apt-get update -qq; sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1; sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          PERF=$RUNNER_TEMP/perf.data E=4 timeout 500 python3 plant2.py $PWD/out/squeal-new perf ${{ matrix.k }}
+          perf report -i $RUNNER_TEMP/perf.data --sort symbol --no-children -g none --percent-limit 1 --stdio 2>/dev/null | grep -v "^#" | head -45 | cut -c1-200
+          echo =====; perf report -i $RUNNER_TEMP/perf.data --sort symbol --children -g none --percent-limit 2 --stdio 2>/dev/null | grep -v "^#" | head -110 | cut -c1-240; true
