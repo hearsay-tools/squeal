@@ -11,9 +11,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: fix, sha: e304889e19144963352db36ecfdc95f50df18e47 }
-          - { name: no1310, sha: 871081c3c61440ec0fa42d2fff03b3b810c57849 }
-          - { name: line, sha: 96d0351285075f96a622a3659b72097962f75894 }
+          - { name: fix, sha: b6a9799ce3c19dd3291f98f033bf3c5f044f2793 }
     env: { TARGET: x86_64-unknown-linux-musl, BINARY: rust/target/x86_64-unknown-linux-musl/release/squeal }
     steps:
       - uses: actions/checkout@v4
@@ -48,3 +46,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "${{ matrix.name }}", path: bundles/squeal-linux-x64.tar.gz, retention-days: 5 }
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "b6a9799ce3c19dd3291f98f033bf3c5f044f2793", fetch-depth: 1, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: cargo clippy --locked -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings
+        working-directory: rust
+      - run: cargo test --locked --no-fail-fast -p squeal-engine
+        if: always()
+        working-directory: rust
