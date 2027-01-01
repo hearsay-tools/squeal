@@ -1,0 +1,32 @@
+name: Probe a named result while others land
+on: { push: { branches: ["probe/named-pairs-1395"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd rust; rustup toolchain install; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; cp target/debug/squeal ../squeal-proof
+      - uses: actions/upload-artifact@v4
+        with: { name: squeal-proof, path: squeal-proof, retention-days: 1 }
+  pairs:
+    needs: build
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { include: [ { files: 1600, v: "stable base proof", n: 3 }, { files: 5000, v: "stable base proof", n: 3 }, { files: 5000, v: "base proof", n: 6 }, { files: 5000, v: "proof base", n: 6 } ] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-proof }
+      - run: |
+          set +e; mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s
+          printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; sha256sum out/*; lscpu | grep "Model name"
+          o="${{ matrix.v }}"; for p in $(seq ${{ matrix.n }}); do for v in $o; do head -1 /proc/stat | cut -c1-90; timeout 300 python3 named1377.py $v ${{ matrix.files }} $p $PWD/out/squeal-$v; done; set -- $o; f=$1; shift; o="$* $f"; done; true
