@@ -46,3 +46,21 @@ pub(super) fn proves(obs: &Value, selected: &Selection) -> bool {
         && !selected.files.is_empty()
         && selected.files.iter().all(same)
 }
+
+/// Whether that still holds after the store was read. An edit that came meanwhile
+/// is caught as in any other look: by the disk for the named files, and for what
+/// they read by the daemon, which has taken note of it or has not yet heard of it.
+/// Its last word is at hand, so this waits for no step of the engine.
+pub(super) fn stands(
+    (live, by): (&Live, Instant),
+    (obs, status): (&Value, &Value),
+    (store, cut): (&Store, &Selection),
+) -> bool {
+    let same = |now: Value| {
+        let same = ["revision", "withdrawals", "conflict", "problem"];
+        same.iter().all(|k| now[*k] == obs[*k])
+    };
+    obs["revision"] == status["revision"]
+        && store.moved_on(cut, status) == Some(false)
+        && live.status(false, by).is_ok_and(same)
+}

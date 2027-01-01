@@ -360,9 +360,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         .all(|f| p["revision"] == f.row.revision)
             });
         let mut synced = checked && store.unchanged(&selected);
-        alone = by_name::proves(obs, &selected);
+        let proven = by_name::proves(obs, &selected);
+        alone = proven
+            && live
+                .as_ref()
+                .is_some_and(|l| by_name::stands((l, by), (obs, &status), (&store, &selected)));
         if alone {
             synced = true;
+        } else if proven {
+            // Something came meanwhile. Its own tests are listed first again.
+            refreshed = false;
         } else if !obs["named"].is_null() {
             // The store has another file or result by now. Ask for the whole list.
             names.clear();
