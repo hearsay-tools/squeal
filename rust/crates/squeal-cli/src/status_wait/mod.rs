@@ -375,6 +375,18 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             names.clear();
             refreshed = false;
         }
+        if named_wait && !synced && refreshed && yes(&obs["ready"]) && !selected.files.is_empty() && selected.files.iter().all(|f| f.state == Validity::Current)
+            && let Some(l) = &live
+        {
+            let t = Instant::now();
+            let whole = l.refresh(false, by);
+            let took = t.elapsed();
+            let t = Instant::now();
+            let memory = l.status(false, by);
+            let named = Instant::now();
+            let one = l.checkpoint(Checkpoint { files: [selected.files[0].row.test_file.path.to_string()].into(), selection: true, ..Checkpoint::default() }, by);
+            eprintln!("CMP whole={} ok={} ready={} memory={} ok={} checkpoint={} ok={} pass={}", took.as_millis(), whole.is_ok(), whole.as_ref().is_ok_and(|o| yes(&o["ready"])), (named - t).as_millis(), memory.is_ok(), named.elapsed().as_millis(), one.is_ok(), pass.elapsed().as_millis());
+        }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
         if synced

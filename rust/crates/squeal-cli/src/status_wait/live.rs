@@ -288,7 +288,7 @@ impl Live {
         self.rest.set(seen["rest"].as_i64());
         Ok(seen)
     }
-    fn refresh(&self, rest: bool, end: Instant) -> io::Result<Value> {
+    pub(super) fn refresh(&self, rest: bool, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| Request::Refresh {
             root,
             registration,
