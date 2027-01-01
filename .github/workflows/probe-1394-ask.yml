@@ -1,0 +1,151 @@
+name: Probe 1394 ask3
+on: {push: {branches: ['probe/1394-ask3']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0', GH_TOKEN: '${{ github.token }}', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, STAMP: 42c5c4bf2f27b14638229819ff1e3c0a6238b37d, HEAD94: 444776937159338ea439dc39c24819dfb61cdd65}
+jobs:
+  tests:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {what: twenty on 26, node: dev, part: twenty}
+          - {what: twenty on 22, node: floor, part: twenty}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HEAD94 }}'}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0', cache: pnpm}
+      - run: pnpm install --frozen-lockfile && echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: "0.12.2", enable-cache: true}
+      - run: uv python install 3.10 3.13
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; rustup toolchain install
+          dev=$(command -v node)
+          if [ ${{ matrix.node }} = dev ]; then p=$dev q=$FLOOR_NODE; else p=$FLOOR_NODE q=$dev; fi
+          echo "SQUEAL_NODE=$p" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$q" >> "$GITHUB_ENV"; "$p" --version
+          cargo build --locked -p squeal-cli
+      - name: The new tests many times
+        if: matrix.part == 'twenty'
+        working-directory: rust
+        run: |
+          set -uo pipefail
+          cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          cd crates/squeal-engine; all=0
+          for t in moving_folder:: listings::a_change_in_an_unnamed busy_folder::; do red=0
+            for n in $(seq 20); do "$program" $t --include-ignored --test-threads=2 > "$RUNNER_TEMP/said" 2>&1 || { red=$((red+1)); grep -E "^test .*FAILED|panicked|left|right" -A2 "$RUNNER_TEMP/said" | cut -c1-3000 | head -30; }; done
+            tail -3 "$RUNNER_TEMP/said"; echo "TWENTY $t red $red"; all=$((all+red))
+          done
+          [ $all = 0 ]
+      - name: Tests
+        if: matrix.part != 'twenty'
+        working-directory: rust
+        run: |
+          set -o pipefail
+          part=${{ matrix.part }}
+          case $part in
+            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${part#engine-}" ;;
+            cli) PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -p squeal-cli -- --ignored --test-threads=1 --skip daemon::remote::asleep:: ;;
+            plain) cargo test --locked --no-fail-fast -p squeal-engine -p squeal-cli ;;
+          esac 2>&1 | grep -vE "^test .* (ok|ignored.*)$" | cut -c1-3000
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: probe/1394-writer}
+      - run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/p"; mkdir "$p" "$RUNNER_TEMP/out"
+          bench/beta-check/load/package.sh "$STAMP" "$p/follow"
+          git fetch -q --depth 1 origin "$BASE" "$STAMP" "$HEAD94"
+          git worktree add -q "$RUNNER_TEMP/src" "$HEAD94"
+          cd "$RUNNER_TEMP/src/rust"; rustup toolchain install; cargo build --release --locked -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/out/head"
+          git -C "$GITHUB_WORKSPACE" diff "$BASE" "$STAMP" | git -C "$RUNNER_TEMP/src" apply
+          cargo build --release --locked -p squeal-cli; cp target/release/squeal "$p/follow/bin/squeal"
+          tar -C "$p" -czf "$RUNNER_TEMP/p.tgz" follow
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: '${{ runner.temp }}/p.tgz', retention-days: 2, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: bin-head, path: '${{ runner.temp }}/out', retention-days: 2}
+  scene:
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {include: [{n: 1, order: 'now head stable'}, {n: 2, order: 'stable now head'}, {n: 3, order: 'head stable now'}]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true, ref: probe/1394-scene}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          mkdir "$TMPDIR/stable"; git archive squeal--v0.1.812 | tar -x -C "$TMPDIR/stable"
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'bin-*', merge-multiple: true, path: '${{ runner.temp }}/got'}
+      - uses: actions/download-artifact@v4
+        with: {name: bin-now, github-token: '${{ github.token }}', run-id: 53186087046, path: '${{ runner.temp }}/got'}
+      - env: {PACKAGES: '${{ runner.temp }}/bins'}
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc
+          mkdir "$TMPDIR/bins"; cp "$TMPDIR/got/now" "$TMPDIR/got/head" "$TMPDIR/bins/"
+          printf '#!/bin/sh\nexec node %s/plugins/claude-code/dist/cli/squeal.mjs "$@"\n' "$TMPDIR/stable" > "$TMPDIR/bins/stable"
+          chmod +x "$TMPDIR"/bins/*
+          for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; timeout 1000 python3 -u .github/probe1394/scene.py $b || echo "SCENE $b ended red"; done
+  writer:
+    needs: packages
+    name: machine ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: {fail-fast: false, max-parallel: 1, matrix: {n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}}
+    steps:
+      - id: cpu
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          if grep -q Intel /proc/cpuinfo; then echo intel=yes >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.cpu.outputs.intel
+        with: {ref: probe/1394-writer}
+      - uses: actions/setup-node@v4
+        if: steps.cpu.outputs.intel
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        if: steps.cpu.outputs.intel
+        with: {name: packages, path: '${{ runner.temp }}/got'}
+      - if: steps.cpu.outputs.intel
+        run: |
+          set -uo pipefail
+          mkdir "$RUNNER_TEMP/p"; tar -C "$RUNNER_TEMP/p" -xzf "$RUNNER_TEMP/got/p.tgz"
+          mkdir -p "$HOME/deps/writer" "$RUNNER_TEMP/out"; echo '{"name":"p","private":true}' > "$HOME/deps/writer/package.json"
+          (cd "$HOME/deps/writer" && npm install --silent --no-audit --no-fund vitest@5.0.3)
+          export D17_CGROUP=/sys/fs/cgroup/d17
+          sudo mkdir -p "$D17_CGROUP/harness"; sudo chown -R "$(id -u):$(id -g)" "$D17_CGROUP"; echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
+          for round in 1 2 3 4 5; do export ASK=yes; [ $round -gt 3 ] && export ASK=no
+            echo "== round $round follow"
+            timeout 600 node bench/d17/scenes.mjs beta "$RUNNER_TEMP/p/follow" writer 1600 "$RUNNER_TEMP/out/$round.json" || echo "ended with $?"
+          done
