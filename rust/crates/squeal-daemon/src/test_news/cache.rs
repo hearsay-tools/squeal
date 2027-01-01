@@ -14,8 +14,6 @@ pub(crate) struct Epoch {
     /// Which commit of `images` this is.
     pub(super) commit: u64,
     pub(super) images: Arc<Images>,
-    /// Over every write that says what it touches.
-    pub(super) installs: Arc<super::changes::Installs>,
     base: OnceLock<Arc<Base>>,
     news: OnceLock<Arc<Cached>>,
     /// The finished read of an epoch before this one, with only writes to
@@ -441,7 +439,6 @@ impl Epoch {
             shared: self.shared.clone(),
             commit: self.commit + 1,
             images: self.images.clone(),
-            installs: self.installs.clone(),
             ..Self::default()
         };
         // Both are facts of one worktree's own results and keys.
@@ -475,7 +472,6 @@ impl Epoch {
                     } else {
                         next.shared
                     },
-                    installs: next.installs,
                     ..Self::default()
                 };
             }
@@ -485,7 +481,6 @@ impl Epoch {
                 return Self {
                     verified: next.verified,
                     shared: next.shared,
-                    installs: next.installs,
                     ..Self::default()
                 };
             }

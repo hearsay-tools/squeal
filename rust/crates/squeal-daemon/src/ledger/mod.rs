@@ -133,11 +133,6 @@ pub(crate) fn listed(tx: &Transaction<'_>, id: &str, revision: i64) -> Result<()
     Ok(())
 }
 
-/// Another one with each write of the rows that `rows` has, and with more.
-pub(crate) fn stamp(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> {
-    get(tx, &key(id, "stamp"))
-}
-
 fn key(id: &str, field: &str) -> String {
     format!("dev.ledger.{id}.{field}")
 }

@@ -78,16 +78,11 @@ impl Budget {
     pub fn charge(&mut self, n: usize) -> Result<()> {
         self.budget.charge(n)
     }
-    /// For a row that only its reader needs, and no guard compares.
-    pub(super) fn in_time(&self) -> Result<()> {
+    pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
         if over(self.by) {
             REFUSED.set(true);
             return Err(Error::InvalidQuery);
         }
-        Ok(())
-    }
-    pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
-        self.in_time()?;
         let Some(rows) = &mut self.recording else {
             return self.budget.row(&mut self.hash, row);
         };
