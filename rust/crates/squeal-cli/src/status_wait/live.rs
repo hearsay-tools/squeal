@@ -260,7 +260,13 @@ impl Live {
     /// so is each look after it: only then no host has to open (032-1264).
     /// With `names`, all of them files: an answer for these test files alone can
     /// come before the whole list. It is `named` in what this returns (032-1362).
-    pub(super) fn look(&self, refresh: bool, names: &[String], end: Instant) -> io::Result<Value> {
+    /// `waits`: for their results too, so they start first (032-1377).
+    pub(super) fn look(
+        &self,
+        refresh: bool,
+        (names, waits): (&[String], bool),
+        end: Instant,
+    ) -> io::Result<Value> {
         if self.rest.take().is_none() && !refresh {
             return self.status(false, end);
         }
@@ -271,6 +277,7 @@ impl Live {
                 root,
                 registration,
                 names: names.to_vec(),
+                waits,
             })?;
             let mut seen = reply["observation"].clone();
             if !reply["files"].is_null() {
