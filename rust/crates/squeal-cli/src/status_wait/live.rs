@@ -1,6 +1,6 @@
 //! All calls after discovery name both the clone incarnation and the root's registration.
 mod warmup;
-use crate::serving;
+use crate::{remote::owner::unlocked, serving};
 use squeal_daemon::{
     launch,
     scratch::Scratch,
@@ -69,12 +69,34 @@ pub(super) fn lives(root: &Path, e: &io::Error) -> bool {
         Err(e) => !gone(&e) && listens(root),
     }
 }
+/// How long a wait stays for a daemon that `passing` tells of. One in another
+/// runtime directory looks the same, and never listens here.
+const PASSING: Duration = Duration::from_secs(10);
+
+/// Whether a daemon is about to come or to leave, after a look that found none
+/// (`e`). Each holds its lock from before its program begins until it has ended,
+/// and listens only in between. One that serves no worktree here listens too, so
+/// it is not meant (032-1388).
+fn passing(root: &Path, e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    let Ok(layout) = Scratch::open_live(root) else {
+        return false;
+    };
+    let absent = match e.kind() {
+        NotConnected => true,
+        NotFound | ConnectionRefused => !socket::listens(&layout),
+        _ => false,
+    };
+    absent && matches!(unlocked(layout.lifetime_lock()), Ok(false))
+}
+
 /// A daemon that can prove that it does not serve this worktree does so at once.
 const LOOK: Duration = Duration::from_millis(100);
 
 impl Live {
     pub(super) fn discover(root: &Path, end: Instant) -> io::Result<Self> {
         let mut by = end.min(Instant::now() + super::SETTLE);
+        let passed = Instant::now() + PASSING;
         loop {
             let unanswered = match Self::observe(root, by) {
                 Ok((live, _)) => return Ok(live),
@@ -84,16 +106,17 @@ impl Live {
             // The socket answers before the writers and initial root
             // are ready. Keep waiting while a daemon is there, without
             // waiting out a long --wait on a missing or stopped daemon.
-            if !gone(&unanswered) {
+            if !gone(&unanswered) || (Instant::now() < passed && passing(root, &unanswered)) {
                 by = end.min(Instant::now() + super::SETTLE);
-            }
-            // Another look would only be cut short, and say less than this one.
-            if Instant::now() + serving::AGAIN >= by {
-                return Err(unanswered);
             }
             std::thread::sleep(
                 Duration::from_millis(40).min(by.saturating_duration_since(Instant::now())),
             );
+            // Another look would only be cut short, and say less than this one:
+            // the time that ran out is then no sign that a daemon is there.
+            if Instant::now() + serving::AGAIN >= by {
+                return Err(unanswered);
+            }
         }
     }
     /// A plain presence probe never resumes a registration.
