@@ -296,6 +296,13 @@ pub struct Index {
     pub(super) beyond: HashSet<PathId>,
 }
 
+impl FileKey {
+    /// Does its test list this folder?
+    pub(crate) fn lists(&self, dir: Option<PathId>) -> bool {
+        self.listings.iter().any(|(listed, _)| *listed == dir)
+    }
+}
+
 impl Index {
     pub(crate) fn release_closures(&mut self) {
         for project in self.projects.values_mut() {

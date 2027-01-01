@@ -33,7 +33,32 @@ pub(crate) fn repeats(hints: &Hints, e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::WouldBlock && !hints.reconcile && hints.lost.is_none()
 }
 
+/// So many ignored folders may come in hidden ones before the watch is told.
+const MORE: usize = 64;
+
 impl Synced {
+    /// 032-1394. Ignored folders come and go in a folder that moves all the time.
+    /// To tell the watch of each would end it each time. It may tell too much
+    /// without that, and never too little: git lists nothing in what it leaves out.
+    fn excludes(
+        &self,
+        listing: &Listing,
+        ledger: &Ledger,
+        now: &BTreeSet<PathBuf>,
+        members: &[PathId],
+    ) -> bool {
+        let hidden = |dir: &&PathBuf| listing.is_hidden_in(ledger, dir);
+        let listed = |dirs: &[&PathBuf]| {
+            let mut names = members.iter().filter_map(|&id| ledger.paths().resolve(id));
+            !dirs.is_empty() && names.any(|name| dirs.iter().any(|dir| path(name).starts_with(dir)))
+        };
+        let left: Vec<_> = self.excluded.difference(now).collect();
+        self.excluded == *now
+            || now.difference(&self.excluded).take(MORE + 1).count() <= MORE
+                && now.difference(&self.excluded).all(|dir| hidden(&dir))
+                && left.iter().all(hidden)
+                && !listed(&left)
+    }
     pub(super) fn new(
         listing: &Listing,
         ledger: &Ledger,
@@ -53,12 +78,13 @@ impl Synced {
         listing: &Listing,
         ledger: &Ledger,
         excluded: &BTreeSet<PathBuf>,
+        members: &[PathId],
         rules: &Rules,
     ) -> bool {
         // Changing extras always replaces registration, even on a revert.
         Arc::ptr_eq(&self.registration, &listing.registration)
             && Arc::ptr_eq(&self.owner, ledger.owner())
-            && self.excluded == *excluded
+            && self.excludes(listing, ledger, excluded, members)
             && self.links == rules.links
             && self.folders == rules.folders
     }

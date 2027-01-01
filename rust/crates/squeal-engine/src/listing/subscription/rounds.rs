@@ -225,13 +225,20 @@ impl Tree {
     }
 }
 
-fn rounds(name: &str, mut seed: u64) -> io::Result<()> {
+/// `hidden`: these folders move all the time, and no look lists them (032-1394).
+fn rounds(name: &str, mut seed: u64, hidden: &[&str]) -> io::Result<()> {
     let mut next = move |below: usize| {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         (seed >> 33) as usize % below
     };
     let mut tree = Tree::new(name)?;
     let root = tree.dir.join("repo");
+    for dir in hidden {
+        let dir = tree.ledger.intern(dir.as_bytes())?;
+        tree.listing.hide(Some(dir));
+    }
+    tree.watch.request_reconcile();
+    tree.follow();
     let mut size = 1;
     for round in 0..50 {
         // Half of it happens in one folder, so most looks have walked there.
@@ -286,6 +293,12 @@ fn rounds(name: &str, mut seed: u64) -> io::Result<()> {
         tree.follow();
         tree.check(&format!("{round}: {first:?}, then {during:?}"));
     }
+    if !hidden.is_empty() {
+        tree.listing.restless = Default::default();
+        tree.watch.request_reconcile();
+        tree.follow();
+        tree.check("they are listed again");
+    }
     println!("{} failed, {} repeated", tree.failed, tree.repeated);
     assert!(tree.failed > 10 && tree.repeated > 5);
     Ok(())
@@ -293,13 +306,21 @@ fn rounds(name: &str, mut seed: u64) -> io::Result<()> {
 
 #[test]
 fn a_look_that_failed_and_its_repeat_miss_nothing() -> io::Result<()> {
-    rounds("1", 1385)
+    rounds("1", 1385, &[])
 }
 #[test]
 fn nor_with_other_changes() -> io::Result<()> {
-    rounds("2", 2770)
+    rounds("2", 2770, &[])
 }
 #[test]
 fn nor_with_others_again() -> io::Result<()> {
-    rounds("3", 4155)
+    rounds("3", 4155, &[])
+}
+#[test]
+fn nor_in_a_hidden_folder() -> io::Result<()> {
+    rounds("4", 1394, &["a", "out"])
+}
+#[test]
+fn nor_below_a_folder_that_is_listed() -> io::Result<()> {
+    rounds("5", 2788, &["a/b", "e", "out/in"])
 }

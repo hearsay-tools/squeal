@@ -287,6 +287,16 @@ impl Scheduler {
         }
     }
 
+    /// What refused the runs of this file is over (032-1394), so it starts anew.
+    /// A file that runs only when somebody asks still waits for that.
+    pub fn end_rest(&mut self, id: FileId) {
+        let entry = self.files.get_mut(&id);
+        let resting = |e: &&mut Entry| e.rest.is_some_and(|rest| rest != Rest::Asked);
+        if let Some(entry) = entry.filter(resting) {
+            entry.wake();
+        }
+    }
+
     /// Repeated env-only writes will not settle by waiting longer. A new
     /// key or an explicit request wakes the file as usual.
     pub fn wait_for_edit(&mut self, id: FileId) {
