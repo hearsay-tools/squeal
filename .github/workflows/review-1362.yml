@@ -1,0 +1,41 @@
+name: Review 1362
+on: { push: { branches: ['probe/review-1362-*'] } }
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  BASE: be3dde3c03a5c64a7d1fe4c803f7772f90430798
+  LAST: 473b759b23f4a835eb8b3daeec40fabd2ba96f2e
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: astral-sh/setup-uv@v6
+      - name: Build both
+        run: |
+          cp trace.py timed.py "$TMPDIR"
+          build() { git checkout -q -f --detach "$1"; git rev-parse HEAD; python "$TMPDIR/trace.py" $3; (cd rust; cargo build --locked -q --release -p squeal-cli) || return 1; cp rust/target/release/squeal "$TMPDIR/$2"; }
+          build "$LAST" head fix && build "$BASE" base
+      - name: A slow part after the store was read
+        run: |
+          go() { timeout 420 python "$TMPDIR/timed.py" "$1" "$TMPDIR/$3" "$2" > "$TMPDIR/out.$1.$4" 2>&1 || echo "FAILED $*"; }
+          PROBE_PAUSE2=400 go head first head slow & PROBE_PAUSE2=400 go base whole base slow & wait
+          PROBE_PAUSE2=400 PROBE_LOOK=1 go fix first head slow
+          head -c 60000 "$TMPDIR"/out.*.slow
+      - name: A large worktree without any pause
+        run: |
+          export WIDE=5000 OFFSETS=-10,30,100 RANDOM_N=12 WORK=1
+          timeout 500 python "$TMPDIR/timed.py" head "$TMPDIR/head" first || echo FAILED
+          timeout 300 python "$TMPDIR/timed.py" base "$TMPDIR/base" whole || echo FAILED
