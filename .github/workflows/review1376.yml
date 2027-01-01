@@ -1,0 +1,104 @@
+name: Review1376
+on:
+  push:
+    branches: ['probe/review-1376-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [5169ab7a29f7f23efb590e1fc60bca006b4e781d]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.sha }}
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -euxo pipefail
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- busy::commit::told:: --include-ignored --nocapture --test-threads=1
+          D=crates/squeal-daemon/tests
+          cat >> "$D/service/boundary/busy/commit.rs" <<'RS'
+          fn review_call(f:&Fixture,t:&Tree,id:&str,event:Event) -> String {
+              let mut hook=super::event(Harness::ClaudeCode,"main",None,event);
+              hook.session=id.into();
+              let mut reply=t.hook(f,&hook);
+              while let Ok(Reply::Pending {wait,retry_ms})=reply {
+                  thread::sleep(Duration::from_millis(retry_ms.into()));
+                  reply=t.hook(f,&Hook{action:Action::Poll(wait),..hook.clone()});
+              }
+              let Ok(Reply::Answer{report,answer,..})=reply else {return format!("REFUSED {:?}",reply.err())};
+              if let Some(report)=report {t.accept(f,&hook,report);}
+              match answer { Answer::Context(x)|Answer::Block(x)=>x.as_str().unwrap().into(),_=>String::new() }
+          }
+          fn review_tool(f:&Fixture,t:&Tree,id:&str) -> String {review_call(f,t,id,Event::PostToolBatch{edited:true})}
+          fn review_stored(f:&Fixture,head:&str)->bool {
+              writer::snapshot(&f.service.scratch,StoreKind::Main,|tx|tx.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'commit-reports:%' AND json_extract(value,'$.seen')=?)",[head],|r|r.get::<_,bool>(0))).unwrap()
+          }
+          #[test]
+          #[ignore]
+          fn review1376_stop() {
+              for delay in [".68", ".85", "1.25"] {
+                  let mut f=Fixture::new();let root=f.settings.root.clone();let home=root.parent().unwrap().join("lane");
+                  files(&root,&["app"]);lane(&mut f.settings,home.clone(),peer_config());
+                  let config=root.join("squeal.config.json"); let source=fs::read_to_string(&config).unwrap();
+                  fs::write(&config,source.replace(r#""at":"edit""#,r#""at":"commit""#)).unwrap();
+                  repo::git(&root,&["add","."]);repo::git(&root,&["commit","-qm","initial"]);
+                  f.settings.git=home.join("review-git");
+                  let text=format!("#!/bin/sh\nif [ \"$1\" = ls-tree ] && [ \"$4\" = --full-tree ]; then echo 1 >> ../lane/started; /bin/sleep {delay}; fi\nexec /usr/bin/git \"$@\"\n");
+                  fs::write(&f.settings.git,text).unwrap();
+                  fs::set_permissions(&f.settings.git,fs::Permissions::from_mode(0o700)).unwrap();
+                  let id=f.register();let t=Tree{root,home,id,session:"s".into()};t.introduce(&f);
+                  let h=t.handle(&f);let before=h.last().unwrap().revision;
+                  fs::write(t.home.join("fails"),"a.test.mjs").unwrap();
+                  fs::write(t.root.join("a.test.mjs"),format!("{PASS}// new failure")).unwrap();
+                  wait(||h.last().is_ok_and(|o|o.revision>before && o.ready && !o.running));
+                  repo::git(&t.root,&["commit","-qam","break"]);
+                  let hash=squeal_presence::read_git_head(&t.root).unwrap().unwrap();
+                  let start=Instant::now();let elapsed=||start.elapsed().as_millis();
+                  let failure=||writer::snapshot(&f.service.scratch,StoreKind::Main,|tx|tx.query_row("SELECT count(*) FROM known_states WHERE outcome='fail' AND validity='current'",[],|r|r.get::<_,i64>(0))).unwrap();
+                  for step in 0..4 {
+                      if step==1 {thread::sleep(Duration::from_millis(32));}
+                      if step==3 {thread::sleep(Duration::from_millis(2400));}
+                      let start=elapsed();let event=if step==2{Event::Stop{active:false,guarded:false}}else{Event::PostToolBatch{edited:true}};
+                      let text=review_call(&f,&t,"s",event);
+                      println!("STOP {delay} #{step} started={start} end={} read={} saved={} fail={} text={text:?}",elapsed(),t.home.join("started").exists(),review_stored(&f,&hash),failure());
+                  }
+                  println!("STOP {delay} new={:?}",review_tool(&f,&t,"new"));
+              }
+          }
+          RS
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- review1376_stop --ignored --nocapture --test-threads=1
