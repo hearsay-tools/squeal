@@ -7,6 +7,7 @@ import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { FileImports } from "../../core/types/runner.js";
+import { askedAtOnce, meetsTransform } from "./disk-moment.js";
 import { environmentPackage, moduleLoads } from "./loads.js";
 
 /** Files reached from some entry files through the transform graph. */
@@ -122,12 +123,14 @@ export async function importClosure(
   const entrySet = new Set(entries);
   const virtual = new Set<string>();
   let untold = false;
+  const there = askedAtOnce();
 
   const through = async (id: string): Promise<void> => {
     if (virtual.has(id)) return;
     virtual.add(id);
     const code = await transformOf(project, id);
     if (code === null) return;
+    meetsTransform(code);
     const deps = (code.deps ?? []).map((dep) => [dep, depPaths(dep, id, project)] as const);
     // The packages and builtins of a virtual module are in no list.
     untold ||= deps.some(([dep, paths]) => isUntold(dep, paths.length > 0, aliasesOf(project)));
@@ -136,13 +139,13 @@ export async function importClosure(
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
     if (files.has(file) || missing.has(file)) return;
-    if (!existsSync(file)) {
+    if (!there(file)) {
       missing.add(file);
       return;
     }
     files.add(file);
     if (file.includes("node_modules")) return;
-    const hop = targetsNow(await importsOf(project, file));
+    const hop = targetsNow(await importsOf(project, file), there);
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
     untold ||= hop.untold;
@@ -167,7 +170,7 @@ export async function directImports(
 ): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
-  const hop = targetsNow(await moduleImports(project, file));
+  const hop = targetsNow(await moduleImports(project, file), existsSync);
   for (const target of hop.targets) {
     (existsSync(target) ? files : missing).add(target);
   }
@@ -272,10 +275,15 @@ function addName(specifier: string, bare: string[], builtins: string[]): boolean
 /**
  * The hop as the disk is now. A walk never takes this answer from another one: a
  * file can come, go or stand before another while the walks go on, and the key
- * would not name what it brings (row 032-1379).
+ * would not name what it brings (row 032-1379). `there` is the walk's own look
+ * at the disk, which it remembers for a moment (`askedAtOnce`, row 032-1410).
  */
-function targetsNow({ file, hop, served, requires }: ModuleImports): ImportTargets {
-  const gone = new Set([...served.keys()].filter((path) => !existsSync(path)));
+function targetsNow(
+  { file, transform, hop, served, requires }: ModuleImports,
+  there: (file: AbsolutePath) => boolean,
+): ImportTargets {
+  if (transform !== null) meetsTransform(transform);
+  const gone = new Set([...served.keys()].filter((path) => !there(path)));
   if (gone.size === 0 && requires.length === 0) return hop;
   const withPublic = (files: readonly AbsolutePath[]) =>
     files.flatMap((path) => {
