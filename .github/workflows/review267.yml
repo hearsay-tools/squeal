@@ -1,0 +1,47 @@
+name: Review 267 share
+on: {push: {branches: [probe/review-267-share]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  story:
+    strategy: {fail-fast: false, max-parallel: 1, matrix: {what: [stable,head]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true}
+      - run: |
+          test "$(git rev-parse HEAD^)" = a0e5bf3fc10b80b45aa33dfbc04213c0b07ca426
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch -q --depth 1 origin 042cc93be8878074695c64b251ac18cdcd730684
+          mkdir "$TMPDIR/prev"
+          git archive 042cc93be8878074695c64b251ac18cdcd730684 plugins/claude-code/dist | tar -x -C "$TMPDIR/prev"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53129896224
+          pattern: pair-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR"/bins/*
+          sha256sum "$TMPDIR"/bins/*
+          "$TMPDIR/bins/head" --version
+          "$TMPDIR/bins/base" --version
+          echo "PACKAGES=$TMPDIR/bins" >> "$GITHUB_ENV"
+      - run: |
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          mkdir "$TMPDIR/stable"; git archive squeal--v0.1.812 | tar -x -C "$TMPDIR/stable"
+          printf '#!/bin/sh\nexec node %s/plugins/claude-code/dist/cli/squeal.mjs "$@"\n' "$TMPDIR/stable" > "$TMPDIR/bins/stable"
+          chmod +x "$TMPDIR/bins/stable"; "$TMPDIR/bins/stable" --version
+      - run: python3 -u .github/share.py ${{ matrix.what }}
