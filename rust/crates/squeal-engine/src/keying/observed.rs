@@ -51,6 +51,8 @@ pub(super) struct Reads {
     pub paths: BTreeSet<PathId>,
     /// Reported names that no path of a worktree can have, such as `../x`.
     pub unnamed: BTreeSet<String>,
+    /// Which of `paths` a run loaded. One that is not in `paths` is only kept:
+    /// the walk of the run named it, here or in another worktree (032-1347).
     pub modules: BTreeSet<PathId>,
     /// Modules from outside the worktree, by their real paths (032-880).
     pub outside: BTreeSet<String>,
@@ -215,10 +217,10 @@ impl Keying {
                         continue;
                     }
                     let id = ledger.intern(p.as_bytes())?;
-                    reads.paths.insert(id);
-                    if matches!(field, "modules" | "direct") {
-                        reads.modules.insert(id);
-                    }
+                    match field {
+                        "modules" | "direct" => reads.modules.insert(id),
+                        _ => reads.paths.insert(id),
+                    };
                 }
             }
             for p in strings(&row["forgotten"], "paths")? {
@@ -424,7 +426,11 @@ impl Keying {
             }
             held.paths.extend(&names);
             let mut grew = grow(&mut held.unnamed, reads.unnamed);
-            grew |= grow(&mut held.modules, reads.modules);
+            // A mark counts from when its file is an input by a run.
+            let marked = |p: &PathId| held.modules.contains(p);
+            grew |= names.iter().any(marked)
+                || (reads.modules.iter()).any(|p| held.paths.contains(p) && !marked(p));
+            held.modules.extend(reads.modules);
             let new: Vec<_> = reads.outside.difference(&held.outside).cloned().collect();
             grew |= !new.is_empty() && led(ledger, &new);
             held.outside.extend(new);

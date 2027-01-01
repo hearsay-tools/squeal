@@ -142,7 +142,7 @@ fn repo(of: Of, beside: Beside) -> (Repo, &'static str, &'static str) {
     (repo, x, y)
 }
 
-fn jest(home: &Path) -> PathBuf {
+pub(super) fn jest(home: &Path) -> PathBuf {
     let tmp = home.join("tmp");
     fs::create_dir(&tmp).unwrap();
     let install =

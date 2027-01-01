@@ -1,8 +1,9 @@
 //! Engine observations kept out of the offline fixture shared with daemon_service.
 use super::*;
 
-/// What the first run read. Its result is stored, or refused and run again.
-pub(super) fn learned(e: &mut WorktreeEngine, stored: bool) -> squeal_json::Value {
+/// What the first run read beyond the `walk` of its key (032-1347). Its result
+/// is stored, or refused and run again.
+pub(super) fn learned(e: &mut WorktreeEngine, stored: bool, walk: &[String]) -> squeal_json::Value {
     let mut observation = None;
     until(|| {
         e.step(0, 1000).unwrap();
@@ -22,7 +23,13 @@ pub(super) fn learned(e: &mut WorktreeEngine, stored: bool) -> squeal_json::Valu
             let raw = e.pending_kit_report().unwrap();
             assert_eq!(raw["end"], "completed");
             let learned = e.learned().unwrap();
-            assert_eq!(raw["observed"], learned["observed"]);
+            let rows = raw["observed"].as_array().unwrap();
+            assert_eq!(rows.len(), 1, "{raw}");
+            let mut row = rows[0].as_object().unwrap().clone();
+            let read = rows[0]["paths"].as_array().unwrap().iter();
+            let beyond = read.filter(|p| !walk.iter().any(|w| Some(w.as_str()) == p.as_str()));
+            row.insert("paths", beyond.cloned().collect::<Vec<_>>());
+            assert_eq!(learned["observed"], squeal_json::array![row]);
             observation = Some(learned.clone());
         }
         e.ack(id).unwrap();

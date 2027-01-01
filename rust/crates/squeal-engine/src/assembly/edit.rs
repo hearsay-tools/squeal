@@ -317,7 +317,11 @@ impl WorktreeEngine {
         file: &TestFileRef,
         path: PathId,
     ) -> bool {
-        !key.declared.contains(&path) || self.keying.observed_path(&self.ledger, file, path)
+        // No run records what the walk has already.
+        let walked = |i: &crate::keying::Imports| i.path == path;
+        !key.declared.contains(&path)
+            || key.imports.iter().flat_map(|i| i.iter()).any(|i| walked(i))
+            || self.keying.observed_path(&self.ledger, file, path)
     }
 
     // Cut only edit misses, never a promotion or group.

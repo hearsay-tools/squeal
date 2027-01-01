@@ -10,7 +10,7 @@ use removal::{Removal, Worktree, registered};
 use rusqlite::OptionalExtension;
 use squeal_store::StoreKind::{Code, Lint, Main};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     io,
     sync::{Arc, atomic::Ordering::Relaxed},
     thread::{self, JoinHandle},
@@ -18,6 +18,7 @@ use std::{
 };
 mod aging;
 mod daily;
+mod record;
 pub(crate) mod removal;
 
 const FIRST: Duration = Duration::from_mins(1);
@@ -60,6 +61,8 @@ struct Cleaner<'a> {
     /// Since when no moment was free.
     since: Instant,
     way: Arc<Way>,
+    /// How long the record of each project was after the last look, and when.
+    briefed: HashMap<String, (i64, Instant)>,
     /// Keys of the next read. Less after one that gave way.
     page: usize,
 }
@@ -82,6 +85,7 @@ impl<'a> Cleaner<'a> {
             aged: None,
             since: Instant::now(),
             way: service.registry.lock().unwrap().way.clone(),
+            briefed: HashMap::new(),
             page: aging::PAGE,
         }
     }
@@ -109,6 +113,7 @@ impl<'a> Cleaner<'a> {
         if self.aged.is_none_or(|at| at.elapsed() >= HOUR) && self.claim()? {
             self.since = Instant::now();
             self.aged = Some(self.since);
+            self.brief()?;
             self.age()?;
         }
         Ok(())
