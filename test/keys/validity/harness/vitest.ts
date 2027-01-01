@@ -355,6 +355,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     hook.started,
     teardown.listener,
     host,
+    input.hostAgain,
   );
   const reports: RunReport[] = [];
   const rechecks: unknown[] = [];

@@ -163,7 +163,9 @@ fn a_generator_that_writes_after_the_read() {
         }
         let file = live.0.status().files.remove(0);
         eprintln!("{name}: loads at {at:?}; {} {:?}", file.current, file.known);
-        assert!(at.len() <= 8, "{name}: {at:?}");
+        // What moves after the load can be an edit too, so it has more at once.
+        let most = if name == "at once" { 8 } else { 13 };
+        assert!(at.len() <= most, "{name}: {at:?}");
         if name == "at once" {
             assert!(!file.current);
             assert!(format!("{:?}", file.known).contains("data/made.json"));
@@ -215,4 +217,30 @@ fn an_edit_beside_the_load() {
         assert_eq!(live.rest(), 0, "{name}");
         live.0.shutdown().unwrap();
     }
+}
+
+/// Somebody works at it: each edit has its result, and none waits for a pause.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn edits_one_after_another() {
+    let code = "const word=fs.readFileSync('data/word.txt','utf8');process.env.WORD_1360=word;";
+    let t = fixture("made-edits", &config(code));
+    t.write("data/word.txt", "none");
+    let mut live = Live::start(&t);
+    live.ends(&Outcome::Pass);
+    for n in 0..7 {
+        let (word, wanted) = match n % 2 {
+            0 => ("bad", Outcome::Fail),
+            _ => ("none", Outcome::Pass),
+        };
+        let (before, start) = (loads(&t), Instant::now());
+        t.write("data/word.txt", word);
+        live.ends(&wanted);
+        let (took, made) = (start.elapsed(), loads(&t) - before);
+        eprintln!("edit {n}: {took:?}, {made} loads");
+        assert_eq!(made, 1, "edit {n}");
+        // The first pause would be 2 s, beside about one for the start.
+        assert!(took < Duration::from_secs(10), "edit {n}: {took:?}");
+    }
+    live.0.shutdown().unwrap();
 }

@@ -145,6 +145,51 @@ export default function () {
   },
   {
     kind: "adapter:vitest",
+    name: "two hosted projects that each make the file that they read (row 032-1360)",
+    why: "032-1360: each load of the two moves what the first one read, so no process would find it as it was; in the second process the key says what each read found, and an edit of the configuration asks for it anew",
+    input: {
+      ...input({
+        ".env.production.local": "OTHER=1\n",
+        "vitest.config.ts": `import fs from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+try { fs.readFileSync(join(import.meta.dirname, ".env.production.local")); } catch {}
+createRequire(import.meta.url)("./config/kept.cjs");
+export default { test: { projects: ["./vitest.one.config.ts", "./vitest.two.config.ts"] } };
+`,
+        "config/kept.cjs":
+          'require("node:fs").readFileSync(require("node:path").join(__dirname, "../data/word.txt"));\n',
+        "data/word.txt": "one",
+        ...Object.fromEntries(
+          ["one", "two"].map((name) => [
+            `vitest.${name}.config.ts`,
+            `import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { join } from "node:path";
+const made = join(import.meta.dirname, "data/made.txt");
+const late = join(import.meta.dirname, "data/late.txt");
+fs.existsSync(late);
+const write = "const [, file, text] = process.argv; require('fs').writeFileSync(file, text)";
+for (const file of [made, late]) execFileSync(process.execPath, ["-e", write, file, "${name}"]);
+fs.readFileSync(made);
+export default { test: { name: "${name}", include: ["*.test.ts"] } };
+`,
+          ]),
+        ),
+      }),
+      closures: [{ ...TEST, project: "one" }],
+      closuresAfter: {
+        edits: [{ path: "vitest.config.ts", text: "export default {};\n" }],
+        closures: [{ ...TEST, project: "" }],
+      },
+      runs: [],
+      hostWithDeniedEnv: ".env.production.local",
+      hostAgain: true,
+      observe: true,
+    },
+  },
+  {
+    kind: "adapter:vitest",
     name: "a project without env files (row 032-1096)",
     why: "032-1096: the env files that could be there are named beside the environment and in no hash, so the key stays",
     input: input({}),

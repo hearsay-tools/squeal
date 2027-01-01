@@ -6,8 +6,10 @@
 use super::*;
 use crate::revision::Content;
 
-/// So many starts in a row follow at once.
+/// So many starts in a row follow at once when files moved as they loaded.
 const AT_ONCE: u32 = 3;
+/// And so many when that was later: somebody can be at work on such a file.
+const EDITS_AT_ONCE: u32 = 8;
 /// Something moved so soon after a start: the start can have moved it.
 const SOON_MS: u64 = 10_000;
 const PAUSE_MS: u64 = 2_000;
@@ -18,6 +20,8 @@ const LONGEST_MS: u64 = 300_000;
 pub(super) struct Reloads {
     /// So many in a row, each soon after the one before.
     row: u32,
+    /// Of these, the last ones in which files moved as they loaded.
+    unsure: u32,
     /// The last hosts said from their start that files moved meanwhile.
     moved: bool,
     /// Runs on such a host were refused, and nothing else need be wrong.
@@ -36,6 +40,11 @@ impl Reloads {
             return false;
         }
         (self.since, self.moved) = (Some(now), moved);
+        self.unsure = if moved {
+            self.unsure.saturating_add(1)
+        } else {
+            0
+        };
         !moved && std::mem::take(&mut self.refused)
     }
     /// Nothing is worth a start until the next hosts, which are near.
@@ -46,12 +55,13 @@ impl Reloads {
         if self.due.is_none() {
             let since = *self.since.get_or_insert(now);
             if now.saturating_sub(since) >= SOON_MS {
-                self.row = 0;
+                (self.row, self.unsure) = (0, 0);
             }
-            let pause = match self.row.checked_sub(AT_ONCE) {
+            let pause = |row: u32, at_once: u32| match row.checked_sub(at_once) {
                 None => 0,
                 Some(n) => (PAUSE_MS << n.min(16)).min(LONGEST_MS),
             };
+            let pause = pause(self.row, EDITS_AT_ONCE).max(pause(self.unsure, AT_ONCE + 1));
             self.due = Some(now.saturating_add(pause));
         }
     }
@@ -67,7 +77,7 @@ impl Reloads {
     pub fn edited(&mut self, now: u64) {
         let of_start = |since| now.saturating_sub(since) < SOON_MS;
         if self.due.is_some() && !self.since.is_some_and(of_start) {
-            (self.row, self.due) = (0, Some(now));
+            (self.row, self.unsure, self.due) = (0, 0, Some(now));
         }
     }
     /// The process that starts next follows one in whose start files moved.
@@ -128,13 +138,12 @@ impl WorktreeEngine {
 mod tests {
     use super::*;
 
-    /// Each start is asked for the next one after `ms`.
-    fn starts(ms: u64, until: u64) -> Vec<u64> {
+    /// Each start is asked for the next one after `ms`, and says what it is given.
+    fn starts(ms: u64, until: u64, unsure: impl Fn(usize) -> bool) -> Vec<u64> {
         let (mut r, mut now, mut at) = (Reloads::default(), 0, vec![]);
         while now < until {
-            r.since.get_or_insert(now);
-            let asked = now + ms;
-            r.ask(asked);
+            r.seen(now, unsure(at.len()));
+            r.ask(now + ms);
             now = r.due.unwrap();
             assert!(r.begins(now));
             at.push(now);
@@ -143,25 +152,35 @@ mod tests {
     }
     #[test]
     fn starts_that_do_not_last_get_rarer() {
-        let at = starts(1_000, 60_000);
+        let at = starts(1_000, 60_000, |_| true);
         assert_eq!(
             at,
             [1_000, 2_000, 3_000, 6_000, 11_000, 20_000, 37_000, 70_000]
         );
         // At least every five minutes, and never an overflow.
-        let all = starts(1_000, 100_000_000);
+        let all = starts(1_000, 100_000_000, |_| true);
         let gaps = all.windows(2).map(|w| w[1] - w[0]);
         assert_eq!(gaps.max(), Some(LONGEST_MS + 1_000));
     }
     #[test]
+    fn edits_one_after_another_start_at_once_but_not_without_end() {
+        // One of them is saved while the process loads.
+        for unsure in [usize::MAX, 4] {
+            let at = starts(1_500, 60_000, |n| n == unsure);
+            let gaps: Vec<_> = at.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(gaps[..7].iter().all(|gap| *gap == 1_500), "{gaps:?}");
+            assert_eq!(gaps[7..10], [3_500, 5_500, 9_500]);
+        }
+    }
+    #[test]
     fn an_edit_of_somebody_starts_at_once() {
-        let at = starts(SOON_MS, 200_000);
+        let at = starts(SOON_MS, 200_000, |_| false);
         assert!(at.windows(2).all(|w| w[1] - w[0] == SOON_MS), "{at:?}");
     }
     #[test]
     fn asked_twice_it_keeps_its_moment() {
         let mut r = Reloads {
-            row: 4,
+            unsure: 5,
             since: Some(0),
             ..Default::default()
         };
