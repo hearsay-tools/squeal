@@ -60,3 +60,33 @@ fn what_is_due_always_has_a_time_to_look_again() {
     let hour = Duration::from_secs(3600);
     assert_eq!(again(at(5), at(10), at(99), hour), at(699));
 }
+
+#[test]
+fn git_is_asked_less_and_less_often_while_it_fails() {
+    let pauses = |every| {
+        let mut last = None;
+        let mut all = vec![];
+        for _ in 0..7 {
+            let pause = Pause::after(last.take(), "a", Duration::from_secs(every));
+            assert!(!pause.over(Instant::now()) && pause.over(pause.until));
+            all.push(pause.length.as_secs());
+            last = Some(pause);
+        }
+        all
+    };
+    assert_eq!(pauses(30), [30, 60, 120, 240, 480, 600, 600]);
+    assert_eq!(pauses(1), [1, 2, 4, 8, 16, 32, 64]);
+    assert_eq!(pauses(3600)[0], 600);
+}
+
+#[test]
+fn the_pause_of_something_else_is_the_first_again() {
+    let every = Duration::from_secs(30);
+    let mut last = None;
+    let of = ["a", "a", "a", "b", "b", "a"];
+    let lengths = of.map(|of| {
+        let pause = Pause::after(last.take(), of, every);
+        last.insert(pause).length.as_secs()
+    });
+    assert_eq!(lengths, [30, 60, 120, 30, 60, 30]);
+}

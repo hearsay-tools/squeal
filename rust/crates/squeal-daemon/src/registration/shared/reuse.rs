@@ -14,6 +14,10 @@ pub(super) struct Last {
     pace: Option<Pace>,
     /// Since when, or from when on, files are due that no take has served.
     due: Option<Instant>,
+    /// Git did not say what the commit of this export has (032-1349).
+    unread: Option<Pause>,
+    /// The remote, its branch and the merge base, as Git last said.
+    pub(super) start: Option<(String, String, String)>,
 }
 struct Served {
     /// The import, and the lists that were compared with it.
@@ -59,6 +63,28 @@ fn again(due: Instant, began: Instant, now: Instant, every: Duration) -> Instant
     now + (now - began).saturating_mul(REST).max(every).min(IDLE.1)
 }
 
+/// Git failed. It is asked again at `until`, each time after twice the pause.
+pub(super) struct Pause {
+    /// What it did not tell. The pause is for that alone.
+    pub of: String,
+    pub until: Instant,
+    length: Duration,
+}
+impl Pause {
+    pub fn after(last: Option<Self>, of: &str, every: Duration) -> Self {
+        let last = last.filter(|p| p.of == of);
+        let length = last.map_or(every, |p| p.length * 2).min(IDLE.1);
+        Self {
+            of: of.to_owned(),
+            until: Instant::now() + length,
+            length,
+        }
+    }
+    pub fn over(&self, now: Instant) -> bool {
+        self.until <= now
+    }
+}
+
 /// What differs here from a commit: each file, and each folder with other names.
 struct Edits(HashSet<String>);
 impl Edits {
@@ -75,12 +101,39 @@ impl Work<'_> {
     pub(super) fn served(&self, id: String, waiting: HashSet<TestFileRef>) {
         let lists = self.input.lists.clone();
         let mut last = self.input.last.lock().unwrap();
+        if waiting.is_empty() {
+            last.unread = None;
+        }
         last.served = Some(Served { id, lists, waiting });
         last.due = None;
     }
+    /// The files of `commit` are due until Git lists them. `hash`: its export.
+    pub(super) fn unread(&self, commit: &str, hash: &str) {
+        let mut last = self.input.last.lock().unwrap();
+        let before = last.unread.take();
+        let first = before.as_ref().is_none_or(|p| p.of != hash);
+        let pause = Pause::after(before, hash, self.input.every);
+        last.due = Some(pause.until);
+        last.unread = Some(pause);
+        drop(last);
+        if first {
+            self.note(&format!(
+                "could not list the files of {commit}; tests run here as before"
+            ));
+        }
+    }
+    /// What this look did not serve waits for `at`.
+    pub(super) fn later(&self, at: Instant) {
+        let due = &mut self.input.last.lock().unwrap().due;
+        if due.is_some_and(|due| due <= self.began) {
+            *due = Some(at);
+        }
+    }
     /// Nothing is due, or nobody has it.
     pub(super) fn settled(&self) {
-        self.input.last.lock().unwrap().due = None;
+        let mut last = self.input.last.lock().unwrap();
+        last.due = None;
+        last.unread = None;
     }
     pub(super) fn failed(&self) {
         self.input.last.lock().unwrap().due = Some(self.began);
@@ -116,25 +169,31 @@ impl Work<'_> {
                 let mut rows = stmt.query([self.input.id.as_str(), own])?;
                 let mut mine = false;
                 let mut compared = HashMap::new();
+                let mut unread = HashSet::new();
                 while let Some(row) = rows.next()? {
                     mine = true;
-                    if row
-                        .get::<_, Option<String>>(3)?
-                        .is_some_and(|s| s != "list" && s != "unlisted")
-                    {
+                    let f = TestFileRef::new(row.get::<_, String>(0)?, row.get::<_, String>(1)?);
+                    if of.is_some_and(|of| !of.contains(&f)) {
                         continue;
                     }
-                    let f = TestFileRef::new(row.get::<_, String>(0)?, row.get::<_, String>(1)?);
-                    if of.is_none_or(|of| of.contains(&f)) {
-                        compared.insert(f, row.get::<_, String>(2)?);
+                    match row.get::<_, Option<String>>(3)?.as_deref() {
+                        None | Some("list" | "unlisted") => {
+                            compared.insert(f, row.get::<_, String>(2)?);
+                        }
+                        // Git had not listed the commit, so nothing was compared.
+                        Some("commit") => {
+                            unread.insert(f);
+                        }
+                        Some(_) => (),
                     }
                 }
                 if mine {
                     // Never start a new environment-specific id with a partial
                     // export when only the file-only CLI id had a comparison.
                     let lists = &self.input.lists;
-                    let due =
+                    let mut due =
                         transfer::moved(tx, compared, |f| lists.paths(f)).map_err(take::sql)?;
+                    due.extend(unread);
                     return Ok((own == id || due.is_empty()).then_some(due));
                 }
             }
@@ -156,6 +215,13 @@ impl Work<'_> {
         };
         if moved.as_ref().is_some_and(HashSet::is_empty) {
             self.settled();
+            return Ok(true);
+        }
+        if !first
+            && let Some(pause) = &self.input.last.lock().unwrap().unread
+            && pause.of == hash
+            && !pause.over(self.began)
+        {
             return Ok(true);
         }
         // Until a take completes, whatever happens to this one.
