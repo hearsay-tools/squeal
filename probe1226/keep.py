@@ -6,7 +6,12 @@ p = d + 'test_news/images.rs'; s = open(p).read()
 head, body = s.split('#[derive(Default)]\npub(crate) struct Images', 1)
 n = len(re.findall(r'\bUNREAD\b', body)); assert n >= 4, n
 body = re.sub(r'\bUNREAD\b', 'unread()', body)
-head += '''fn secs(name: &str) -> Option<Duration> { std::env::var(name).ok()?.parse().ok().map(Duration::from_secs_f64) }
+head += '''fn secs(name: &str) -> Option<Duration> {
+    let dir = std::path::Path::new("/home/runner/keep-settings");
+    let value: f64 = std::fs::read_to_string(dir.join(name)).ok()?.trim().parse().ok()?;
+    let _ = std::fs::write(dir.join(format!("seen-{name}")), value.to_string());
+    Some(Duration::from_secs_f64(value))
+}
 fn unread() -> Duration { static S: std::sync::OnceLock<Duration> = std::sync::OnceLock::new(); *S.get_or_init(|| secs("PROBE_UNREAD").unwrap_or(UNREAD)) }
 fn rest() -> Option<Duration> { static S: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new(); *S.get_or_init(|| secs("PROBE_REST")) }
 static ENDED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());

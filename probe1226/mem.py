@@ -41,6 +41,7 @@ class Top(threading.Thread):
             pid = pid or daemon()
             if pid: m = rss(pid); t.whole = max(t.whole, m); t.since = max(t.since, m)
             time.sleep(.02 if pid else .2)
+SETTINGS = Path('/home/runner/keep-settings')
 def median(v): v = sorted(v); return v[len(v) // 2]
 def start(pack, **more):
     env.update(more)
@@ -58,8 +59,9 @@ def stop(pack):
     end = time.monotonic() + 30
     while time.monotonic() < end and daemon(): time.sleep(.2)
 def bench(label, pack, more, rnd):
-    for k in ('PROBE_UNREAD', 'PROBE_REST'): env.pop(k, None)
-    top = Top(); start(pack, **more); calm(2); pid = daemon(); first = round(top.whole); top.since = 0; r = dict(build=label, round=rnd, size=size, calm=round(rss(pid)))
+    shutil.rmtree(SETTINGS, ignore_errors=True); SETTINGS.mkdir()
+    for k, v in more.items(): (SETTINGS / k).write_text(v)
+    top = Top(); start(pack); calm(2); pid = daemon(); first = round(top.whole); top.since = 0; r = dict(build=label, round=rnd, size=size, calm=round(rss(pid)))
     s = [(w, str(uuid.uuid4())) for w in roots]; said = 0
     for w, i in s: hook(pack, w, i, 'SessionStart', source='startup')
     def each(event, gap=0, **data):
@@ -84,7 +86,11 @@ def bench(label, pack, more, rnd):
         hook(pack, *s[0], 'UserPromptSubmit', prompt='x'); hook(pack, *s[0], 'Stop', stop_hook_active=False); time.sleep(1); r['after'][wait] = round(rss(pid))
     prompt(); r['stop_without_a_tool'] = median(halt()); time.sleep(3)
     prompt(); tool(); time.sleep(25); v = halt(); r |= dict(stop_25s_after_the_last_tool=median(v), most=max(v))
-    top.ends = True; r |= dict(highest_start=first, highest_work=round(top.since), highest=round(top.whole)); r['messages'] = said; say(json.dumps(r))
+    top.ends = True; r |= dict(highest_start=first, highest_work=round(top.since), highest=round(top.whole)); 
+    if rnd == 0: time.sleep(90); r['after90_without_any_hook'] = round(rss(pid))
+    seen = {k: (SETTINGS / f'seen-{k}').exists() for k in more}
+    if not all(seen.values()): raise SystemExit(f'{label}: the daemon did not read {seen}')
+    r['messages'] = said; say(json.dumps(r))
     with open(out / 'mem.ndjson', 'a') as f: f.write(json.dumps(r) + '\n')
     assert pid == daemon(), 'another daemon'; stop(pack)
 out.mkdir(parents=True, exist_ok=True); fixture(); say('made', size)
