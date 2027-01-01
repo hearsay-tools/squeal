@@ -80,6 +80,8 @@ pub struct HostValues {
     /// Files that a configuration read as it was loaded, by the blob id that it
     /// did; `None` where nothing was.
     pub read_as: BTreeMap<String, Option<String>>,
+    /// What the load of a configuration moved itself, for the next process.
+    pub loads: Option<Value>,
 }
 
 /// How many of the omitted files are left out for a reason, by reason.
@@ -129,6 +131,10 @@ impl TryFrom<&Value> for HostValues {
             widths: v.get("widths").ok_or(Invalid("values.widths"))?.clone(),
             restart_host: v["restartHost"] == Value::Bool(true),
             read_as: read_as(v.get("readAs"))?,
+            loads: v
+                .get("loads")
+                .map(|v| record(v, "values.loads"))
+                .transpose()?,
         })
     }
 }
@@ -153,6 +159,9 @@ impl From<HostValues> for Value {
                 read.insert(name, hash.map_or(Value::Null, Value::from));
             }
             out.insert("readAs", read);
+        }
+        if let Some(loads) = v.loads {
+            out.insert("loads", loads);
         }
         out.into()
     }

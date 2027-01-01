@@ -184,7 +184,38 @@ export default { test: { name: "${name}", include: ["*.test.ts"] } };
       },
       runs: [],
       hostWithDeniedEnv: ".env.production.local",
-      hostAgain: true,
+      hostsBefore: 1,
+      observe: true,
+    },
+  },
+  {
+    kind: "adapter:vitest",
+    name: "a hosted configuration that reads a file and then makes it anew (row 032-1360)",
+    why: "032-1360: no load of it finds what it read, so after three in a row the file is its product: no input, as in the last release, and a note says so",
+    input: {
+      ...input({
+        ".env.production.local": "OTHER=1\n",
+        "vitest.config.ts": `import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import { join } from "node:path";
+const at = (name) => join(import.meta.dirname, "data", name);
+for (const name of ["made.txt", "link.txt", "late.txt"]) fs.existsSync(at(name));
+try { fs.readFileSync(at("link.txt")); } catch {}
+try { fs.readdirSync(at("all")); } catch {}
+const code = \`const fs = require("fs"); const t = String(process.hrtime.bigint());
+fs.mkdirSync("data/all", { recursive: true });
+fs.writeFileSync("data/all/" + t, ""); fs.writeFileSync("data/real.txt", t);
+try { fs.symlinkSync("real.txt", "data/link.txt"); } catch {}\`;
+execFileSync(process.execPath, ["-e", code], { cwd: import.meta.dirname });
+const run = { cwd: import.meta.dirname, stdio: "ignore" };
+spawn(process.execPath, ["-e", "setTimeout(() => {}, 200)"], run).unref();
+spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], run).unref();
+export default { test: { include: ["*.test.ts"] } };
+`,
+        "data/keep": "",
+      }),
+      hostsBefore: 3,
+      hostWithDeniedEnv: ".env.production.local",
       observe: true,
     },
   },

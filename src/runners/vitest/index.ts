@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { WorktreePaths } from "../../core/fs/worktree-paths.js";
+import type { HostBefore } from "../../core/runner-host/protocol.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { RunnerAdapter } from "../../core/types/runner.js";
@@ -16,7 +17,7 @@ export interface VitestAdapterOptions {
   /** Only a dedicated process can be retired and replaced by the engine. */
   readonly host?: ReturnType<typeof VitestAdapter.host>;
   /** Row 032-1360: such a process before this one had read files that moved as it started. */
-  readonly again?: boolean;
+  readonly before?: HostBefore;
   /** Worktree root. Spec 001 D4: one Vitest instance per worktree. */
   readonly root: AbsolutePath;
   /**
@@ -110,7 +111,7 @@ export async function createVitestAdapter(
     options.fileStarted,
     options.teardown,
     options.host,
-    options.again,
+    options.before,
   );
   await adapter.open();
   return adapter;
@@ -147,7 +148,7 @@ class SizedVitestAdapter extends VitestAdapter implements RunnerAdapter, WidthVa
     started?: (testFile: TestFileRef) => () => void,
     teardown?: (files: readonly RelativePath[]) => void,
     host?: VitestAdapterOptions["host"],
-    again?: boolean,
+    before?: HostBefore,
   ) {
     super(
       paths,
@@ -164,7 +165,7 @@ class SizedVitestAdapter extends VitestAdapter implements RunnerAdapter, WidthVa
       started,
       teardown,
       host,
-      again,
+      before,
     );
     this.#widths = widths;
     this.traits = vitestTraits({

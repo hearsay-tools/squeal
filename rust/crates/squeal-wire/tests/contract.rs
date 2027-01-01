@@ -58,6 +58,7 @@ fn started() -> HostStarted {
         values: HostValues {
             restart_host: false,
             read_as: Default::default(),
+            loads: None,
             omitted_test_files: 0,
             left_out: None,
             widths: Value::Null,
@@ -194,6 +195,12 @@ fn messages() -> Vec<Message> {
         Event::Values(HostValues {
             restart_host: true,
             read_as: [("a".into(), Some("b1".into())), ("no".into(), None)].into(),
+            loads: Some(object! {
+                "config" => "c1",
+                "files" => object! {
+                    "/w/a" => object! { "left" => object! { "bytes" => "b2" }, "times" => 2 },
+                },
+            }),
             omitted_test_files: 2,
             left_out: Some(LeftOut {
                 excluded: 1,
@@ -278,6 +285,7 @@ fn omitted_files_are_told_apart_by_reason() {
         HostValues {
             restart_host: false,
             read_as: Default::default(),
+            loads: None,
             omitted_test_files,
             left_out: reasons.map(|(excluded, typecheck)| LeftOut {
                 excluded,

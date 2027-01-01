@@ -7,7 +7,7 @@ import { lstatOrNull } from "../../core/fs/git-layout.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { findInstalledLockfile } from "../../core/keys/environment.js";
 import { createInputMatcher } from "../../core/keys/glob.js";
-import type { LeftOutFiles } from "../../core/runner-host/protocol.js";
+import type { HostBefore, HostLoads, LeftOutFiles } from "../../core/runner-host/protocol.js";
 import { optimizerOffNote } from "../../core/state/optimizer-note.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -37,6 +37,9 @@ import {
   retireCrashed,
   runnerFailure,
 } from "./broken.js";
+import type { ConfigChildren } from "./config-children.js";
+import { Look } from "./config-looks.js";
+import { productsOf } from "./config-products.js";
 import { blobsOf, type ConfigReads, movedByItself, movedSince, NO_READS } from "./config-reads.js";
 import { ConfigStamps } from "./config-stamps.js";
 import {
@@ -120,6 +123,12 @@ export interface VitestHints {
   size(vitest: Vitest, workers: number | undefined, testFiles: readonly TestFileRef[]): void;
 }
 
+/** Row 032-1360: so long a start waits for the processes of the configuration. */
+const CHILDREN_MS = 2_000;
+
+const madeItselfNote = (file: string) =>
+  `The Vitest configuration reads ${file} and then writes it anew each time it is loaded. Squeal no longer counts this file as an input of the configuration: an edit of it alone runs no tests.`;
+
 const NO_HINTS: VitestHints = { started: () => {}, size: () => {} };
 
 /**
@@ -156,6 +165,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   restartHost = false;
   /** Row 032-1360: the files that the configuration read, each with the blob id that it did. */
   readAs: Readonly<Record<RelativePath, string | null>> | undefined;
+  /** What the load of the configuration moved itself, for the process that replaces this one. */
+  loads: HostLoads | undefined;
   /**
    * Task 001-157: inputs the current instance read once (its config, its
    * global setup) and may have read other bytes of than those on disk. The
@@ -254,10 +265,11 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     started?: (testFile: TestFileRef) => () => void,
     teardown?: (files: readonly RelativePath[]) => void,
     private readonly host?: ReturnType<typeof observeSetup>,
-    /** The process before this one was replaced because files moved as it started (row 032-1360). */
-    private readonly again = false,
+    /** What the process that this one replaces said of its start (row 032-1360). */
+    private readonly before?: HostBefore,
   ) {
     this.#given = host ? undefined : new GivenVariables();
+    this.loads = before?.loads;
     this.#teardown = teardown;
     this.#coverage = coverage;
     this.#cache = cache;
@@ -368,15 +380,24 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     config: ConfigStamps,
     start: ReturnType<ReturnType<typeof observeSetup>> | undefined,
   ): Promise<void> {
+    const recorder = start?.readers.config;
+    // The first process does not wait: most configurations write nothing.
+    if (this.before !== undefined) await recorder?.children.ended(CHILDREN_MS);
     const reads =
-      start?.readers.config.stop(
+      recorder?.stop(
         new Set([...this.#configFiles, ...everyEnvFile(vitest, this.paths.root)]),
         new Set([vitest, ...vitest.projects].flatMap((p) => p.vite.config.configFile ?? [])),
       ) ?? NO_READS;
-    this.#reads = this.again ? movedByItself(reads) : reads;
+    const own = recorder && this.#productsOf(reads, recorder.children);
+    this.#reads = own?.reads ?? reads;
     this.#unsure = await this.#unsureOf(config, vitest);
     const blobs = blobsOf(this.#reads);
-    const named = [...blobs].flatMap(([file, blob]) => {
+    // A product is no input. Only its change that this load made may start nothing.
+    const made = (own?.made ?? []).flatMap((file) => {
+      const blob = new Look(file, "bytes", "", false).blob;
+      return blob === undefined ? [] : [[file, blob] as const];
+    });
+    const named = [...blobs, ...made].flatMap(([file, blob]) => {
       const name = this.paths.toRelative(file);
       return name === null ? [] : [[name, blob] as const];
     });
@@ -391,6 +412,18 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#loaded = await config.loaded(this.paths.root, env, start);
       for (const [file, blob] of blobs) this.#loaded.set(file, blob);
     }
+  }
+
+  /** What the configuration makes anew in each load after it has read it. */
+  #productsOf(reads: ConfigReads, children: ConfigChildren) {
+    const counted = this.before?.moved ? movedByItself(reads) : reads;
+    const own = productsOf(counted, this.#configFiles, this.loads, children);
+    this.loads = own.loads;
+    for (const file of own.made) {
+      const name = this.paths.toRelative(file) ?? file;
+      noteOnce(this.paths.root, madeItselfNote(name), this.#note);
+    }
+    return own;
   }
 
   /**

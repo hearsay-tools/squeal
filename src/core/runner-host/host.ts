@@ -49,6 +49,7 @@ import type { RunAround } from "./workers.js";
 export interface HostedAdapter extends RunnerAdapter {
   readonly restartHost?: boolean;
   readonly readAs?: HostValues["readAs"] | undefined;
+  readonly loads?: HostValues["loads"] | undefined;
   widthValues?(): unknown;
   leftOutFiles?(): LeftOutFiles;
 }
@@ -128,6 +129,7 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
     widths: current.widthValues?.() ?? null,
     ...(current.restartHost ? { restartHost: true } : {}),
     ...(current.readAs === undefined ? {} : { readAs: current.readAs }),
+    ...(current.loads === undefined ? {} : { loads: current.loads }),
   });
   /** A `values` event when they differ from the last sent. */
   const tellValues = () => {

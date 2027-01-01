@@ -320,6 +320,23 @@ export default () => ({ name: "a", async configResolved() {
     expect(asks(fx)).toBe(true);
   });
 
+  it("what a module read that Node keeps stays an input of the next instance in this process", async () => {
+    const fx = await open({
+      "vitest.config.ts": `import { createRequire } from "node:module";
+${config('const mode = createRequire(import.meta.url)("./config/mode.cjs").mode;')}`,
+      "config/mode.cjs": 'exports.mode = require("node:fs").readFileSync("data/mode.txt", "utf8");\n',
+      "data/mode.txt": "good",
+    });
+    const names = ["config/mode.cjs", "data/mode.txt"];
+    expect(await optional(fx)).toEqual(names);
+    await fx.adapter.close();
+    Object.assign(fx, { adapter: await hosted(fx.root) });
+    expect(await optional(fx)).toEqual(names);
+    fx.write("data/mode.txt", "bad");
+    await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+    expect(asks(fx)).toBe(true);
+  });
+
   const child = (code: string) =>
     `execFileSync(process.execPath, ["-e", ${JSON.stringify(`const fs = require("fs"); ${code}`)}]);`;
   const TIMED = child('fs.writeFileSync("data/made.json", String(process.hrtime.bigint()))');
@@ -350,20 +367,71 @@ const mode = Number(fs.readFileSync("data/made.json", "utf8")) > 0 ? "good" : "b
     expect(asks(fx)).toBe(true);
   });
 
-  it("a file that is written after the read asks for a new process, each time", async () => {
-    const code = `try { fs.readFileSync("data/made.json"); } catch {}
-${TIMED}
+  const vitest = (fx: FixtureProject) => fx.adapter as unknown as VitestAdapter;
+  /** The next process, whether this one asked for it or not, as the engine starts it. */
+  const next = async (fx: FixtureProject, more: object = {}) => {
+    const [moved, loads] = [asks(fx), vitest(fx).loads];
+    await fx.adapter.close();
+    const before = { ...(moved ? { moved } : {}), ...(loads === undefined ? {} : { loads }) };
+    Object.assign(fx, { adapter: await hosted(fx.root, { ...more, before }) });
+  };
+  const times = (fx: FixtureProject) =>
+    Object.values(vitest(fx).loads?.files ?? {}).map((file) => file.times);
+  const beside = (code: string) =>
+    `spawn(process.execPath, ["-e", ${JSON.stringify(`const fs = require("fs"); ${code}`)}], { stdio: "ignore" }).unref();`;
+  const SPAWN = 'import { spawn } from "node:child_process";\n';
+  const AFTER = (code: string) => `try { fs.readFileSync("data/made.json"); } catch {}
+try { fs.readdirSync("data/all"); } catch {}
+${code}
 const mode = "good";`;
+
+  it.each([
+    ["in place", `${IMPORT}${config(AFTER(TIMED))}`],
+    [
+      "beside it",
+      `${SPAWN}${config(AFTER(beside("setTimeout(() => fs.writeFileSync('data/made.json', String(process.hrtime.bigint())), 300)")))}`,
+    ],
+    [
+      "a new name in a folder",
+      `${IMPORT}${config(AFTER(child('fs.mkdirSync("data/all", { recursive: true }); fs.writeFileSync("data/all/" + process.hrtime.bigint(), "")')))}`,
+    ],
+  ])(
+    "what each load makes anew after it has read it is no input after three: %s",
+    async (name, text) => {
+      const notes: string[] = [];
+      const more = { note: (note: string) => notes.push(note) };
+      const made = name.startsWith("a new name") ? "data/all" : "data/made.json";
+      const fx = await open({ "vitest.config.ts": text, "data/keep": "" }, more);
+      // The first process does not wait for one beside it. The engine hears of the file.
+      if (name === "beside it") await next(fx, more);
+      for (const at of [1, 2]) {
+        expect([times(fx), asks(fx), notes]).toEqual([[at], true, []]);
+        await refused(fx, [made]);
+        await next(fx, more);
+      }
+      for (const _ of [3, 4]) {
+        expect([times(fx), asks(fx)]).toEqual([[3], false]);
+        expect(await optional(fx)).not.toContain(made);
+        expect(await run(fx)).toEqual(["pass"]);
+        expect(notes).toEqual([expect.stringContaining(`reads ${made} and then writes it anew`)]);
+        await next(fx, more);
+      }
+      // Another configuration can need it. Its own process reads it as an input again.
+      fx.write("vitest.config.ts", `${text}\n`);
+      await next(fx, more);
+      expect([times(fx), asks(fx)]).toEqual([[1], true]);
+    },
+  );
+
+  it("with an edit between the loads it is never the configuration's alone", async () => {
     const fx = await open({
-      "vitest.config.ts": `${IMPORT}${config(code)}`,
+      "vitest.config.ts": `${IMPORT}${config(AFTER(TIMED))}`,
       "data/keep": "",
     });
-    for (const again of [false, true]) {
-      expect(asks(fx)).toBe(true);
-      expect((fx.adapter as unknown as VitestAdapter).readAs).toBeUndefined();
-      await refused(fx, ["data/made.json"]);
-      await fx.adapter.close();
-      Object.assign(fx, { adapter: await hosted(fx.root, { again }) });
+    for (let edit = 0; edit < 4; edit++) {
+      expect([times(fx), asks(fx)]).toEqual([[1], true]);
+      fx.write("data/made.json", `edit ${edit}`);
+      await next(fx);
     }
   });
 
@@ -384,7 +452,7 @@ export default { test: { name: "${name}", include: ["*.test.ts"], env: { MODE: m
     };
     const fx = await open(files);
     expect(asks(fx)).toBe(true);
-    await replaced(fx, { again: true });
+    await replaced(fx, { before: { moved: true } });
     const last = fx.read("data/made.json");
     const { apart } = JSON.parse((await environment(fx, "one")).resolvedConfig).found;
     const other = blobHash(Buffer.from(last === "1" ? "2" : "1"), "sha1");

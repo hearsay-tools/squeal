@@ -16,6 +16,30 @@ fn fixture(name: &str, config: &str) -> Scratch {
     fs::create_dir_all(t.0.join("repo/data")).unwrap();
     t
 }
+/// Somebody else saves each of `texts` right after the next load has read the
+/// file. Not from the thread of the engine: a step can wait for a whole load.
+fn saves(t: &Scratch, texts: &[&'static str]) -> std::thread::JoinHandle<()> {
+    let (read, file) = (t.0.join("read"), t.0.join("repo/data/word.txt"));
+    let count = move || fs::read_to_string(&read).unwrap_or_default().len();
+    let (texts, before) = (texts.to_vec(), count());
+    std::thread::spawn(move || {
+        for (n, text) in texts.iter().enumerate() {
+            let start = Instant::now();
+            while count() <= before + n {
+                assert!(start.elapsed() < Duration::from_secs(30), "no load {n}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            fs::write(&file, text).unwrap();
+        }
+    })
+}
+fn while_it_saves(live: &mut Live, saves: std::thread::JoinHandle<()>) {
+    until_in(60, || {
+        live.step();
+        saves.is_finished()
+    });
+    saves.join().unwrap();
+}
 fn loads(t: &Scratch) -> usize {
     let text = fs::read_to_string(t.0.join("loads")).unwrap_or_default();
     text.split_whitespace().count()
@@ -135,41 +159,77 @@ fn a_global_setup_with_a_generator() {
     }
 }
 
-/// It never says what the configuration read. No result can hold, and the status
-/// names the file; the loads get rarer.
+/// No load can be true, so after three of them the file is the product of the
+/// configuration and no input, as if it had not been read.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_generator_that_writes_after_the_read() {
     let first = "try{fs.readFileSync('data/made.json')}catch{}";
-    for (name, code) in [
-        ("at once", format!("{first}node(\"{TIMED}\");")),
+    let beside = |wait: u32| {
+        format!(
+            "{first}spawn(process.execPath,['-e',\"setTimeout(()=>{{{TIMED}}},{wait})\"],{{detached:true,stdio:'ignore'}}).unref();"
+        )
+    };
+    // The first process does not wait for one beside it.
+    for (name, code, most) in [
+        ("at once", format!("{first}node(\"{TIMED}\");"), 3),
+        ("0.4 s later", beside(400), 5),
+        // The engine hears of the file long before the load ends.
         (
-            "later",
-            format!(
-                "{first}spawn(process.execPath,['-e',\"setTimeout(()=>{{{TIMED}}},400)\"],{{detached:true,stdio:'ignore'}}).unref();"
-            ),
+            "at once, and the load goes on",
+            format!("{first}node(\"{TIMED}\");await new Promise(r=>setTimeout(r,1500));"),
+            3,
         ),
     ] {
         let t = fixture("made-after", &config(&code));
+        settles(name, &t, most);
+        settles(&format!("{name}, listed before"), &t, most);
+    }
+}
+
+/// The process that the configuration starts ends, and one of its own writes the
+/// file later. Nobody knows of that one, so the loads get rarer.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_generator_that_nobody_knows_of() {
+    let late = format!("setTimeout(()=>{{{TIMED}}},400)");
+    let code = format!(
+        "try{{fs.readFileSync('data/made.json')}}catch{{}}node(\"require('child_process').spawn(process.execPath,['-e',process.argv[1]],{{detached:true,stdio:'ignore'}}).unref()\",{late:?});"
+    );
+    let t = fixture("made-unknown", &config(&code));
+    let mut live = Live::start(&t);
+    let start = Instant::now();
+    let mut at = vec![];
+    while start.elapsed() < Duration::from_secs(20) {
+        live.step();
+        if loads(&t) > at.len() {
+            at.push(start.elapsed().as_millis());
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    eprintln!("loads at {at:?}");
+    assert!((4..=13).contains(&at.len()), "{at:?}");
+    live.0.shutdown().unwrap();
+}
+
+/// Somebody saves the file in each of five loads, after it was read, while a
+/// process of the configuration runs or not. It stays an input.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn edits_in_each_load() {
+    for (name, child) in [("alone", ""), ("beside a process", "node('0');")] {
+        let code = format!(
+            "const word=fs.readFileSync('data/word.txt','utf8');process.env.WORD_1360=word;{child}fs.appendFileSync('../read','x');await new Promise(r=>setTimeout(r,400));"
+        );
+        let t = fixture("made-in-load", &config(&code));
+        t.write("data/word.txt", "0");
+        let saves = saves(&t, &["a", "b", "a", "b", "bad"]);
         let mut live = Live::start(&t);
-        let start = Instant::now();
-        let mut at = vec![];
-        while start.elapsed() < Duration::from_secs(25) {
-            live.step();
-            if loads(&t) > at.len() {
-                at.push(start.elapsed().as_millis());
-            }
-            std::thread::sleep(Duration::from_millis(4));
-        }
-        let file = live.0.status().files.remove(0);
-        eprintln!("{name}: loads at {at:?}; {} {:?}", file.current, file.known);
-        // What moves after the load can be an edit too, so it has more at once.
-        let most = if name == "at once" { 8 } else { 13 };
-        assert!(at.len() <= most, "{name}: {at:?}");
-        if name == "at once" {
-            assert!(!file.current);
-            assert!(format!("{:?}", file.known).contains("data/made.json"));
-        }
+        while_it_saves(&mut live, saves);
+        live.ends(&Outcome::Fail);
+        t.write("data/word.txt", "none");
+        live.ends(&Outcome::Pass);
+        eprintln!("{name}: {} loads", loads(&t));
         live.0.shutdown().unwrap();
     }
 }
@@ -196,23 +256,16 @@ fn an_edit_beside_the_load() {
         );
         let t = fixture("made-edit", &config(&code));
         t.write("data/word.txt", "none");
+        let first = saves(&t, &["bad"]);
         let mut live = Live::start(&t);
-        until_in(30, || {
-            live.step();
-            t.0.join("read").exists()
-        });
-        t.write("data/word.txt", "bad");
+        while_it_saves(&mut live, first);
         live.ends(&Outcome::Fail);
         // And in a used worktree.
         t.write("data/word.txt", "none");
         live.ends(&Outcome::Pass);
-        fs::remove_file(t.0.join("read")).unwrap();
+        let second = saves(&t, &["bad"]);
         t.write("data/word.txt", "none ");
-        until_in(30, || {
-            live.step();
-            t.0.join("read").exists()
-        });
-        t.write("data/word.txt", "bad");
+        while_it_saves(&mut live, second);
         live.ends(&Outcome::Fail);
         assert_eq!(live.rest(), 0, "{name}");
         live.0.shutdown().unwrap();

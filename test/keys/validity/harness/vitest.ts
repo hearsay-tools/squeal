@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Reporter } from "vitest/node";
 import { WorktreePaths } from "../../../../src/core/fs/worktree-paths.js";
+import type { HostBefore } from "../../../../src/core/runner-host/protocol.js";
 import type { TestFileRef } from "../../../../src/core/types/keys.js";
 import type { RunnerAdapter, RunReport } from "../../../../src/core/types/runner.js";
 import type { RunnerTraits } from "../../../../src/core/types/runner-traits.js";
@@ -308,6 +309,22 @@ async function affectedOf(
   return { affected };
 }
 
+/** Row 032-1360: the adapter of the last of several hosts, `before` of them closed again after their start. */
+async function afterHosts(
+  before: number,
+  build: (before?: HostBefore) => Promise<VitestAdapter>,
+): Promise<VitestAdapter> {
+  let told: HostBefore | undefined;
+  for (let host = 0; host < before; host++) {
+    const adapter = await build(told);
+    await adapter.open();
+    const { restartHost, loads } = adapter;
+    await adapter.close();
+    told = { ...(restartHost ? { moved: true } : {}), ...(loads === undefined ? {} : { loads }) };
+  }
+  return build(told);
+}
+
 async function startHost(input: VitestInput, root: string) {
   if (input.hostWithDeniedEnv) {
     chmodSync(join(root, input.hostWithDeniedEnv), 0);
@@ -340,23 +357,25 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   const hook = fileStartedOf(input);
   const teardown = teardownOf(input);
   const host = await startHost(input, root);
-  const adapter = new VitestAdapter(
-    new WorktreePaths(root),
-    witnessed(await loadVitest(root), heard),
-    undefined,
-    input.observe === true ? () => true : undefined,
-    undefined,
-    undefined,
-    undefined,
-    () => input.excludeProjects ?? [],
-    () => exclude,
-    coverageOf(input, scratch),
-    undefined,
-    hook.started,
-    teardown.listener,
-    host,
-    input.hostAgain,
-  );
+  const build = async (before?: HostBefore) =>
+    new VitestAdapter(
+      new WorktreePaths(root),
+      witnessed(await loadVitest(root), heard),
+      undefined,
+      input.observe === true ? () => true : undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => input.excludeProjects ?? [],
+      () => exclude,
+      coverageOf(input, scratch),
+      undefined,
+      hook.started,
+      teardown.listener,
+      host,
+      before,
+    );
+  const adapter = await afterHosts(input.hostsBefore ?? 0, build);
   const reports: RunReport[] = [];
   const rechecks: unknown[] = [];
   // Row 013-06: a case that removes its instance's temp directory starts it under one of its own.

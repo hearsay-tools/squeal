@@ -124,13 +124,31 @@ export interface HostPolicy {
   readonly inputs?: PolicyInputs;
 }
 
+/** Row 032-1360: files that the configuration read and then changed itself, in loads one after another. */
+export interface HostLoads {
+  /** A digest of the configuration's own files. */
+  readonly config: string;
+  /** By path: what the last load left there for each kind of call, and how many did so in a row. */
+  readonly files: Readonly<
+    Record<string, { readonly left: Readonly<Record<string, string>>; readonly times: number }>
+  >;
+}
+
+/** Row 032-1360: what the daemon kept of the Vitest host that this one replaces. */
+export interface HostBefore {
+  /** It asked for a new one from its start (`HostValues.restartHost`). */
+  readonly moved?: true;
+  /** Its `HostValues.loads`. */
+  readonly loads?: HostLoads;
+}
+
 /** The adapter's options that are data, given once at `start`. */
 export interface HostAdapterOptions {
   /** The daemon's mark of the instance's lane for its workers (001 D12). */
   readonly childEnv: Readonly<Record<string, string>>;
   readonly maxWorkers?: number;
-  /** Vitest: the host before this one asked for a new one (`HostValues.restartHost`). */
-  readonly again?: true;
+  /** Vitest: this host replaces one, as a file had moved that its configuration read. */
+  readonly before?: HostBefore;
   /** Squeal's coverage provider and the temp directory its payloads go to; absent, no coverage. */
   readonly coverage?: { readonly provider: string; readonly tempDir: string };
   /** node:test's, pytest's and Jest's options that are data (row 021-12); absent for Vitest. */
@@ -174,6 +192,8 @@ export interface LeftOutFiles {
  * they differ, such as after an instance restart.
  */
 export interface HostValues {
+  /** Row 032-1360: for `HostBefore.loads`. */
+  readonly loads?: HostLoads;
   /** A config input moved during startup. This process cannot safely read it again. */
   readonly restartHost?: true;
   /** Row 032-1360: files that a configuration read as it was loaded, with the blob id that it did. */

@@ -148,7 +148,7 @@ impl Config {
         id: usize,
         remote: Option<&remote::Remote>,
     ) -> io::Result<Host> {
-        self.start_with(reg, id, remote, None, false)
+        self.start_with(reg, id, remote, None, None)
     }
 
     pub(super) fn start_with(
@@ -157,7 +157,7 @@ impl Config {
         id: usize,
         remote: Option<&remote::Remote>,
         retry: Option<&Arc<ListingRetry>>,
-        again: bool,
+        before: Option<Value>,
     ) -> io::Result<Host> {
         if let Spec::Pytest(project) = &self.hosts[id]
             && let Some(remote) =
@@ -186,11 +186,11 @@ impl Config {
         };
         let launch = self.launch(reg);
         let mut options = options.clone();
-        if again
+        if let Some(before) = before
             && *kind == HostRunner::Vitest
             && let Value::Object(options) = &mut options
         {
-            options.insert("again", true);
+            options.insert("before", before);
         }
         if let Some(remote) = remote.filter(|r| r.handle.is_some() && r.identity.is_some()) {
             let host = host::Routed::start(
@@ -266,7 +266,7 @@ impl Config {
         };
         // A missing session and a failed listing both retry through the
         // same lane as first discovery. Its policy alone can choose local.
-        match self.start_with(reg, id, Some(remote), retry.as_ref(), false)? {
+        match self.start_with(reg, id, Some(remote), retry.as_ref(), None)? {
             Host::Routed(host) => host::Attempt::routed(host, remote, reg.call_timeout, retry),
             host => host::Attempt::native(host, reg.call_timeout),
         }

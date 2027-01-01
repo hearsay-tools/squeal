@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import childProcess, { type ChildProcess } from "node:child_process";
+import { subscribe } from "node:diagnostics_channel";
 import fs from "node:fs";
 import { createRequire, registerHooks, syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
@@ -68,6 +70,7 @@ function observeReads(recorder: string) {
     }
     return call();
   });
+  observeChildren();
   registerHooks({
     resolve(specifier, context, next) {
       if (!reader().active) return next(specifier, context);
@@ -86,6 +89,24 @@ function observeReads(recorder: string) {
     },
   });
   syncBuiltinESMExports();
+}
+
+/** The processes of the configuration, those that it waits for in place and the others. */
+function observeChildren() {
+  const starts = () => reader().active && reader().caller() !== null;
+  for (const name of ["spawnSync", "execFileSync", "execSync"]) {
+    around(childProcess, name, (_, call) => {
+      const ends = starts() ? reader().children.begins() : undefined;
+      try {
+        return call();
+      } finally {
+        ends?.();
+      }
+    });
+  }
+  subscribe("child_process", (message) => {
+    if (starts()) reader().children.follow((message as { process: ChildProcess }).process);
+  });
 }
 
 type Call = (...args: unknown[]) => unknown;

@@ -458,7 +458,7 @@ impl WorktreeEngine {
                         part,
                         Some(&self.remote),
                         self.scan.retry.as_ref(),
-                        self.reload.again(),
+                        self.reload.before(),
                     );
                     match host {
                         Ok(host) => {

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
+import { ConfigChildren } from "./config-children.js";
 import { COPY, folderNow, type Kind, Look, statOf } from "./config-looks.js";
 
 /*
@@ -146,6 +147,9 @@ export class ConfigRecorder {
   /** By file, and by caller and kind, the last one at the end. */
   readonly #looks = new Map<AbsolutePath, Map<string, Look>>();
 
+  /** The processes that it starts meanwhile. */
+  readonly children = new ConfigChildren();
+
   /** Records no more. What it has stays until the next start. */
   end(): void {
     this.#root = null;
@@ -167,6 +171,7 @@ export class ConfigRecorder {
     }
     this.#written.clear();
     this.#copies.clear();
+    this.children.clear();
   }
 
   get active(): boolean {
@@ -212,8 +217,8 @@ export class ConfigRecorder {
       this.#asked.add(file);
       how = "there";
     } else return;
-    // A new instance asks again, unless only a module did that Node keeps.
-    const again = caller.project && caller.from.split("\0").some((f) => !this.#loaded.has(f));
+    // A new instance asks again, but not for a module that Node keeps, whoever waited for its load.
+    const again = caller.project && !caller.from.split("\0").some((f) => this.#loaded.has(f));
     if (!again) this.#kept.add(file);
     this.#by(file, caller.from);
     if (how !== null)

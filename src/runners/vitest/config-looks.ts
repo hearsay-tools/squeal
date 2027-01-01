@@ -20,6 +20,7 @@ export type Kind = "bytes" | "there" | "names" | "all";
 type Found = string | readonly string[] | null;
 /** Something, and no bytes of it. */
 const THERE = "there";
+const NOTHING = "nothing";
 
 /** One call, or more of one caller: the last one's answer. */
 export class Look {
@@ -45,8 +46,7 @@ export class Look {
   /** Whether the same call would find the same. `made`: names of a folder that do not count. */
   holds(made: ReadonlySet<AbsolutePath> = new Set()): boolean {
     if (this.kind === "names" || this.kind === "all") {
-      const counts = (names: Found) =>
-        Array.isArray(names) ? digest(this.file, names, this.kind === "all", made) : names;
+      const counts = (names: Found) => wordOf(names, this.file, this.kind, made);
       const now = counts(this.#now());
       if (now !== counts(this.#found)) return false;
       this.#found = now;
@@ -67,9 +67,19 @@ export class Look {
     return true;
   }
 
+  /** What it found, in a word. */
+  read(made: ReadonlySet<AbsolutePath>): string {
+    return wordOf(this.#found, this.file, this.kind, made);
+  }
+
+  /** And what it would find now. */
+  left(made: ReadonlySet<AbsolutePath>): string {
+    return wordOf(this.#now(), this.file, this.kind, made);
+  }
+
   /** The blob id that it read, `null` where nothing was. `undefined`: it did not ask for bytes. */
   get blob(): string | null | undefined {
-    if (this.#found === null) return null;
+    if (this.#found === null || this.#found === NOTHING) return null;
     const bytes = this.kind === "bytes" && this.#found !== THERE;
     return bytes ? (this.#found as string) : undefined;
   }
@@ -86,6 +96,16 @@ export class Look {
       return statOf(this.file) === undefined ? null : THERE;
     }
   }
+}
+
+function wordOf(
+  found: Found,
+  file: AbsolutePath,
+  kind: Kind,
+  made: ReadonlySet<AbsolutePath>,
+): string {
+  if (found === null) return NOTHING;
+  return typeof found === "string" ? found : digest(file, found, kind === "all", made);
 }
 
 /** `null`: nobody can tell, as behind a link that leads to itself. */

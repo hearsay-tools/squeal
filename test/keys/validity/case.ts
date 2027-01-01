@@ -336,8 +336,8 @@ export interface StoreInput {
 export interface VitestInput {
   /** 032-1096: the first instant the host may load project code, with an inactive unreadable file. */
   readonly hostWithDeniedEnv?: string;
-  /** 032-1360: this host follows one in whose start files moved that the configuration had read. */
-  readonly hostAgain?: true;
+  /** 032-1360: so many hosts before this one, each replaced as the engine does and told what the last one said. */
+  readonly hostsBefore?: number;
   /** The fixture's files: `$STARTED` and `$HOLD` stand for the held runs' markers, as string literals. */
   readonly files: Readonly<Record<string, string>>;
   /** Policy `vitest.exclude`: test-file globs Squeal does not list (row 011-95). */

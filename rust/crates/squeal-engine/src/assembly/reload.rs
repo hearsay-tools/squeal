@@ -5,6 +5,7 @@
 //! with what is there. Here the starts get rarer while none lasts.
 use super::*;
 use crate::revision::Content;
+use squeal_json::Object;
 
 /// So many starts in a row follow at once when files moved as they loaded.
 const AT_ONCE: u32 = 3;
@@ -24,6 +25,8 @@ pub(super) struct Reloads {
     unsure: u32,
     /// The last hosts said from their start that files moved meanwhile.
     moved: bool,
+    /// What the last one said that its load moved itself.
+    loads: Option<Value>,
     /// Runs on such a host were refused, and nothing else need be wrong.
     refused: bool,
     /// When the present hosts were first seen.
@@ -80,9 +83,19 @@ impl Reloads {
             (self.row, self.unsure, self.due) = (0, 0, Some(now));
         }
     }
-    /// The process that starts next follows one in whose start files moved.
-    pub fn again(&self) -> bool {
-        self.moved
+    /// For the process that starts next: what the one before it left.
+    pub fn before(&self) -> Option<Value> {
+        if self.row == 0 && !self.moved && self.loads.is_none() {
+            return None;
+        }
+        let mut out = Object::new();
+        if self.moved {
+            out.insert("moved", true);
+        }
+        if let Some(loads) = &self.loads {
+            out.insert("loads", loads.clone());
+        }
+        Some(out.into())
     }
 }
 
@@ -92,6 +105,14 @@ impl WorktreeEngine {
         if self.hosts.is_empty() || self.restart {
             (self.reload.since, self.reload.due) = (None, None);
             return false;
+        }
+        for js in self.hosts.iter().filter_map(|h| match h {
+            Host::Js(js) if js.started().adapter.name.as_str() == Some("vitest") => Some(js),
+            _ => None,
+        }) {
+            if js.values().loads != self.reload.loads {
+                self.reload.loads.clone_from(&js.values().loads);
+            }
         }
         let asks = |h: &Host| matches!(h, Host::Js(js) if js.values().restart_host);
         let asked = self.hosts.iter().any(asks);
@@ -205,12 +226,12 @@ mod tests {
         let mut r = Reloads::default();
         for (moved, again) in [(false, false), (true, true), (true, true), (false, false)] {
             r.seen(0, moved);
-            assert_eq!(r.again(), again);
+            assert_eq!(r.moved, again);
             // Asked later, it was no fault of the start.
             r.seen(5, true);
             r.ask(5);
             assert!(r.begins(u64::MAX));
-            assert_eq!(r.again(), again);
+            assert_eq!(r.before().unwrap()["moved"], Value::Bool(again));
         }
     }
 }
