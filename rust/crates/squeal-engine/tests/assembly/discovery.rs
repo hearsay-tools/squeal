@@ -359,6 +359,9 @@ mod edit;
 
 #[path = "discovery/kept_walks.rs"]
 mod kept_walks;
+
+#[path = "discovery/came_meanwhile.rs"]
+mod came_meanwhile;
 #[path = "discovery/longer_extension.rs"]
 mod longer_extension;
 #[path = "discovery/second_edit.rs"]
@@ -380,6 +383,9 @@ mod cut_aside;
 
 #[path = "discovery/cut_wait.rs"]
 mod cut_wait;
+
+#[path = "discovery/ended_aside.rs"]
+mod ended_aside;
 
 #[path = "discovery/early_cut.rs"]
 mod early_cut;

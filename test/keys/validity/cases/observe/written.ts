@@ -10,6 +10,60 @@ import type { Case } from "../../case.js";
 export const OBSERVED_WRITTEN: readonly Case[] = [
   {
     kind: "observe",
+    name: "folders removed by each form of `rm`, and one removal that fails",
+    why: "032-1380: what Node looks at while it removes a folder is no look of the test; what the test itself read, listed and removed is recorded as before",
+    input: {
+      files: {
+        ...Object.fromEntries(
+          ["sync", "call", "promise", "odd"].map((dir) => [`cache/${dir}/old`, "1"]),
+        ),
+        "test/scratch.js": "",
+      },
+      testFile: "test/scratch.js",
+      script: [
+        'const fs = require("node:fs");',
+        "const all = { recursive: true, force: true };",
+        "const look = (d) => [fs.statSync(d), fs.readdirSync(d), fs.readFileSync(d + '/old')];",
+        "const ask = (d, options) => new Promise((r) => fs.rm(d, options, r));",
+        "(async () => {",
+        '  for (const d of ["sync", "call", "promise", "odd"]) look("cache/" + d);',
+        '  fs.rmSync("cache/sync", all);',
+        "  delete Error.prepareStackTrace;",
+        '  await ask("cache/call", all);',
+        "  Error.prepareStackTrace = undefined;",
+        '  await fs.promises.rm("cache/promise", { recursive: true });',
+        // Folders of its own, where Node's looks are left out.
+        "  const make = (d) => {",
+        '    for (const at of [d, d + "/sub"]) fs.mkdirSync(at, { recursive: true });',
+        '    fs.writeFileSync(d + "/old", "1");',
+        '    fs.statSync(d + "/sub");',
+        "    look(d);",
+        "    return d;",
+        "  };",
+        "  delete Error.prepareStackTrace;",
+        '  await ask(make("made/call"), all);',
+        '  await ask("none/below", all);',
+        '  await fs.promises.rm(make("made/promise"), all);',
+        // As in Jest, where a test has its own `Object.prototype`.
+        '  const other = require("node:vm").runInNewContext("({ recursive: true, force: true })");',
+        '  await fs.promises.rm(make("made/other"), other);',
+        // The recorder cannot tell who calls.
+        "  const { captureStackTrace } = Error;",
+        '  Error.captureStackTrace = () => { throw Error("test spy"); };',
+        '  await ask("cache/odd", all);',
+        '  await ask(make("made/odd"), all);',
+        "  Error.captureStackTrace = captureStackTrace;",
+        '  const codes = [(await ask("none", {})).code];',
+        '  codes.push(await fs.promises.rm("none").catch((e) => e.code));',
+        '  for (const d of ["none", 5]) try { fs.rmSync(d); } catch (e) { codes.push(e.code); }',
+        '  const all4 = "ENOENT,ENOENT,ENOENT,ERR_INVALID_ARG_TYPE";',
+        "  if (codes.join() !== all4) throw new Error(codes.join());",
+        "})();",
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
     name: "a recorder error after a successful write and a noncanonical path",
     why: "032-1136: optional evidence can fail or be refused without changing a test's own calls or the recorded inputs",
     input: {
@@ -371,6 +425,8 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         '  fs.readFileSync("new/a", "utf8");',
         '  await fs.promises.unlink("new/b");',
         '  await fs.promises.access("new/b").catch(() => {});',
+        // Node 22 lists and looks for this removal, which is no word of the test (032-1380).
+        '  for (let n = 0; n < 18; n++) fs.existsSync("new/dir/" + n);',
         '  fs.rmSync("new/dir", { recursive: true });',
         '  tried(() => fs.unlinkSync("new/dir/none"));',
         // By another name, and by a link.

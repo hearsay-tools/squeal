@@ -247,6 +247,7 @@ mod tests {
             key: "new",
             current: false,
             phase: Some(Phase::Unknown),
+            queued: false,
             known: Some(&history),
             awaits_moment: false,
             moment_pending: false,

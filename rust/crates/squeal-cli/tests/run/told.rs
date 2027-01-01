@@ -383,6 +383,21 @@ fn runs(all: &Value) -> bool {
     all["testFilesByPhase"]["running"].as_i64() == Some(1)
 }
 
+/// Whatever follows the first runs has ended: for two seconds nothing runs or waits.
+fn rests(r: &Repo) {
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut since = Instant::now();
+    while since.elapsed() < Duration::from_secs(2) {
+        let (text, all) = looks(r);
+        let count = |phase: &str| all["testFilesByPhase"][phase].as_i64().unwrap_or(0);
+        if count("running") + count("queued") > 0 {
+            since = Instant::now();
+        }
+        assert!(Instant::now() < end, "{text}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// 032-1333. Somebody else writes an ignored file that the test read, again and
 /// again. The run of a manual group goes on, and is shown. An edit ends it.
 #[test]
@@ -433,13 +448,120 @@ fn a_told_failure_says_that_its_file_runs_again() {
     r.cli(&["run", "tests", D, "--wait", "30000"], 1);
     let text = status_with(&r, "Known failures: 1 ");
     assert!(text.contains("Known failures: 1 "), "{text}");
+    rests(&r);
     r.cli(&["retry", D], 0);
     let again = "; it runs again now";
     let (text, _) = look_with(&r, |text, _| text.contains(again));
     assert!(text.contains(again) && text.contains("ouch"), "{text}");
-    let (text, all) = look_with(&r, |text, all| !runs(all) && !text.contains(again));
-    assert!(
-        !text.contains(again) && text.contains("ouch"),
-        "{text} {all:?}"
+    // Two calls made each look, so the text alone says when the run has ended.
+    let (text, _) = look_with(&r, |text, _| {
+        let told = text.contains("ouch");
+        assert!(told || text.contains("1 running: d.test.mjs"), "{text}");
+        told && !text.contains(again)
+    });
+    assert!(!text.contains(again) && text.contains("ouch"), "{text}");
+}
+
+/// 032-1333. The failing file has ended, and another one of the same run goes on. Its
+/// failure comes with the end of the run: a wait holds until then.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_wait_holds_while_another_file_of_the_run_goes_on() {
+    let r = imports(CLEAN, MANUAL, 0);
+    r.put(
+        "e.test.mjs",
+        "import './src.mjs';test('slow',async()=>{await new Promise((r)=>setTimeout(r,6000))});",
     );
+    let run = ["run", "browser", "--wait", "40000"];
+    r.cli(&run, 1);
+    rests(&r);
+    // So that both are due again, and run together.
+    r.put("src.mjs", "export const ok=false;//");
+    let before = ends(&r);
+    r.cli(&run[..2], 0);
+    let end = Instant::now() + Duration::from_secs(20);
+    while ends(&r) == before && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The other file still takes some seconds.
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        let (text, all) = looks(&r);
+        let running = all["testFilesByPhase"]["running"].as_i64();
+        assert!(text.contains("1 running: d.test.mjs"), "{running:?} {text}");
+    }
+    let text = r.cli(&["status", "--wait", "40000", D], 1);
+    assert!(text.contains("ouch"), "{text}");
+}
+
+/// 032-1333. Somebody asks for the file after it has ended, and its run goes on for
+/// another file. Then it runs once more, neither never nor twice.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_file_asked_for_after_it_ended_gets_one_run_more() {
+    one_run_more(
+        MANUAL,
+        0,
+        [
+            &["retry", D, "--reason", "environment"],
+            &["run", "browser", D],
+        ],
+    );
+}
+
+/// The same for an edit's run. That one takes only files that need a like time.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_file_asked_for_beside_an_edits_run_gets_one_run_more() {
+    one_run_more(
+        r#"{"coverage":{"enabled":false}}"#,
+        2500,
+        [
+            &["retry", D, "--reason", "environment"],
+            &["run", "tests", D],
+        ],
+    );
+}
+
+fn one_run_more(config: &str, ms: u32, asks: [&[&str]; 2]) {
+    // It makes its file anew if that is gone, and then its key moves once.
+    let once = "const p='out/x';if(!fs.existsSync(p))fs.writeFileSync(p,''+Date.now());fs.readFileSync(p);";
+    let pass = "export const ok=true;";
+    for ask in asks {
+        let r = imports(once, config, ms);
+        r.put("src.mjs", pass);
+        r.put(
+            "e.test.mjs",
+            "import './src.mjs';test('slow',async()=>{await new Promise((r)=>setTimeout(r,7000))});",
+        );
+        let manual = config == MANUAL;
+        let group = if manual { "browser" } else { "tests" };
+        r.cli(&["run", group, "--wait", "60000"], 0);
+        rests(&r);
+        let before = ends(&r);
+        fs::remove_file(r.root.join("out/x")).unwrap();
+        r.put("src.mjs", &format!("{pass}//"));
+        if manual {
+            r.cli(&["run", group], 0);
+        }
+        let end = Instant::now() + Duration::from_secs(30);
+        while ends(&r) == before && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        let (text, _) = looks(&r);
+        assert!(text.contains("1 running: d.test.mjs"), "{ask:?}: {text}");
+        assert_eq!(ends(&r), before + 1, "{ask:?}");
+        r.cli(ask, 0);
+        // The other file ends, and then what follows.
+        let end = Instant::now() + Duration::from_secs(25);
+        while ends(&r) < before + 2 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_secs(4));
+        assert_eq!(ends(&r), before + 2, "{ask:?}");
+        let text = r.cli(&["status", "--wait", "30000", D], 0);
+        assert!(text.contains("no known failures"), "{ask:?}: {text}");
+        r.stop();
+    }
 }

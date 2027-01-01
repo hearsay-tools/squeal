@@ -4,6 +4,9 @@
 use super::super::settling::tree::*;
 use super::*;
 
+#[path = "commit/told.rs"]
+mod told;
+
 const LINE: &str = "Commit abcdef1: no report (unknown)";
 /// The pause of the agent of these tests.
 const PAUSED: &str = "s\nmain\ncommit";

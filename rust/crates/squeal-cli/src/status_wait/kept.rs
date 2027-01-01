@@ -31,6 +31,7 @@ impl Kept {
             edit: None,
             taking: false,
             asked: vec![],
+            alone: false,
             as_of: Some(at.duration_since(start)),
         };
         let open = matches!(Decision::classify(&answer).verdict, Verdict::None(why) if why != look::REASON);

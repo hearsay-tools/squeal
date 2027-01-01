@@ -473,6 +473,11 @@ That is the only signal: no row, heartbeat or file beside the lock.
   not use, or a log that does not lead from the one to the other: it waits.
 - The owner makes that report after its listing. The next hook tells it,
   also one that only reads or ends the turn.
+- One commit is waited for once in a worktree, by all hooks that come meanwhile
+  (032-1376, `drive/head.rs`). The hook only asks. The owner looks for the commit
+  by itself, five times at most, each for 0.5 s at most, since it can answer
+  nothing while it compares the files. Any other question takes the look's place.
+  A later hook does not wait: it starts a look only if none goes on.
 - The hook then reads as one of a reading tool does: an engine that is not ready
   proves nothing, so no result of the old commit is told as current.
 

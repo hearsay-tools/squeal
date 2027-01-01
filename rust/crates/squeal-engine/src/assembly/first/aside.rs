@@ -3,20 +3,32 @@
 //! and cannot judge them. So the run waits aside, and the first whole listing
 //! that begins after its end judges it, as if there had been no first part.
 //!
+//! The same for a run that no edit cut and that ended well, before the edit or
+//! while the listing goes on, if nobody waits for its answer (032-1384).
+//!
 //! It stays in `flights`, behind all others, so whatever bars the open runs
 //! bars it too. No early place asks for it: without a key nothing is accepted.
 use super::*;
 use crate::listing::Pass;
 
-/// An edit makes two listings, so about three edits. Then the run is given up,
-/// and its files are queued again.
+/// An edit makes two listings, so about three edits. Then a run that was cut is
+/// given up, and its files are queued again. One that came to its end waits on:
+/// it has all its results, and would do the whole work again (032-1384).
 const LISTINGS: u8 = 6;
 
+/// How long a run that ended well lets edits go first. Then one listing is of
+/// everything at once, also if an edit is due: the run can have failures to tell.
+const YIELDS_MS: u64 = 30_000;
+
 impl Flight {
+    /// No edit cut it, and it has a result for each of its files.
+    pub(super) fn ended_well(&self) -> bool {
+        !self.active() && self.clean()
+    }
     pub(in crate::assembly) fn waits_again(&mut self) {
         if self.aside {
-            self.waited += 1;
-            self.given_up |= self.waited > LISTINGS;
+            self.waited = self.waited.saturating_add(1);
+            self.given_up |= self.waited > LISTINGS && !self.clean();
         }
     }
 }
@@ -31,7 +43,7 @@ impl WorktreeEngine {
         first.is_some_and(|f| !f.active() && !f.aside)
     }
 
-    /// Every open run gave way to the edit. False while one still runs: its end
+    /// Every open run has ended, or gave way to the edit. False while one still runs: its end
     /// begins the listing anew, and the edit gets its place then.
     pub(super) fn set_cut_runs_aside(&mut self, due: bool) -> bool {
         if self.flights.iter().any(Flight::active) {
@@ -39,12 +51,47 @@ impl WorktreeEngine {
             return false;
         }
         for f in &mut self.flights {
+            if f.ended_well() {
+                let until = self.now.saturating_add(YIELDS_MS);
+                f.yields_until.get_or_insert(until);
+            }
             f.aside = true;
             // It ran, and no result of it needs that place again. Without an
             // offer from the pool it could not take one.
             f.left_place = true;
         }
         true
+    }
+
+    /// Before a listing begins. A run has let edits go first for long enough, so
+    /// this one is of everything. An edit that ends it goes first again.
+    pub(in crate::assembly) fn end_yield(&mut self) {
+        let due = |f: &&mut Flight| f.yields_until.is_some_and(|until| until <= self.now);
+        let due = self.flights.iter_mut().filter(due);
+        if due.map(|f| f.yields_until = None).count() == 0 {
+            return;
+        }
+        self.first.due = false;
+        self.first.after_cut = None;
+        if self.first.open {
+            let left_out = self.first.left_out;
+            let kept = self.restore_first();
+            if left_out {
+                self.cache = kept;
+            }
+        }
+    }
+
+    /// One of these tests is known to take longer than an ended run may wait.
+    pub(super) fn outlasts_ended(&self, files: &[TestFileRef]) -> bool {
+        let long = |file: &TestFileRef| {
+            let known = self.outcomes.known(&self.ledger, file);
+            let ms = known.and_then(plan::duration);
+            let id = || self.inventory.id(&self.ledger, file);
+            let ms = ms.or_else(|| self.times.get(id()?));
+            ms.is_some_and(|ms| ms > YIELDS_MS)
+        };
+        self.flights.iter().any(Flight::ended_well) && files.iter().any(long)
     }
 
     /// `next` is a first part. It runs its files anew, so an older run no

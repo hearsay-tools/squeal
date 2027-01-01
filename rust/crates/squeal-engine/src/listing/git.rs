@@ -269,7 +269,11 @@ impl super::Listing {
         self.git_looks.set(self.git_looks.get() + 1);
         let before = index(&self.repo.root);
         let lists = self.ignore_lists();
-        let settings = self.repo.settings();
+        // A comparison for a hook or a wait has little time and no use for them:
+        // `known` and `known_paths` ask for those of today themselves. Only one
+        // that finds something reads them, after it, for the listing that follows.
+        let compares = self.repo.deadline.is_some();
+        let settings = if compares { None } else { self.repo.settings() };
         // A look that may leave out a folder that moves is no proof for later.
         let keeps = self.reads_names.get() && !self.moving;
         let answer = self.repo.tree()?.raw_status(self.moving)?;
@@ -282,7 +286,7 @@ impl super::Listing {
                 && before.is_some()
                 && old.index == before
                 && old.lists == lists
-                && old.settings == settings
+                && (compares || old.settings == settings)
                 && old.status == raw
                 && old.closed == closed
                 && index(&self.repo.root) == before
@@ -336,6 +340,12 @@ impl super::Listing {
             Listed::Known(Arc::new(paths), shut)
         } else {
             Listed::Unclear
+        };
+        let settings = if compares {
+            let old = self.membership.as_ref().and_then(|m| m.settings.clone());
+            old.filter(|old| self.repo.settings().as_ref() == Some(old))
+        } else {
+            settings
         };
         Ok((
             status,

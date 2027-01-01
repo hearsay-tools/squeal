@@ -35,6 +35,17 @@ const RECORDED: Duration = Duration::from_millis(1200);
 /// clone's eight request slots (032-569).
 pub(super) const VOTE_STORED: Duration = Duration::from_millis(2500);
 
+/// Before a turn ends or begins: the report of a commit that is still to come,
+/// and what it says. The record can be read after it in any case (032-1376).
+fn at_turn(ctx: &Live<'_>) {
+    if ctx.history.is_none()
+        && let Some(end) = ctx.deadline.checked_sub(RECORDED)
+        && let Ok(engine) = ctx.engine()
+    {
+        took::part(took::Part::Head, || engine.sync_at_turn(end));
+    }
+}
+
 fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
 }

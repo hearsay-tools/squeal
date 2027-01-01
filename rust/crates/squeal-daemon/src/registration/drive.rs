@@ -1,3 +1,4 @@
+mod by_name;
 mod checkpoint;
 mod claim_wait;
 pub(super) mod claims;
@@ -8,6 +9,7 @@ pub(super) use failed::record_ended;
 #[path = "../../tests/registration/first_edit.rs"]
 mod first_edit;
 mod git_moves;
+mod head;
 mod host_slots;
 mod host_wait;
 #[cfg(test)]
@@ -52,6 +54,8 @@ struct Driver {
     host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
+    /// The look for the report of a commit that a hook asked for.
+    head: Option<head::Look>,
     /// Questions that wait for that one. A listing that begins after them
     /// answers them all.
     askers: VecDeque<Call>,
@@ -89,6 +93,8 @@ struct Refresh {
     failures_due: u64,
     // Only a listing that began after this moment answers.
     since: Option<Instant>,
+    // The look for a commit, which nobody waits for. Any other goes first.
+    own: bool,
 }
 
 impl Refresh {
@@ -247,6 +253,7 @@ impl Owner {
                     analysis.publish(j.engine(), driver.counters.coverage)?;
                 driver.counters.coverage.passes = analysis.passes();
                 analysis.report(&self.pool, j.engine_mut(), false)?;
+                wake = wake.min(driver.look_at_head(j.engine_mut(), self, &mut analysis));
             }
             self.mail.trace.observe(j.engine(), changed);
             changed = !j.engine().control().ready;
@@ -411,6 +418,7 @@ impl Driver {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             return;
         }
+        self.yield_look(e, &call.command, pool.now());
         let result = match &call.command {
             Command::Remote(payload) => self
                 .remote
@@ -514,6 +522,7 @@ impl Driver {
                     joined,
                     call,
                     flight_withdrawals,
+                    own: false,
                 };
                 if !refresh.compares() {
                     // An install changes no watched file. Try again now.
@@ -544,6 +553,7 @@ impl Driver {
                         joined: false,
                         failures_due: u64::MAX,
                         since: None,
+                        own: false,
                     });
                     return;
                 }
@@ -556,6 +566,10 @@ impl Driver {
                 }),
             Command::Look => {
                 e.look_soon();
+                Ok(Response::Queued(0))
+            }
+            Command::Head(head) => {
+                self.owe_head(head);
                 Ok(Response::Queued(0))
             }
             Command::Nudge => {

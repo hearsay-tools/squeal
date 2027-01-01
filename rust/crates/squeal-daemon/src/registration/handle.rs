@@ -50,6 +50,8 @@ pub(super) enum Command {
     Nudge,
     /// A tool may have changed a file, and the watch does not see all of them.
     Look,
+    /// A hook saw this commit, and the owner has not looked at it (032-1376).
+    Head(String),
     Evidence,
     /// Without `compare` the caller takes the publication as it is and ends
     /// with a full `Confirm` (032-549).
@@ -99,6 +101,9 @@ pub(super) struct Call {
     pub asked: Instant,
     pub deadline: Instant,
     pub project: bool,
+    /// Of a `Refresh` by a status that names its files: these alone can answer
+    /// it, before the whole list is there (`drive/by_name.rs`).
+    pub names: Vec<String>,
     pub reply: SyncSender<io::Result<Response>>,
 }
 #[derive(Default)]
@@ -106,13 +111,38 @@ pub(super) struct Published {
     // Uninitialized, unborn, or a published SHA.
     head: Mutex<Option<Option<String>>>,
     changed: std::sync::Condvar,
+    /// The last commit whose report a hook waited for in vain.
+    #[cfg(feature = "daemon-allocator")]
+    late: Mutex<Option<String>>,
+    /// The last commit whose report a hook asked for.
+    #[cfg(feature = "daemon-allocator")]
+    asked: Mutex<Option<String>>,
 }
 impl Published {
     pub(super) fn publish(&self, head: &Option<String>) {
         *self.head.lock().unwrap() = Some(head.clone());
         self.changed.notify_all();
     }
+    #[cfg(feature = "daemon-allocator")]
+    fn has(&self, head: &String) -> bool {
+        !Self::moved(&self.head.lock().unwrap(), head)
+    }
+    #[cfg(feature = "daemon-allocator")]
+    fn moved(seen: &Option<Option<String>>, head: &String) -> bool {
+        seen.as_ref().is_some_and(|s| s.as_ref() != Some(head))
+    }
+    /// Waits on publication outside the mailbox, never delaying peers.
+    #[cfg(feature = "daemon-allocator")]
+    fn reported(&self, head: &String, end: Instant) -> bool {
+        let left = end.saturating_duration_since(Instant::now());
+        let seen = self.head.lock().unwrap();
+        let wait = (self.changed).wait_timeout_while(seen, left, |s| Self::moved(s, head));
+        !Self::moved(&wait.unwrap().0, head)
+    }
 }
+/// The longest wait of a hook for the report of a commit, as in stable.
+#[cfg(feature = "daemon-allocator")]
+const HEAD_MOVE_WAIT: Duration = Duration::from_millis(500);
 /// Two comparisons of this time leave a hook none to tell its news, and one
 /// can still end in time (032-549).
 pub(crate) const SLOW: std::ops::Range<Duration> =
@@ -365,21 +395,17 @@ impl Handle {
         }
     }
     /// The writer acknowledgement wakes the tool. Only a tool observing
-    /// a different HEAD waits, and the same absolute bound covers admission
-    /// and reply. A lost reply never cancels the owner's report.
+    /// a different HEAD waits. The owner's look goes on without it, and no
+    /// other tool waits for the same commit again (032-1376).
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn sync_on_head_move(&self, deadline: Instant) {
-        const HEAD_MOVE_WAIT_MS: u64 = 500;
-        let end = deadline.min(Instant::now() + Duration::from_millis(HEAD_MOVE_WAIT_MS));
+        let end = deadline.min(Instant::now() + HEAD_MOVE_WAIT);
         let Ok(Some(head)) = squeal_presence::read_git_head(&self.0.settings.root) else {
             return;
         };
         let published = &self.0.shared.seen;
-        let moved = |seen: &Option<Option<String>>| {
-            seen.as_ref().is_some_and(|s| s.as_ref() != Some(&head))
-        };
         let known = published.head.lock().unwrap().clone();
-        if !moved(&known) {
+        if !Published::moved(&known, &head) {
             // Another branch at the same commit changes no file, but some keys
             // (032-1021), and so does `git config`. Their results come with a
             // later hook.
@@ -393,25 +419,52 @@ impl Handle {
         // 032-742: a switch changes files, so its report comes after a new
         // listing and with a later hook. Only a commit is worth the wait.
         let root = &self.0.settings.root;
-        if let Some(Some(known)) = &known
-            && squeal_presence::only_switched(root, known, &head)
+        let switched = matches!(&known, Some(Some(known))
+            if squeal_presence::only_switched(root, known, &head));
+        // The owner can be in a long step.
+        let by = Instant::now() + Duration::from_secs(30);
+        let asked = self.ask(Command::Head(head.clone()), by, false);
+        if asked.is_err() || switched {
+            return;
+        }
+        *published.asked.lock().unwrap() = Some(head.clone());
+        if published.late.lock().unwrap().as_ref() == Some(&head) {
+            return;
+        }
+        if !published.reported(&head, end) {
+            *published.late.lock().unwrap() = Some(head);
+        }
+    }
+    /// A turn ends or begins. What a commit broke is known with its report at
+    /// the earliest, so one that a tool has asked for is waited for once more,
+    /// and then the runs that it started. No tool waits for it any longer, and
+    /// the turn would end without a word of them. Nothing where none is owed.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn sync_at_turn(&self, deadline: Instant) {
+        let published = &self.0.shared.seen;
+        let Some(head) = published.asked.lock().unwrap().clone() else {
+            return;
+        };
+        let end = deadline.min(Instant::now() + HEAD_MOVE_WAIT);
+        if published.has(&head) || Instant::now() >= end {
+            return;
+        }
+        // Another commit has an asker of its own.
+        let now = squeal_presence::read_git_head(&self.0.settings.root);
+        if !now.is_ok_and(|now| now.as_ref() == Some(&head)) {
+            return;
+        }
+        let by = Instant::now() + Duration::from_secs(30);
+        if self.ask(Command::Head(head.clone()), by, false).is_err()
+            || !published.reported(&head, end)
         {
-            let _ = self.ask(Command::Refresh(false), deadline, false);
             return;
         }
-        if self.refresh(false, end).is_err() {
-            return;
+        // The owner answers after the step that followed the report.
+        let _ = self.status(true, end);
+        while Instant::now() < end && self.last().is_ok_and(|o| o.running || !o.ready) {
+            std::thread::sleep(Duration::from_millis(5));
         }
-        // Refresh owns the inventory fence only. Wait on publication outside
-        // the mailbox, sharing the original deadline, never delaying peers.
-        let _ack = published
-            .changed
-            .wait_timeout_while(
-                published.head.lock().unwrap(),
-                end.saturating_duration_since(Instant::now()),
-                |seen| moved(seen),
-            )
-            .unwrap();
     }
     /// Even a hook answered from the store alone is a use of this worktree.
     /// Never wait for a mailbox slot or a reply. Stop can follow this look.
@@ -457,6 +510,16 @@ impl Handle {
     }
     pub fn projected_refresh(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
         self.project(Command::Refresh(files), deadline)
+    }
+    /// `projected_refresh` for a status that names these files.
+    pub(crate) fn look_at(&self, names: Vec<String>, deadline: Instant) -> io::Result<Projected> {
+        let reply = crate::took::part(crate::took::Part::Engine, || {
+            self.exchange(Command::Refresh(false), deadline, true, names)
+        })?;
+        let Response::Projected(snapshot) = reply else {
+            unreachable!()
+        };
+        Ok(snapshot)
     }
     pub(crate) fn page(
         &self,
@@ -535,6 +598,15 @@ impl Handle {
         deadline: Instant,
         project: bool,
     ) -> io::Result<Receiver<io::Result<Response>>> {
+        self.ask_for(command, deadline, project, vec![])
+    }
+    fn ask_for(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+        names: Vec<String>,
+    ) -> io::Result<Receiver<io::Result<Response>>> {
         self.live()?;
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
@@ -542,6 +614,7 @@ impl Handle {
             .tx
             .try_send(Mail::Call(Call {
                 project,
+                names,
                 command,
                 asked: Instant::now(),
                 deadline,
@@ -561,10 +634,16 @@ impl Handle {
         project: bool,
     ) -> io::Result<Response> {
         crate::took::part(crate::took::Part::Engine, || {
-            self.exchange(command, deadline, project)
+            self.exchange(command, deadline, project, vec![])
         })
     }
-    fn exchange(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
+    fn exchange(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+        names: Vec<String>,
+    ) -> io::Result<Response> {
         #[cfg(test)]
         let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
         #[cfg(test)]
@@ -574,7 +653,7 @@ impl Handle {
             before();
         }
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
-        let rx = self.ask(command, deadline, project)?;
+        let rx = self.ask_for(command, deadline, project, names)?;
         #[cfg(test)]
         if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
             after();

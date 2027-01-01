@@ -40,6 +40,8 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         && let Ok(engine) = ctx.engine()
     {
         took::part(Part::Head, || engine.sync_on_head_move(ctx.deadline));
+    } else if event == context::Event::Prompt && ctx.pins.is_some() {
+        at_turn(ctx);
     }
     if (edited || event == context::Event::Prompt)
         && ctx.history.is_none()

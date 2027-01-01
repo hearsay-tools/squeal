@@ -117,7 +117,8 @@
 
   It still stats every one of these files, the named inputs and the folders, and
   does not count as the last whole look (`seldom.rs`). Each comparison for a hook
-  or a wait asks git, also while this look is due.
+  or a wait asks git, also while this look is due. It does not ask for the settings
+  unless it finds something.
 - The key step and the check before a result is saved match `inputs` with the
   names that `git ls-files` gave. They take those of the last look by the same rules
   (`known_paths`, `names_stand`), and read the watch's queue to its end first
@@ -466,8 +467,8 @@ recorders, loads-only reports, routed runs and guests get no exception.
   (032-1324), so what was there before said nothing to the test. The folder need not be
   new, and more than one file can have the proof. Followed are `readFileSync`,
   `writeFileSync`, `existsSync`, `accessSync` for no more than being there, `rmSync` and
-  `unlinkSync`, and the promise forms but `rm`.
-- Only these keep it when they come before the write: `rmSync` with `force`, `mkdir`, and
+  `unlinkSync`, and the promise forms. Of the callback forms only `rm` (032-1380).
+- Only these keep it when they come before the write: `rm` with `force`, `mkdir`, and
   a look at the folder alone. Any other call can tell by its success or error what was
   there, also one on a folder above, and ends it for the whole run (`tells` in the
   recorder, which also gets each `fs` function that it does not know). What the test
@@ -481,8 +482,24 @@ recorders, loads-only reports, routed runs and guests get no exception.
 - The write says that its folder is there. So the folder is an input, by its being there
   and not by its names, but for one that the run made new or `mkdtemp` named
   (`Kind::Rewritten`, `lies_in`). If somebody removes it, the test runs once more.
-- What Node looks at while it removes something for the test is recorded as before, so
-  stored rows and their keys are the same. It is no look of the test (`cleared`).
+- What Node looks at for a removal is left out only if the test learns nothing by it
+  (032-1380, `blind`). `fs.rm` is JavaScript that goes through the public `lstat` and
+  `readdir` in the callback and the promise form, and before Node 24 in `rmSync` too. The
+  recorder knows such a call by its caller, `node:internal/fs/rimraf`, so a look of the test
+  beside the removal still counts. What Node deletes there is written.
+  - Blind is a removal with its own `recursive: true` and `force: true`, of a folder that the
+    test did not ask for: not for it, for a name in it or for the names beside it, by itself
+    or in a process or thread that it started. Without `recursive` the removal fails on a
+    folder, so the kind of the path is an input. The options must be a
+    plain object of enumerable values (`isBare`): Node copies only those, and a getter or a
+    proxy is a call of the test. What such a call does is recorded as the test's. A path
+    through a link and a failed removal are not blind either.
+  - Blind is also the removal of what the test itself made. Without `force` Node first asks
+    whether the name is there, and this look stays.
+  - Each other removal is recorded with all of Node's looks. If the test had listed
+    something there, the folder is reported as looked at and listed (`shown`), also if
+    Node has no look of its own (the native `rmSync`). The run is then refused: a listing of
+    a folder that the run also wrote is not in `directories`, so nothing else tells of it.
 - For `mkdtemp` the recorder reports only after a successful removal. The folder itself
   may be a rewrite, so it too needs a written parent. A random-looking name alone proves
   nothing. An incomplete recording or two streams for the same test file loses the proof.

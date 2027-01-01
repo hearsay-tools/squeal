@@ -157,7 +157,7 @@ impl Drain {
                 self.active.remove(&key);
             }
             if let Some(Active { previous, reaching }) = self.active.get(&key) {
-                if f.phase == Some(Phase::Queued) {
+                if f.queued {
                     // It has not begun, so it is an answer to them too.
                     for i in later {
                         if let Value::Object(o) = &mut rows[i] {
@@ -242,7 +242,8 @@ impl Drain {
             // A file without a result has no failure to repair: its run counts.
             let answers = |&i: &usize| rows[i]["noResult"].as_bool() == Some(true);
             let wait = |&i: &usize| rows[i]["wait"].as_bool() == Some(true);
-            if matches!(f.phase, Some(Phase::Running(_))) && !indices.iter().all(answers) {
+            let runs = !f.queued && matches!(f.phase, Some(Phase::Running(_)));
+            if runs && !indices.iter().all(answers) {
                 waits = true;
             } else if claimed && !gated {
                 let idle = f.phase.is_none_or(|p| p == Phase::Unknown);

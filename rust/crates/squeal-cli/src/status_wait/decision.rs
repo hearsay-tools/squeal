@@ -38,9 +38,10 @@ impl<'a> Decision<'a> {
         for f in sel.files.iter().filter(|f| !f.left()) {
             counts[f.state.index()] += 1;
         }
-        let unlisted = yes(&a.status["runnerPartPending"])
-            || !sel.listed(&a.status)
-            || yes(&a.status["awaitingInstall"]);
+        let unlisted = !a.alone
+            && (yes(&a.status["runnerPartPending"])
+                || !sel.listed(&a.status)
+                || yes(&a.status["awaitingInstall"]));
         let failures: Vec<_> = list(&a.status["knownFailures"])
             .iter()
             .filter(|failure| {
