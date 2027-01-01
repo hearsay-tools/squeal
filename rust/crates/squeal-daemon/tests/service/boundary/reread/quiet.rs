@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "quiet/beside.rs"]
 mod beside;
+#[path = "quiet/turn.rs"]
+pub(super) mod turn;
 
 impl Pair {
     fn asked(&self, edited: bool) -> (Option<String>, usize) {
@@ -139,7 +141,7 @@ impl Pair {
     }
 
     /// The engine knows of this edit, and nothing has run it yet.
-    fn edit(&self, name: &str, text: &str) {
+    pub(super) fn edit(&self, name: &str, text: &str) {
         fs::write(self.f.settings.root.join(name), text).unwrap();
         let request = Request::Refresh {
             root: self.f.settings.root.clone(),

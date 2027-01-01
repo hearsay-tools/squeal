@@ -1,31 +1,31 @@
 use super::*;
 
+/// Each writes rows of its consumer alone. What is kept equals a cold read
+/// after every one, so the next turn need not read all results (032-706).
 #[test]
-fn only_contact_and_an_unchanged_resume_preserve_the_base() {
+fn no_action_of_a_turn_reads_the_results_again() {
     let mut case = Case::new();
     let mut guards = case.check(2, None);
-    for (action, fetched) in [
-        (Action::Seen(2), 0),
-        (Action::RecordWait, 2),
-        (Action::CountHold { holds: 0 }, 2),
-        (Action::Seen(3), 0),
-        (Action::Resume, 0), // in turn, holds unchanged
-        (Action::Leaving(Some(4)), 2),
-        (Action::Seen(5), 0),
-        (Action::Resume, 2), // clears leaving
-        (
-            Action::End {
-                idle: Default::default(),
-                at_revision: None,
-            },
-            2,
-        ),
-        (Action::Seen(6), 0),
-        (Action::Resume, 2), // takes idle and rotates
-        (Action::ResetPrompt, 2),
+    for action in [
+        Action::Seen(2),
+        Action::RecordWait,
+        Action::CountHold { holds: 0 },
+        Action::Seen(3),
+        Action::Resume, // in turn, holds unchanged
+        Action::Leaving(Some(4)),
+        Action::Seen(5),
+        Action::Resume, // clears leaving
+        Action::End {
+            idle: Default::default(),
+            at_revision: None,
+        },
+        Action::Seen(6),
+        Action::Resume, // takes idle and rotates
+        Action::ResetPrompt,
+        Action::Prompt,
     ] {
         case.action(action);
-        guards = case.check(fetched, Some(&guards));
+        guards = case.check(0, Some(&guards));
     }
 }
 
@@ -157,13 +157,13 @@ fn real_bundle_view_mark_contact_then_rekey_pruning() {
 }
 
 #[test]
-fn bundle_resuming_idle_must_discard_the_base() {
+fn a_bundle_that_resumes_from_idle_leaves_the_base() {
     let mut case = Case::new();
     case.action(Action::End {
         idle: Default::default(),
         at_revision: None,
     });
-    let guards = case.check(2, None);
+    let guards = case.check(0, None);
     let bundle = Bundle::new(&case.a)
         .heard_at_stop(&case.db.transaction().unwrap(), false)
         .unwrap();
@@ -175,7 +175,7 @@ fn bundle_resuming_idle_must_discard_the_base() {
             .idle
             .is_none()
     );
-    case.check(2, Some(&guards));
+    case.check(0, Some(&guards));
 }
 
 #[test]

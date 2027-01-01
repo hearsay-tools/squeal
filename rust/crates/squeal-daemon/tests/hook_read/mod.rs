@@ -185,7 +185,10 @@ fn large_walks_keep_news_and_guard_but_not_optional_coverage() {
         .unwrap();
     write(&repo, move |tx, id| {
         assert!(guard.revalidate(tx)?);
+        // No list was read, so this one cannot change what was said (032-706).
         tx.execute("UPDATE test_files SET closure_paths=replace(closure_paths,'tail','edit') WHERE updated_by=?", [id])?;
+        assert!(guard.revalidate(tx)?);
+        tx.execute("DELETE FROM test_files WHERE updated_by=?", [id])?;
         assert!(!guard.revalidate(tx)?);
         Ok(())
     });

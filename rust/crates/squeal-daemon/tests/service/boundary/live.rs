@@ -22,6 +22,11 @@ fn runnable(s: &mut crate::socket::Settings) {
 }
 
 fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, String) {
+    live_as(true, change)
+}
+
+/// Without `code` no hook has use for the lists of files that a test reads.
+fn live_as(code: bool, change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, String) {
     let mut f = Fixture::new();
     change(&mut f.settings);
     let s = &mut f.settings;
@@ -32,7 +37,7 @@ fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, Str
         format!(
             r#"{{
         "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
-        "coverage":{{"enabled":false}},"complexity":{{"enabled":true}},"inputs":["declared/*"]
+        "coverage":{{"enabled":false}},"complexity":{{"enabled":{code}}},"inputs":["declared/*"]
     }}"#
         ),
     )

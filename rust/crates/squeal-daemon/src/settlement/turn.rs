@@ -212,7 +212,9 @@ impl<P> Authority<Held, P> {
         let ticket = submission.main(
             match *action {
                 Action::Seen(_) => || crate::writer::Effect::Settlement,
-                _ => || crate::writer::Effect::NoObservations,
+                // The slots of one consumer. The results that hooks have read
+                // stay, of this worktree and of all others (032-706).
+                _ => crate::writer::Effect::no_result,
             },
             move |tx| proof.check(tx, &prior, &check),
             move |tx| action.commit(tx, &c, harness),
