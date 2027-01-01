@@ -100,7 +100,11 @@ impl WorktreeEngine {
         let waits = self.listed.waits_ms();
         let patience = waits.unwrap_or(0).max(3 * took);
         let lost = std::mem::take(&mut self.rustles.lost_ms);
-        let cut = waits.is_some() || lost > 0;
+        // It costs somebody too if this look is for an edit, or judges a run: both
+        // want a next one then.
+        let judges = self.pending().is_some() || self.flights.iter().any(|f| !f.active());
+        let edit = !pass.revision().changes().is_empty();
+        let cut = waits.is_some() || lost > 0 || judges || edit;
         // What a run wrote last is found after its end, by the look that judges it.
         let could_write = |f: &&Flight| f.active() || self.ran.contains(&f.tier.id);
         let runs: Vec<_> = self.flights.iter().filter(could_write).collect();

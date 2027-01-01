@@ -20,8 +20,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// So many moves in a row that each ended a listing hide a folder, for it could
-/// go on like this. One that comes after the listing for the last costs nobody.
+/// So many moves in a row that each cost somebody hide a folder, for it could go
+/// on like this: each ended a listing, or came into the look for an edit or for a
+/// run that ended. One that nobody waits for costs nobody.
 const CUTS: u32 = 3;
 /// So many in a row are no edits any more, and each costs a listing.
 const MOVES: u32 = 12;
@@ -42,7 +43,7 @@ struct Folder {
     /// How it was last found. None if it moved while it was read.
     seen: Option<Read>,
     moves: u32,
-    /// Those of them that ended a listing.
+    /// Those of them that cost somebody.
     cuts: u32,
     /// The last one, and the longest time between two.
     last: u64,
@@ -97,7 +98,7 @@ impl Folder {
     fn still(&self, read: Option<&Read>, now: u64) -> bool {
         read.is_some() && read == self.seen.as_ref() && now >= self.due()
     }
-    /// One that is not hidden moved. `cut`: while a listing was under way.
+    /// One that is not hidden moved. `cut`: it cost somebody.
     fn moved(&mut self, now: u64, patience: u64, cut: bool) {
         let gap = now.saturating_sub(self.last);
         if self.moves == 0 || gap > patience {
