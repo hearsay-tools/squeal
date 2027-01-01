@@ -10,6 +10,7 @@ on:
       trace: {default: ""}
       scene: {default: ""}
       hooks: {default: ""}
+      mem: {default: ""}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: 042cc93be8878074695c64b251ac18cdcd730684, FILES: "${{ inputs.files }}"}
 jobs:
@@ -88,6 +89,14 @@ jobs:
             SCENES="${scenes//,/ }" python3 -u probe1226/scene.py $RUNNER_TEMP/out $([[ $files = *@* ]] && echo $files || echo normal@$files) $rounds "${a[@]}" || rc=1; [ ! -f $RUNNER_TEMP/why.txt ] || { echo "=== WHY"; cat $RUNNER_TEMP/why.txt; mv $RUNNER_TEMP/why.txt $RUNNER_TEMP/out/why-$RANDOM.txt; }
           done
           exit $rc
+      - name: Memory
+        if: ${{ !cancelled() && inputs.mem != '' }}
+        run: |
+          set -euo pipefail
+          P=$RUNNER_TEMP/p
+          for entry in ${{ inputs.mem }}; do IFS=: read -r size rounds <<< "$entry"
+            python3 -u probe1226/mem.py $RUNNER_TEMP/out $size $rounds beta=$P/beta now=$P/keep unread20=$P/keep,UNREAD=20 rest0=$P/keep,REST=0 rest10=$P/keep,REST=10
+          done
       - name: Profile of the hooks
         if: ${{ !cancelled() && inputs.hooks != '' }}
         run: |
