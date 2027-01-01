@@ -2,6 +2,7 @@
 //! spawn a local runner and starts before tree preparation, so share its
 //! protocol codecs, not its process ownership or start sequence.
 use super::exit::DRAIN;
+use super::open::{Open, OpenCalls};
 use super::pump::{Force, LONGEST, pump};
 use super::{Deadlines, Error, EventHook, Launch, Logger, Result};
 use crate::ssh::SshChild;
@@ -98,12 +99,14 @@ pub(crate) struct Channel {
     done: Mutex<mpsc::Receiver<()>>,
     pub(super) state: Arc<State>,
     pub(super) deadlines: Deadlines,
+    open_calls: OpenCalls,
 }
 pub(super) struct Call {
     pub id: i64,
     reply: mpsc::Receiver<Result<Value>>,
     state: Arc<State>,
     bound: Option<Duration>,
+    _open: Option<Open>,
 }
 impl Call {
     pub(super) fn wait(self) -> Result<Value> {
@@ -241,6 +244,7 @@ impl Channel {
             done: Mutex::new(done),
             state,
             deadlines,
+            open_calls: launch.open_calls.clone(),
         })
     }
     fn send(&self, item: Outgoing) -> Result<()> {
@@ -271,6 +275,8 @@ impl Channel {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let line = encode_line(Message::Request { id, method, args })?;
         let (answer, reply) = mpsc::channel();
+        // A run tells how it goes, and its owner keeps the time itself.
+        let open = (method != Method::Run).then(|| self.open_calls.begin(method));
         let started = Instant::now();
         let pending = Pending {
             method,
@@ -295,6 +301,7 @@ impl Channel {
             reply,
             state: self.state.clone(),
             bound: (method != Method::Run).then(|| Duration::from_millis(ms)),
+            _open: open,
         })
     }
     pub(super) fn request(&self, method: Method, args: Vec<Value>, ms: u64) -> Result<Value> {

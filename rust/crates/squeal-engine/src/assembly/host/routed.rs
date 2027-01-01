@@ -4,7 +4,7 @@
 use super::*;
 use crate::assembly::remote::Remote;
 use squeal_remote::{
-    connect::{Error, Result},
+    connect::{Error, OpenCalls, Result},
     daemon_lane::{LaneSpec, Runner},
     lane::{Adapter, RunRequest, TierSizer},
     machine_share::{ListingRetry, ListingScope},
@@ -51,6 +51,8 @@ pub(in crate::assembly) struct Routed {
     handoff: Option<squeal_scheduler::capacity::Handoff>,
     staged: Staged,
     widths: Widths,
+    /// The messages to its machine that have no answer yet.
+    pub open_calls: OpenCalls,
     /// Called after each answer of its thread.
     ring: Arc<OnceLock<squeal_wire::Ring>>,
 }
@@ -116,6 +118,7 @@ impl Routed {
                 let (send, events) = mpsc::channel();
                 let here = local.separate(send.clone());
                 let mut spec = template.clone().vitest(Some((id, here.clone())));
+                spec.open_calls = OpenCalls::default();
                 spec.event = Arc::new(move |event| {
                     let _ = send.send(event.clone());
                 });
@@ -151,6 +154,7 @@ impl Routed {
         let identity = remote.identity.clone().unwrap();
         let owned = spec.per_pass;
         let retry = spec.retry.clone();
+        let open_calls = spec.open_calls.clone();
         let runner = Arc::new(remote.handle.as_ref().unwrap().wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
@@ -196,6 +200,7 @@ impl Routed {
             handoff: remote.handoff.clone(),
             staged: Staged::default(),
             widths: Widths::default(),
+            open_calls,
             ring: Arc::default(),
         })
     }
@@ -340,11 +345,7 @@ impl Routed {
                 run.options["runId"].as_js_str().unwrap(),
             )
         })?;
-        let reply = Reply {
-            rx,
-            started: Instant::now(),
-            budget,
-        };
+        let reply = Reply::new(rx, budget);
         Ok(Run::Native(reply, cancel))
     }
 }

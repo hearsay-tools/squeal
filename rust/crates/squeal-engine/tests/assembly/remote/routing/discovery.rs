@@ -1,4 +1,5 @@
 use super::*;
+use squeal_remote::connect::Deadlines;
 
 const BUDGET: Duration = Duration::from_secs(2);
 /// More than the lane is asked for at once.
@@ -10,6 +11,10 @@ fn delayed(t: &Scratch, delay: &str) -> WorktreeEngine {
 }
 
 fn with_delay(t: &Scratch, method: &str, delay: &str) -> WorktreeEngine {
+    limited(t, method, delay, Deadlines::default())
+}
+
+fn limited(t: &Scratch, method: &str, delay: &str, deadlines: Deadlines) -> WorktreeEngine {
     let mut reg = t.reg();
     reg.call_timeout = BUDGET;
     let files = (0..FILES)
@@ -35,13 +40,13 @@ fn with_delay(t: &Scratch, method: &str, delay: &str) -> WorktreeEngine {
 done"#
         ),
     );
-    let e = configured(
-        t,
-        entry.into(),
-        object! {"files"=>Value::Array(files)},
-        None,
-        reg,
-    );
+    let pools =
+        object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>Value::from(entry)}};
+    let config = t.0.join(".config/squeal");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("pools.json"), to_string(&pools)).unwrap();
+    let peer = object! {"files"=>Value::Array(files)};
+    let e = with_peer(t, peer, None, reg, |o| o.deadlines = deadlines);
     e.wake_remote(true).unwrap();
     e
 }
@@ -101,7 +106,12 @@ fn superseded_scan_stops_before_walking_the_remaining_files() {
 fn stalled_routed_closure_reports_current_failure_and_stops() {
     let t = Scratch::new("stalled");
     // Only the first walk stalls. This lane answers one by one.
-    let mut e = delayed(&t, "$([ -e stalled ] && echo 0 || echo 3; : > stalled)");
+    let stall = "$([ -e stalled ] && echo 0 || echo 5; : > stalled)";
+    let limit = Deadlines {
+        call_ms: BUDGET.as_millis() as u64,
+        ..Deadlines::default()
+    };
+    let mut e = limited(&t, "closure", stall, limit);
     until(|| {
         pump(&mut e, 0);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -116,10 +126,10 @@ fn stalled_routed_closure_reports_current_failure_and_stops() {
     assert!(elapsed > BUDGET / 2 && elapsed < BUDGET * 2, "{elapsed:?}");
     let (message, reason) = e.listing_failure().unwrap();
     assert!(
-        message.contains("closure") && message.contains("timed out"),
+        message.contains("did not answer closure within 2000 ms"),
         "{message}"
     );
-    assert!(reason.is_none());
+    assert_eq!(reason.unwrap()["state"], "unreachable");
     assert!(!e.control().ready);
     assert_eq!(e.control().files, 0);
     e.shutdown().unwrap();

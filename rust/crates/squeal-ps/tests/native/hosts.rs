@@ -228,6 +228,7 @@ fn darwin_multiplexed_ssh_hosts_keep_spaced_paths_and_memory() {
     let tmp = TempDir::new("multiplexed");
     let (_, places) = fixture(tmp.path());
     let multiplex = "-o ControlMaster=auto -o ControlPath=/tmp/squeal-ssh-0123456789abcdef -o ControlPersist=600";
+    let alive = "-o ServerAliveInterval=10 -o ServerAliveCountMax=2";
     let base = "node --disable-warning=ExperimentalWarning cli.mjs runner-host /work/root --runner jest --tree";
     let nice = format!(
         "if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
@@ -250,6 +251,9 @@ fn darwin_multiplexed_ssh_hosts_keep_spaced_paths_and_memory() {
         "-i /tmp/my key -o IdentitiesOnly=yes -J jump dev@box".to_owned(),
         format!("-i /tmp/my exec key {multiplex} dev@box"),
         format!("-F /tmp/my config {multiplex} dev@box"),
+        format!("{alive} -i /tmp/my exec key {multiplex} dev@box"),
+        format!("{alive} -i /tmp/my key -o IdentitiesOnly=yes dev@box"),
+        format!("-o UserKnownHostsFile=/tmp/my hosts {alive} -o LogLevel=ERROR dev@box"),
     ] {
         let snap = sample(&middle);
         assert_eq!(snap.squeal.private_bytes, Some(2_097_152.), "{middle}");

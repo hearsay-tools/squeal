@@ -480,11 +480,7 @@ mod tests {
         if let Some(report) = report {
             tx.send(Ok(report)).unwrap();
         }
-        Reply {
-            rx,
-            started: Instant::now(),
-            budget: Duration::from_secs(5),
-        }
+        Reply::new(rx, Duration::from_secs(5))
     }
 
     #[test]
