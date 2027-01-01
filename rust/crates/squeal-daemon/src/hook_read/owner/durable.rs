@@ -125,7 +125,7 @@ fn fits(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<bool> {
         let owner = row.get_ref(1)?.as_str_or_null()?;
         let peer = row.get_ref(2)?.as_str_or_null()?;
         if f.keyed && (owner == Some(wt) || peer == Some(&f.key)) {
-            match left.checked_sub(row.get(0)?) {
+            match left.checked_sub(row.get::<_, i64>(0)? as usize) {
                 Some(rest) => left = rest,
                 None => return Ok(false),
             }
