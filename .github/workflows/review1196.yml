@@ -1,0 +1,73 @@
+name: Review own writes 1196b
+on:
+  push:
+    branches: ['probe/review-1196-b1']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: head
+            sha: 1a77e4a02fc824b7e36f98c09bd30c704c9000e0
+          - label: base
+            sha: 6e95dd85fc1753697c1fff11967e71f26e5d1bf8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 4}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp program.py "$RUNNER_TEMP/p/"
+          git switch --detach ${{ matrix.sha }}
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Build
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - name: Program
+        run: python3 "$TMPDIR/program.py" ${{ matrix.label }}
+      - name: Engine
+        if: always() && matrix.label == 'head'
+        working-directory: rust
+        run: |
+          rc=0
+          for SQUEAL_NODE in "$(command -v node)" "$FLOOR"; do
+            export SQUEAL_NODE
+            "$SQUEAL_NODE" --version
+            cargo test -q --locked --no-fail-fast -p squeal-engine --test assembly -- own_writes scratch --include-ignored --test-threads=2 || rc=1
+            cargo test -q --locked --no-fail-fast -p squeal-engine --test outcomes --test listing -- --include-ignored --test-threads=2 || rc=1
+          done
+          exit $rc
+      - name: Red
+        if: always() && matrix.label == 'base'
+        working-directory: rust
+        run: |
+          git restore --source=1a77e4a02fc824b7e36f98c09bd30c704c9000e0 -- crates/squeal-engine/tests/assembly/own_writes.rs crates/squeal-engine/tests/assembly/own_writes/module.rs
+          git status --short
+          for SQUEAL_NODE in "$(command -v node)" "$FLOOR"; do
+            export SQUEAL_NODE
+            "$SQUEAL_NODE" --version
+            cargo test -q --locked -p squeal-engine --test assembly -- own_writes::module --include-ignored --test-threads=2 > "$TMPDIR/red" 2>&1 || true
+            tail -15 "$TMPDIR/red"
+            grep '1 passed; 4 failed' "$TMPDIR/red"
+          done
+      - name: Static
+        if: always() && matrix.label == 'head'
+        run: pnpm run lint && pnpm run typecheck && git status --short
