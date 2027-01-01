@@ -495,6 +495,18 @@ does not know that wait.
   part without end (032-775).
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
+- So with edits closer together than their tests take, it never ended, and the
+  rest was not listed until the edits stopped (032-1356). Two limits, both
+  counted from the first edit that left tests out (`First::since`), until a
+  whole listing is published (`first/turn.rs`):
+  - After 5 s the rest waits only until a run of the open first part has begun,
+    and is then listed beside that run. The run is not cut for it. An edit still
+    gets its first part before the rest: the rest goes on after it with the
+    walks it has.
+  - After 10 s it does not wait for that start either. A run that no edit cuts
+    can hold the place for as long as it takes.
+  An edit drops the walks that it reaches. So a file that most tests load,
+  edited again before they are walked, still keeps the rest from ending.
 - When the engine starts the runners anew meanwhile, the edit gets a new first
   part (032-952). The first edit after an install meets this: Vite makes
   `node_modules/.vite-temp`, so that folder is newer than the runners, and

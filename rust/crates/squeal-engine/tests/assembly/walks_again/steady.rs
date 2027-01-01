@@ -13,12 +13,12 @@ use day::{Day, held};
 const WAIT: u64 = 5_000;
 
 /// One edit of a source that 13 tests load, then one of another test every two
-/// seconds, which takes three. Before, nothing but these first parts was listed
-/// until the edits ended.
+/// seconds. That one and the source's own test take three. Before, nothing but
+/// these first parts was listed until the edits ended.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn every_importer_has_its_turn_while_edits_go_on() {
-    let takes = |n| if n == 13 { 3_000 } else { 300 };
+    let takes = |n| if n == 13 || n == 5 { 3_000 } else { 300 };
     let mut day = Day::begin("turn", takes);
     let start = day.now;
     for (value, wrong) in [(2, Some(12)), (3, None)] {
