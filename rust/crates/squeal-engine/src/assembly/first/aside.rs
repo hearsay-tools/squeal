@@ -3,8 +3,8 @@
 //! and cannot judge them. So the run waits aside, and the first whole listing
 //! that begins after its end judges it, as if there had been no first part.
 //!
-//! The same for a run that no edit cut and that ended well, before the edit or
-//! while the listing goes on, if nobody waits for its answer (032-1384).
+//! The same for a run that ended well, before the edit or while the listing goes
+//! on (032-1377), if nobody waits for its answer (032-1384).
 //!
 //! It stays in `flights`, behind all others, so whatever bars the open runs
 //! bars it too. No early place asks for it: without a key nothing is accepted.
@@ -63,6 +63,41 @@ impl WorktreeEngine {
         true
     }
 
+    /// A command waits for a result of this run, by name or after an edit.
+    pub(super) fn is_awaited(&self, f: &Flight) -> bool {
+        let named = |file: &TestFileRef| self.raised.contains(&file.path);
+        f.files.iter().any(named) || self.awaited().any(|file| f.files.contains(file))
+    }
+
+    /// The first part of an earlier edit is published. Whether the runs that ended
+    /// well and wait aside let this edit go first too, and then how long from now if
+    /// an edit ended the list whose turn it was. Not if somebody waits for one of
+    /// them: only a list of everything brings that answer.
+    pub(super) fn ended_yield_again(&mut self, pick: &Pick) -> bool {
+        let ended = |f: &&Flight| f.aside && f.ended_well();
+        let mut aside = self.flights.iter().filter(ended).peekable();
+        if aside.peek().is_none() {
+            return true;
+        }
+        if !self.remote.owed.is_empty() || aside.any(|f| self.is_awaited(f)) {
+            return false;
+        }
+        let files = |i: &Inventory| i.files(&self.ledger).map(|(_, f)| f).collect::<Vec<_>>();
+        let files = self.last_whole().map(files).unwrap_or_default();
+        if self.outlasts_ended(&pick.of(&files)) {
+            return false;
+        }
+        let until = self.now.saturating_add(YIELDS_MS);
+        for f in self
+            .flights
+            .iter_mut()
+            .filter(|f| f.aside && f.ended_well())
+        {
+            f.yields_until.get_or_insert(until);
+        }
+        true
+    }
+
     /// Before a listing begins. A run has let edits go first for long enough, so
     /// this one is of everything. An edit that ends it goes first again.
     pub(in crate::assembly) fn end_yield(&mut self) {
@@ -71,7 +106,7 @@ impl WorktreeEngine {
         if due.map(|f| f.yields_until = None).count() == 0 {
             return;
         }
-        self.first.due = false;
+        (self.first.due, self.first.beside) = (false, false);
         self.first.after_cut = None;
         if self.first.open {
             let left_out = self.first.left_out;
@@ -87,7 +122,7 @@ impl WorktreeEngine {
         let long = |file: &TestFileRef| {
             let known = self.outcomes.known(&self.ledger, file);
             let ms = known.and_then(plan::duration);
-            let id = || self.inventory.id(&self.ledger, file);
+            let id = || self.last_whole()?.id(&self.ledger, file);
             let ms = ms.or_else(|| self.times.get(id()?));
             ms.is_some_and(|ms| ms > YIELDS_MS)
         };
