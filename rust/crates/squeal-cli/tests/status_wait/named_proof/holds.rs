@@ -31,34 +31,53 @@ fn git(r: &Repo, args: &[&str]) {
     );
 }
 
+/// Two branches that conflict in a file which no test reads.
+fn branched() -> Arc<Repo> {
+    let r = with(PASS);
+    git(&r, &["add", "."]);
+    git(&r, &["commit", "-qm", "base"]);
+    git(&r, &["branch", "-M", "ours"]);
+    git(&r, &["checkout", "-qb", "side"]);
+    for branch in ["side", "ours"] {
+        git(&r, &["checkout", "-q", branch]);
+        fs::write(r.root.join("a"), branch).unwrap();
+        git(&r, &["add", "a"]);
+        git(&r, &["commit", "-qm", branch]);
+    }
+    r.status(&["--wait=20000", FILE], 0);
+    r
+}
+
+fn held_by_merge(r: &Repo, held: bool) {
+    until("the hold of a merge", || {
+        let sql = "SELECT count(*) FROM meta WHERE key LIKE 'merge-hold:%'";
+        let n: i64 = db(r).query_row(sql, [], |row| row.get(0)).unwrap();
+        (n > 0) == held
+    });
+}
+
 /// No path that the test reads is part of it.
 #[test]
 fn a_conflict_that_begins_is_told() {
     for at in STEPS {
-        let r = with(PASS);
-        git(&r, &["add", "."]);
-        git(&r, &["commit", "-qm", "base"]);
-        git(&r, &["branch", "-M", "ours"]);
-        git(&r, &["checkout", "-qb", "side"]);
-        for branch in ["side", "ours"] {
-            git(&r, &["checkout", "-q", branch]);
-            fs::write(r.root.join("a"), branch).unwrap();
-            git(&r, &["add", "a"]);
-            git(&r, &["commit", "-qm", branch]);
-        }
-        r.status(&["--wait=20000", FILE], 0);
-        let told = wait(&r, (20_000, &[FILE]), at, |r| {
+        let told = wait(&branched(), (20_000, &[FILE]), at, |r| {
             git(r, &["merge", "side"]);
-            let stored = || {
-                let sql = "SELECT count(*) FROM meta WHERE key LIKE 'merge-hold:%'";
-                let n: i64 = db(r).query_row(sql, [], |row| row.get(0)).unwrap();
-                n > 0
-            };
-            until("no hold", stored);
+            held_by_merge(r, true);
         });
         assert_eq!(told.code, Some(3), "{}", told.why);
         assert_eq!(told.selection()["outcome"], "on-hold", "{}", told.why);
     }
+}
+
+/// The daemon had it when the look began, and nothing of it is there when it ends.
+#[test]
+fn a_hold_that_ends_is_no_hold() {
+    let r = with(PASS);
+    held(&r);
+    let free = sql("DELETE FROM meta WHERE key LIKE 'command-hold:%'");
+    let told = wait(&r, (20_000, &["m.mjs"]), Step::Before, free);
+    told.ends(0, "pass");
+    told.again();
 }
 
 pub(super) fn sql(text: &'static str) -> impl Fn(&Repo) + Send + Sync + 'static {

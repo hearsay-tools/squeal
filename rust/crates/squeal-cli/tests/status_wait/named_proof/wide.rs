@@ -98,9 +98,10 @@ export default function(){if(fs.existsSync('../down'))throw Error('missing servi
     r.status(&["--wait=20000", FILE], 0);
     // A daemon that starts anew takes the pass from the store.
     r.run(&["stop"], 0);
-    put("../down", "");
     r.run(&["start"], 0);
+    // Just after a start this can ask for a run, as the store does not tell the pass yet.
     r.status(&["--wait=20000", FILE], 0);
+    put("../down", "");
     let r = Arc::new(r);
     let failed = |r: &Repo| {
         let run = ["run", "suite", READER];

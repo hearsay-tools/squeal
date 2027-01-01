@@ -91,3 +91,17 @@ fn a_source_wait_goes_on_through_many_lists_while_its_test_runs() {
 fn a_source_wait_goes_on_through_many_lists_while_nothing_runs() {
     through_lists(&with(PASS), false);
 }
+
+/// The status is from while the daemon listed the files, and its list is there by the
+/// time of the last question. The verdict is about the named files alone.
+#[test]
+fn a_status_read_during_a_listing_is_enough_for_the_named_files() {
+    for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
+        let told = wait(&with(test), (8000, &[FILE]), Step::Before, |r| {
+            let sql = "UPDATE meta SET value='0' WHERE key LIKE 'refined.%' AND value='1'";
+            assert_eq!(db(r).execute(sql, []).unwrap(), 1);
+        });
+        told.ends(code, result);
+        assert_eq!(told.looks(), 1, "{}", told.why);
+    }
+}
