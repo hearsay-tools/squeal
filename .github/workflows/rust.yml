@@ -20,11 +20,11 @@ jobs:
           set -uo pipefail
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0; cd rust
           show() { grep -E "test result|panicked|FAILED|^error|SEEN" | tail -60; }
-          t() { echo "=== $*"; cargo test -q --locked --no-fail-fast "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; [ $r = 0 ] || tail -120 "$RUNNER_TEMP/out"; show < "$RUNNER_TEMP/out"; return $r; }
+          t() { echo "=== $*"; timeout 1500 cargo test -q --locked --no-fail-fast "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; [ $r = 0 ] || tail -120 "$RUNNER_TEMP/out"; show < "$RUNNER_TEMP/out"; return $r; }
           t -p squeal-json || { echo "STOP"; exit 1; }
           O=crates/squeal-json/src/object.rs; P=crates/squeal-json/src/places.rs
-          plant() { echo "=== PLANT $1"; git diff --quiet && { echo "NOT PLANTED"; rc=1; }; if t -p squeal-json > "$RUNNER_TEMP/planted"; then echo "NOT SEEN"; rc=1; else grep -E "^error" "$RUNNER_TEMP/planted" && { echo "DOES NOT BUILD"; rc=1; }; grep panicked "$RUNNER_TEMP/planted" | head -4; echo SEEN; fi; git checkout -q HEAD -- crates; }
-          sed -i 's/const FEW: usize = 32;/const FEW: usize = usize::MAX \/ 64;/' $O; plant "no table"
+          plant() { echo "=== PLANT $1"; git diff --quiet && { echo "NOT PLANTED"; rc=1; }; if timeout 300 cargo test -q --locked -p squeal-json > "$RUNNER_TEMP/planted" 2>&1; then echo "NOT SEEN"; rc=1; else grep -E "^error" "$RUNNER_TEMP/planted" && { echo "DOES NOT BUILD"; rc=1; }; grep panicked "$RUNNER_TEMP/planted" | head -4; echo SEEN; fi; git checkout -q HEAD -- crates; }
+          sed -i 's/if entries.len() <= FEW {/if entries.len() < usize::MAX {/' $O; plant "no table"
           sed -i 's/let mut slot = hash & last;/let mut slot = hash \& last \& 7;/' $P; plant "a few slots take all"
           sed -i 's/u32::from(\*at as usize >= place)/0 * u32::from(*at as usize >= place)/' $P; plant "a name put before others does not move them"
           sed -i 's/if entries.len() \* 2 > slots.len()/if entries.len() * 64 > slots.len() * 63/' $P; plant "the table gets full"
