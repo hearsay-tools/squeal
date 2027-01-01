@@ -1,0 +1,40 @@
+name: Review 1321
+on:
+  push:
+    branches: ['probe/review-1321-rebuild']
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: 38d684d5eef2f240bfcfbea1502ae9441bc2b643}
+          - {which: base, rev: 042cc93be8878074695c64b251ac18cdcd730684}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', persist-credentials: false}
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -q -p squeal-cli && sha256sum target/debug/squeal
+        working-directory: rust
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ matrix.which }}', path: rust/target/debug/squeal, retention-days: 3}
+      - if: matrix.which == 'head'
+        run: pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code --stat && git status --short
+      - if: always() && matrix.which == 'head'
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo fmt --check
