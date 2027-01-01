@@ -3,8 +3,9 @@
 use super::*;
 
 const SOURCE: &str = "m.mjs";
-/// Longer than a question about a source may stay without an answer.
-const LONG: Duration = Duration::from_secs(7);
+/// The first refusal can take some seconds to come, and from there on this must be
+/// longer than a question about a source may stay without an answer.
+const LONG: Duration = Duration::from_secs(12);
 
 /// Edits that no test reads, until this is dropped.
 struct Edits(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
