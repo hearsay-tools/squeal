@@ -16,6 +16,7 @@ import {
   unobservedEnv,
 } from "../observe/runtime.js";
 import { ownNodeOptions } from "../process/recorders.js";
+import { instanceTempDirs } from "./broken.js";
 import { plainModules } from "./packages.js";
 import type { ImportReads } from "./runtime-imports.js";
 
@@ -116,6 +117,7 @@ export class VitestObserver {
       this.#unobserve(vitest, this.#cleaned);
       return;
     }
+    this.#skipOwn(vitest);
     const recorder = this.#recorder;
     if (this.#out === null || !recorder) return;
     for (const project of vitest.projects) {
@@ -123,6 +125,27 @@ export class VitestObserver {
       const options = env?.NODE_OPTIONS;
       if (env === undefined || typeof options !== "string" || options.includes(recorder)) continue;
       env.NODE_OPTIONS = `${recorderOption(recorder, options)} ${options}`;
+    }
+  }
+
+  /**
+   * Row 032-1329: a config that puts the temporary folder into the worktree is read after
+   * `start`. Vitest then copies the modules it loads into folders there, each with a name of its
+   * own making that no later instance has. They are no input, and only they are left out.
+   */
+  #skipOwn(vitest: Vitest): void {
+    const settings = this.#injected.SQUEAL_OBSERVE;
+    if (this.#out === null || settings === undefined) return;
+    const inside = `${this.paths.root}${sep}`;
+    const own = instanceTempDirs(vitest).filter((dir) => dir.startsWith(inside));
+    if (own.length === 0) return;
+    const parsed = JSON.parse(settings) as { skip: string[] };
+    const text = JSON.stringify({ ...parsed, skip: [...parsed.skip, ...own] });
+    this.#injected = { ...this.#injected, SQUEAL_OBSERVE: text };
+    // A workspace's projects inherit the root's. A config that is a project by itself has its own.
+    for (const { config } of [vitest, ...vitest.projects]) {
+      const env = config.env as Record<string, unknown> | undefined;
+      if (env?.SQUEAL_OBSERVE === settings) env.SQUEAL_OBSERVE = text;
     }
   }
 

@@ -16,7 +16,7 @@ export function instanceTempDirs(vitest: Vitest): AbsolutePath[] {
   const root = (vitest as unknown as { _tmpDir?: unknown })._tmpDir;
   const dirs = vitest.projects.map((p) => p.tmpDir);
   if (typeof root === "string") dirs.push(root);
-  return [...new Set(dirs)];
+  return [...new Set(dirs.filter((dir) => typeof dir === "string"))];
 }
 
 /** What a file-level error is judged against. */
