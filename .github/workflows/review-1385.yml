@@ -1,0 +1,149 @@
+name: Review 1385
+on:
+  push:
+    branches: ['probe/review-1385-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  HEAD1385: 532c9f917eb6570c1666c309a7d36b5052610fe0
+  BASE1385: d59fddaccc95ee232cc9df60d08513b04ae4ba6f
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [fault, 1, 2, 3]
+    env:
+      SHARD: ${{ matrix.shard }}
+      HUNT_STEPS: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD1385 }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          node -v
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/work"
+          echo "TMPDIR=$RUNNER_TEMP/work" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: rustup toolchain install && rustc -V
+      - run: pnpm run build && git diff --exit-code
+      - working-directory: rust
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          h=Path('crates/squeal-daemon/tests/hunt'); e=Path('crates/squeal-engine/src')
+          def add(p, before, after):
+           s=p.read_text(); assert s.count(before)==1,(p,before); p.write_text(s.replace(before,after))
+          add(h/'world.rs',r'node_modules\n{built}',r'node_modules\n/.review-tmp\n{built}')
+          add(h/'world.rs','    put(root, ".build/out.txt", "2");','''    put(root, &format!("{LISTED}/review-a"), "2");
+              put(root, &format!("{LISTED}/review-b"), "2");
+              put(root, ".build/out.txt", "2");''')
+          add(h/'mod.rs','    fn step(&mut self, step: &Step, r: &mut Random) {','''    // Disturb only the warm engine. Atomic replacement leaves the list and
+              // its truth constant. Stop before taking the cold engine's disk copy.
+              fn burst(&mut self, at:usize) {
+                  let root=self.root(at);
+                  let nudge=root.join("src/m0.mjs");
+                  let text=fs::read(&nudge).unwrap();
+                  fs::write(&nudge,&text).unwrap();
+                  let begin=Instant::now();
+                  let writer=thread::spawn(move || {
+                      let mut n=0;
+                      while begin.elapsed()<Duration::from_millis(570) {
+                          let a=root.join(".review-tmp");
+                          fs::write(&a,"2").unwrap();
+                          fs::rename(&a,root.join(".build/listed/review-a")).unwrap();
+                          n+=1;
+                          thread::sleep(Duration::from_micros(1100));
+                      }
+                      n
+                  });
+                  while begin.elapsed()<Duration::from_millis(820) {self.trees[at].turn();}
+                  let n=writer.join().unwrap();
+                  eprintln!("REVIEW burst {at} {n}");
+                  assert!(n>10);
+                  self.count("bursts");
+              }
+              fn step(&mut self, step: &Step, r: &mut Random) {''')
+          add(h/'mod.rs','        let narrow = self.trees[at].look();','''        if matches!(step.name, "edit" | "build" | "folder" | "checkout" | "new-source" | "walk-tree" | "new-file" | "deleted-file") {
+                      self.burst(at);
+                  }
+                  let narrow = self.trees[at].look();''')
+          add(h/'mod.rs','    let mut first = steps.clone();','''    h.burst(0);
+              h.check(0,"after the first burst",false);
+              let mut first = steps.clone();''')
+          add(e/'assembly/writer.rs','                let few = crate::listing::repeats(&batch, &e);','''                let few = crate::listing::repeats(&batch, &e);
+                          eprintln!("REVIEW fail {} {} {:?}",self.worktree(),few,batch.paths);''')
+          add(e/'listing/mod.rs','        let changed = revision.changes().iter().map(|c| c.path);','''        if !full { eprintln!("REVIEW narrow-ok {:?}",hints.paths); }
+                  let changed = revision.changes().iter().map(|c| c.path);''')
+          add(e/'assembly/writer.rs','        self.check_install(full)?;','''        eprintln!("REVIEW success {} {} {:?}",self.worktree(),!full,batch.paths);
+                  self.check_install(full)?;''')
+          if os.environ['SHARD']=='fault':
+           add(e/'listing/settled.rs','        if holds && !way.nested() {','''        let planted = name==Path::new(".build/listed");
+                  if planted && !holds { eprintln!("REVIEW stale folder"); }
+                  if (holds || planted) && !way.nested() {''')
+          PY
+          cat > "$TMPDIR/count.py" <<'PY'
+          import json,sys
+          from pathlib import Path
+          prev={}; whole=failed=tries=ok=bursts=writes=lost=0
+          last=None
+          for l in Path(sys.argv[1]).read_text().splitlines():
+           if l.startswith('REVIEW narrow-ok '): last=set(json.loads(l.split(' ',2)[2])); continue
+           if l.startswith('REVIEW burst '): bursts+=1; writes+=int(l.split()[-1]); continue
+           if not l.startswith(('REVIEW success ','REVIEW fail ')): continue
+           _,kind,tree,narrow,names=l.split(' ',4)
+           names=set(json.loads(names)); was=prev.pop(tree,None)
+           if was and narrow=='true':
+            tries+=1
+            if not was<=names: lost+=1
+            if kind=='success' and last==names: ok+=1
+           if kind=='fail':
+            if narrow=='true' and names: prev[tree]=names; failed+=1
+            else: whole+=1
+           last=None
+          print('REVIEW SUMMARY',sys.argv[2],f'{bursts=} {writes=} {whole=} {failed=} {tries=} {ok=} {lost=}')
+          assert failed>0 and ok>0 and lost==0
+          PY
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+          cd crates/squeal-daemon
+          if [ "$SHARD" = fault ]; then
+            HUNT_SEED=1 HUNT_ONLY=folder HUNT_STEPS=2 "$program" hunt::random_steps --exact --ignored --nocapture > "$TMPDIR/fault" 2>&1 && exit 1
+            tail -45 "$TMPDIR/fault"
+            grep 'REVIEW stale folder' "$TMPDIR/fault"
+            grep -E 'HUNT FOUND (OLD KEY|WRONG RESULT) list.test.mjs' "$TMPDIR/fault"
+            exit 0
+          fi
+          failed=0
+          for seed in $(seq "$SHARD" 3 16); do
+            log="$TMPDIR/seed$seed"
+            HUNT_SEED=$seed "$program" hunt::random_steps --exact --ignored --nocapture > "$log" 2>&1 || { tail -60 "$log"; exit 1; }
+            grep -v '^REVIEW ' "$log" | tail -65
+            grep -q 'HUNT CLEAN' "$log"
+            python3 "$TMPDIR/count.py" "$log" "$seed" || failed=1
+          done
+          exit "$failed"
