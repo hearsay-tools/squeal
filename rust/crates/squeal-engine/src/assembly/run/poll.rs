@@ -234,6 +234,12 @@ impl Flight {
             && (self.active() || self.stopped())
     }
 
+    /// It has ended, and well or by a cut: what it says can wait (032-1377). At its time
+    /// limit it says something of its files.
+    pub(in crate::assembly) fn can_wait(&self) -> bool {
+        !self.active() && !self.timed_out && (self.clean() || self.stopped())
+    }
+
     /// Cut, or at its time limit, and its runner told how it ended. That says
     /// nothing against what the files beside it load (032-777).
     fn stopped(&self) -> bool {

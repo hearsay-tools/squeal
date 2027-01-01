@@ -24,6 +24,10 @@ use std::sync::Arc;
 pub(super) struct First {
     /// An edit has come that no first part was looked for yet.
     due: bool,
+    /// The same, for an edit beside a run that goes on. The end of that run
+    /// begins the listing anew, and then the edit has its place (032-1377).
+    /// A whole list that is published before that ends it.
+    beside: bool,
     /// A cut took longer than the wait for it. Publishing the whole list
     /// clears the changes, but the edit still has its place (032-1110).
     after_cut: Option<Pick>,
@@ -133,6 +137,7 @@ impl First {
     /// The whole inventory is published.
     pub fn listed(&mut self) {
         self.told.clear();
+        self.beside = false;
     }
     /// A scan ends here, complete or not.
     pub fn keep(&mut self, scan: &mut Scan) {
@@ -190,7 +195,8 @@ impl WorktreeEngine {
     }
 
     fn pick_first(&mut self) {
-        let due = std::mem::take(&mut self.first.due);
+        let beside = std::mem::take(&mut self.first.beside);
+        let due = std::mem::take(&mut self.first.due) || beside;
         let waiting = self.first.after_cut.take();
         let unlisted =
             self.inventory.index.is_none() || self.inventory.partial || self.remote.lookup.baseline;
@@ -198,9 +204,7 @@ impl WorktreeEngine {
             return;
         }
         if !unlisted && !self.may_go_first() {
-            // The end of the run begins the listing anew. The edit gets its place
-            // then, if nothing was published meanwhile (032-1384).
-            self.first.due = due && self.flights.iter().any(Flight::active);
+            self.first.beside = due && self.flights.iter().any(Flight::active);
             return;
         }
         // Changes that the start found are an edit too, but not beside a new one.
@@ -250,6 +254,8 @@ impl WorktreeEngine {
                 self.first.after_cut = Some(pick);
                 return;
             }
+        } else if self.inventory.partial && !self.ended_yield_again(&pick) {
+            return;
         }
         if due && self.first.left_out {
             // These lists hold only what the earlier edits named.

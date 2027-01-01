@@ -2,13 +2,14 @@
 use super::*;
 
 impl WorktreeEngine {
-    /// An open run belongs to the published listing and is judged by it, but one
-    /// that gave way does not hold up the edit (`set_cut_runs_aside`). Neither does
-    /// one that ended well, unless somebody waits for an answer (032-1384).
+    /// An open run belongs to the published listing and is judged by it. One that
+    /// gave way, or has ended well or by a cut, waits aside for the next whole listing
+    /// and does not hold up the edit (`set_cut_runs_aside`, 032-1377). But for the
+    /// first kind, somebody who waits for an answer comes before the edit (032-1384).
     pub(super) fn may_go_first(&self) -> bool {
         let mut others = self.flights.iter().filter(|f| !f.gave_way()).peekable();
-        let waits = || self.scheduler.has_request() || !self.remote.owed.is_empty();
-        (others.peek().is_none() || others.all(Flight::ended_well) && !waits())
+        let asked = || self.scheduler.has_request() || !self.remote.owed.is_empty();
+        (others.peek().is_none() || others.all(|f| f.can_wait() && !self.is_awaited(f)) && !asked())
             && !self.tentative_inventory()
             && (self.leaves_many(0) || self.walks_again())
     }
