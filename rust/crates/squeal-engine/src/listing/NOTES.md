@@ -103,17 +103,31 @@
   `chmod` is a hint. Status gets one note for each such folder. A folder that may be
   listed but not searched, or a file alone that may not be read, still fails the look.
   Avoid a `GIT_TRACE` destination of stderr. No CLI process collector.
-- One look does not ask git for the files, only what HEAD is (`known`, 032-1220): the one that closes a listing
-  after a run. It takes the list of files from the last accepted look if no event
-  named a file and nothing was lost since that one (`doubts_files`), the watch
-  tells of every change and nothing else is mounted (`Watch::told_all`), and HEAD,
-  the index, `info/exclude` and `config` are the same. At most 4.5 min after git
-  was asked, or it asks again (`may_know_files`). It still stats every one of
-  these files, the named inputs and the folders. What it leaves out is a new file
-  that nobody told of, for example after an edit of an ignore list outside the
-  worktree, and it does not count as the last whole look (`seldom.rs`). The look
-  before a result is saved always asks git, and finds that file before then. So
-  does each comparison for a hook or a wait, also while this look is due.
+- An edit asks git for the files twice: in its own look, and in the look before its
+  result is saved, which always asks (032-1357). Between them the look that closes a
+  listing takes the list of files from the last look (`known`, 032-1220) if all of
+  this holds:
+  - No event named a file and nothing was lost since that look (`doubts_files`),
+    the watch tells of every change and nothing else is mounted (`told_all`).
+  - HEAD, the index, `info/exclude`, `config`, all `core.*` settings and the
+    ignore list outside the worktree that they name are the same. Git is asked
+    for HEAD and the settings, about 1 ms each.
+  - Git was asked in the last 30 s. The look that closes the listing of a run
+    with no edit may be later, at most 4.5 min (`may_know_files`).
+
+  It still stats every one of these files, the named inputs and the folders, and
+  does not count as the last whole look (`seldom.rs`). Each comparison for a hook
+  or a wait asks git, also while this look is due.
+- The key step and the check before a result is saved match `inputs` with the
+  names that `git ls-files` gave. They take those of the last look by the same rules
+  (`known_paths`, `names_stand`), and read the watch's queue to its end first
+  (`Watch::is_quiet`): a file that came a moment ago has its event there. An event
+  that names no file (`.git`, an ignore list, an excluded folder itself, a watch that
+  could not be set) is kept as `unnamed` and speaks against it too. Git is asked if
+  the list is not complete: while a folder moves, with a repository inside the
+  worktree that git does not track, or if `ls-files` and `git status` name different
+  closed folders. That is so for an ignored folder with a tracked file in it: only
+  `git status` opens it.
 - Disk work on files is scoped to the hints and their old and new descendants.
   Startup, changed extras, loss, explicit reconciliation, changed HEAD and
   ignore-file hints cause full passes. Only a fresh empty ledger at revision
