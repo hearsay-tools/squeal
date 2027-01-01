@@ -154,7 +154,10 @@ fn two_projects_that_write_the_same_module_save_nothing_of_one_run() {
             assert!(batch.files.len() == 1 || !saved, "{batch:?}");
             both += usize::from(batch.files.len() == 2);
             let files = e.status().files;
-            if files.iter().all(|f| f.current || f.phase == Some(Phase::Unknown)) {
+            if files
+                .iter()
+                .all(|f| f.current || f.phase == Some(Phase::Unknown))
+            {
                 break;
             }
             assert!(both < 9, "{files:?}");
