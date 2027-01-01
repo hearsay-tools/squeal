@@ -43,10 +43,14 @@ def commits(s, label, rnd):
                 ms, t = s.tool('Edit', f.relative_to(one), old_string='', new_string='//')
             else: ms, t = s.tool('Bash' if k == 0 else 'Read')
             waits.append(ms); text.append(t)
-            end = time.monotonic() + .6
+            end = time.monotonic() + 1.5
             while time.monotonic() < end:
                 if got is None and seen() == head: got = time.monotonic() - at
                 time.sleep(.05)
+        end = time.monotonic() + 40
+        while got is None and time.monotonic() < end:
+            if seen() == head: got = time.monotonic() - at
+            time.sleep(.05)
         late.append(got and round(got, 2))
     lines = [l for t in text for l in t.split('\n') if 'Commit ' in l]
     r = note(scene='commits', build=label, round=rnd, files=FILES, hooks=len(waits), ms=waits, waited=sum(w >= 480 for w in waits), seconds=round(sum(waits) / 1000, 1), report_after=late, commit_lines=len(lines), same_line_twice=len(lines) - len(set(lines)))

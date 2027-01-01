@@ -85,7 +85,7 @@ jobs:
           P=$RUNNER_TEMP/p; rc=0
           for entry in ${{ inputs.scene }}; do IFS=: read -r files rounds names scenes <<< "$entry"; a=()
             for n in ${names//,/ }; do case $n in stable*) a+=("$n=node --disable-warning=ExperimentalWarning $P/$n/dist/cli/squeal.mjs");; *) a+=("$n=$P/$n/bin/squeal");; esac; done
-            SCENES="${scenes//,/ }" python3 -u probe1226/scene.py $RUNNER_TEMP/out normal@$files $rounds "${a[@]}" || rc=1
+            SCENES="${scenes//,/ }" python3 -u probe1226/scene.py $RUNNER_TEMP/out $([[ $files = *@* ]] && echo $files || echo normal@$files) $rounds "${a[@]}" || rc=1; [ ! -f $RUNNER_TEMP/why.txt ] || { echo "=== WHY"; cat $RUNNER_TEMP/why.txt; mv $RUNNER_TEMP/why.txt $RUNNER_TEMP/out/why-$RANDOM.txt; }
           done
           exit $rc
       - name: Profile of the hooks

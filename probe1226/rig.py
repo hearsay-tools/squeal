@@ -23,6 +23,7 @@ def run(*a, ok=True, wait=900, cwd=None):
 
 GROUPS = max(1, FILES // 50)          # fifty test files each
 WIDE, NODE, READS = shape != 'normal', shape.startswith('node'), 10 if 'few' in OPTS else 1     # +few: one test in ten reads a file
+SLOW = 'await new Promise((r) => setTimeout(r, 1000)); ' if 'slow' in OPTS else ''
 MODULES = 500 if WIDE else 150 * GROUPS
 def part(i): return f'packages/core/src/features/feature-number-{i // 10:03}/component-part-{i:04}.mjs'
 def up(t): return f"'{'../' * 5}{t}'"
@@ -42,7 +43,7 @@ def write():
         files[f'src/shared{g:02}.mjs'] = f'export const shared = {g};\n'
         files[f'test/data/d{i:04}.json'] = json.dumps(dict(n=i)) + '\n'
         files[f'test/f{i:04}.test.mjs'] = f"import {{ readFileSync }} from 'node:fs';\nimport {{ expect, it }} from '{'../src/expect.mjs' if NODE else 'vitest'}';\nimport {{ index, call }} from '../src/group{g:02}x{n}.mjs';\nimport {{ shared }} from '../src/shared{g:02}.mjs';\n" \
-            f"it('f{i:04} index', () => {{ call(1); expect(index + shared).toBe({2 * g}); }});\n" + (i % READS == 0) * f"it('f{i:04} data', () => expect(JSON.parse(readFileSync('test/data/d{i:04}.json', 'utf8')).n).toBe({i}));\n"
+            f"it('f{i:04} index', async () => {{ {SLOW}call(1); expect(index + shared).toBe({2 * g}); }});\n" + (i % READS == 0) * f"it('f{i:04} data', () => expect(JSON.parse(readFileSync('test/data/d{i:04}.json', 'utf8')).n).toBe({i}));\n"
     if 'code' in OPTS:
         for i in range(6000): files[f'packages/more/src/area-{i // 60:03}/some-longer-file-name-{i:04}.mjs'] = more(i)
     if NODE: files['src/expect.mjs'] = "import assert from 'node:assert';\nexport { test as it } from 'node:test';\nexport const expect = (a) => ({ toBe: (b) => assert.strictEqual(a, b) });\n"
