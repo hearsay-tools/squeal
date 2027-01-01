@@ -25,6 +25,8 @@ interface Looked {
   readonly paths: readonly AbsolutePath[];
   /** Of `paths`, those that were not there. */
   readonly missed: ReadonlySet<AbsolutePath>;
+  /** The path outside the worktree that the import meant (032-1337). */
+  readonly sought: AbsolutePath | null;
   readonly importer: string | undefined;
   readonly environment: DevEnvironment;
 }
@@ -33,6 +35,7 @@ interface Looked {
 interface Asked {
   readonly paths: Iterable<AbsolutePath>;
   readonly missed: ReadonlySet<AbsolutePath>;
+  readonly sought: AbsolutePath | null;
   readonly loaded: boolean;
   readonly above: ReadonlySet<AbsolutePath>;
 }
@@ -42,6 +45,8 @@ export interface ImportReads {
   readonly paths: Set<AbsolutePath>;
   /** Looked for and not there (032-957). In `paths` too if another import found it. */
   readonly missed: Set<AbsolutePath>;
+  /** Paths outside the worktree that an import meant, loaded or not, as it spelled them (032-1337). */
+  readonly sought?: Set<AbsolutePath>;
   /** Of `paths`, those it loaded. */
   readonly modules: Set<AbsolutePath>;
   /** Reads with evidence independent of the late module walk. */
@@ -94,7 +99,7 @@ export class RuntimeImports {
           // A file that is there failed for what it holds.
           isFile(target) ? [target] : resolutionCandidates(target, extensions),
         );
-        this.#look(paths, importer, environment);
+        this.#look(paths, this.#sought(url, root), importer, environment);
         throw error;
       }
       this.outside.served(url, served, importer, environment);
@@ -106,7 +111,7 @@ export class RuntimeImports {
         const paths = this.#targets(url, root).flatMap((target) =>
           deciding(target, file, extensions),
         );
-        this.#look(paths, importer, environment);
+        this.#look(paths, this.#sought(url, root), importer, environment);
       }
       return served;
     };
@@ -115,12 +120,13 @@ export class RuntimeImports {
   /** What is missing is asked now: the run can make it later. */
   #look(
     paths: readonly AbsolutePath[],
+    sought: AbsolutePath | null,
     importer: string | undefined,
     environment: DevEnvironment,
   ): void {
     if (paths.length === 0) return;
     const missed = new Set(paths.filter((path) => !existsSync(path)));
-    this.#looked.push({ paths, missed, importer, environment });
+    this.#looked.push({ paths, missed, sought, importer, environment });
   }
 
   /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
@@ -132,21 +138,34 @@ export class RuntimeImports {
   }
 
   /**
+   * Row 032-1337: an absolute URL that means a path outside the worktree, for which Vite looks
+   * below the project's root too: more of it is there than below that root. Asked at once, before
+   * the test learns of the import's end and removes its folder.
+   */
+  #sought(url: string, root: string): AbsolutePath | null {
+    const path = fileOfUrl(url);
+    if (path === null || this.paths.toRelative(path) !== null) return null;
+    return reach(path) > reach(path, root) ? path : null;
+  }
+
+  /**
    * After a run, while its instance still holds the module graph: what each
    * file of `completed` that reaches an importer read through it. An import
    * that no file reaches (a setup file's) counts for all of them.
    */
   take(): (completed: readonly TestFileRef[]) => Map<AbsolutePath, ImportReads> {
     const asked: Asked[] = [
-      ...this.#looked.map(({ paths, missed, importer, environment }) => ({
+      ...this.#looked.map(({ paths, missed, sought, importer, environment }) => ({
         paths,
         missed,
+        sought,
         loaded: false,
         above: this.#computed.above(importer, environment),
       })),
       ...this.#computed.take().map(({ files, above }) => ({
         paths: files,
         missed: new Set<AbsolutePath>(),
+        sought: null,
         loaded: true,
         above,
       })),
@@ -156,16 +175,18 @@ export class RuntimeImports {
     return (completed) => {
       const reads = new Map<AbsolutePath, ImportReads>();
       const files = completed.map((file) => this.paths.toAbsolute(file.path));
-      for (const { paths, missed, loaded, above } of asked) {
+      for (const { paths, missed, sought, loaded, above } of asked) {
         const reaching = files.filter((file) => above.has(file));
         for (const file of reaching.length > 0 ? reaching : files) {
           const read = reads.get(file) ?? {
             paths: new Set(),
             missed: new Set(),
+            sought: new Set<AbsolutePath>(),
             modules: new Set(),
             other: new Set(),
           };
           reads.set(file, read);
+          if (sought !== null) read.sought?.add(sought);
           for (const path of paths) {
             (missed.has(path) ? read.missed : read.paths).add(path);
             if (loaded) read.modules.add(path);
@@ -210,6 +231,13 @@ function inPlace(path: AbsolutePath): AbsolutePath {
   } catch {
     return path; // Its folder is missing, or has just gone.
   }
+}
+
+/** How much of `path` is there below `base`, in characters. */
+function reach(path: AbsolutePath, base = ""): number {
+  let at: string = path;
+  while (at !== "/" && !existsSync(base + at)) at = dirname(at);
+  return at.length;
 }
 
 const isFile = (path: AbsolutePath) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;

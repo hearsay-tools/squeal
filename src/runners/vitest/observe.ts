@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type { Vitest } from "vitest/node";
+import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -158,7 +159,12 @@ export class VitestObserver {
     return observedInputs(recorded, completed, this.paths).map((row) => {
       const late = only.get(this.paths.toAbsolute(row.testFile.path));
       const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
-      return computedOnly?.length ? { ...row, computedOnly } : row;
+      const sought = imported.get(this.paths.toAbsolute(row.testFile.path))?.sought;
+      return {
+        ...row,
+        ...(computedOnly?.length ? { computedOnly } : {}),
+        ...(sought?.size ? { sought: [...sought].sort(compare) } : {}),
+      };
     });
   }
 

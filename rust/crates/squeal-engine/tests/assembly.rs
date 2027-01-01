@@ -366,6 +366,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/lost_temp.rs"]
 mod lost_temp;
+#[path = "assembly/failed_there.rs"]
+mod failed_there;
 #[path = "assembly/made_there.rs"]
 mod made_there;
 #[path = "assembly/many_names.rs"]
