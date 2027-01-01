@@ -70,7 +70,7 @@ jobs:
       - id: plan
         env:
           # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine' || '' }}
+          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine ignored' || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os
@@ -156,6 +156,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/hunt/hunt"
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
+          if [ "$BUILD" = ignored ]; then export HUNT_BESIDE=1; fi
           for seed in $SEED; do
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}

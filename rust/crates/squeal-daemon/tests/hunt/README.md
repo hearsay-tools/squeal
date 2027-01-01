@@ -40,7 +40,7 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   and folders that come and go where no test lists. Then the hunt compares what the watch's news alone led
   to, before it asks for a look at everything (032-1401). The count `git status beside a writer` says how
   often git was asked for its files there.
-- `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
+- `faults`: `true` also builds seven known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -71,7 +71,7 @@ comparisons follow by themselves. If the step needs a new kind of test file, add
 
 A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
 fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
-the list in `.github/workflows/random-hunt.yml`. There are six:
+the list in `.github/workflows/random-hunt.yml`. There are seven:
 
 | Patch | The fault | Found as |
 | --- | --- | --- |
@@ -81,6 +81,7 @@ the list in `.github/workflows/random-hunt.yml`. There are six:
 | `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
 | `withdrawn` | a reader does not see that the store calls nothing of a worktree proven (032-1256) | `OLD KEY` |
 | `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
+| `ignored` | one name in an ignored folder is enough for a look to take git's last list of files, also if a source file is told of beside it (032-1401); it hunts with `beside` on | `MISSED FILE`, `OLD KEY` |
 
 If a patch no longer applies, make it again from the code of today.
 
