@@ -73,6 +73,7 @@ impl WorktreeEngine {
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake())
             .min(compare)
+            .min(self.next_reload().max(now.saturating_add(5)))
             .min(self.gate.next.max(now.saturating_add(5))))
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail
@@ -182,12 +183,7 @@ impl WorktreeEngine {
         let more = self.drain(event)?;
         // Before the first listing there may be no index to recognise an
         // env edit. The host checks both sides of config creation itself.
-        if !self.restart
-            && self
-                .hosts
-                .iter()
-                .any(|h| matches!(h, Host::Js(js) if js.values().restart_host))
-        {
+        if self.reloads() {
             self.interrupt_scan();
             self.restart_hosts();
         }
@@ -409,6 +405,9 @@ impl WorktreeEngine {
                 wake = wake.min(soon);
             }
         }
+        if self.reload.is_near(now) {
+            return Ok(wake.min(self.next_reload()));
+        }
         match self.state {
             State::Dirty => {
                 let Ok(retry) = permit else {
@@ -459,6 +458,7 @@ impl WorktreeEngine {
                         part,
                         Some(&self.remote),
                         self.scan.retry.as_ref(),
+                        self.reload.again(),
                     );
                     match host {
                         Ok(host) => {

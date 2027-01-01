@@ -52,6 +52,7 @@ function listedWhenFound<T>(field: (report: RunReport) => readonly T[] | undefin
  */
 export const MERGE_RULES: MergeRules = {
   envLoaded: () => undefined, // A process cannot certify another part.
+  startMoved: listedWhenFound((report) => report.startMoved),
   // The worst part's, so the run is recorded as it went wrong.
   end: (parts) =>
     parts.reduce<RunEnd>(

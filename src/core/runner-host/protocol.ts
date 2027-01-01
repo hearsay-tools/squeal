@@ -129,6 +129,8 @@ export interface HostAdapterOptions {
   /** The daemon's mark of the instance's lane for its workers (001 D12). */
   readonly childEnv: Readonly<Record<string, string>>;
   readonly maxWorkers?: number;
+  /** Vitest: the host before this one asked for a new one (`HostValues.restartHost`). */
+  readonly again?: true;
   /** Squeal's coverage provider and the temp directory its payloads go to; absent, no coverage. */
   readonly coverage?: { readonly provider: string; readonly tempDir: string };
   /** node:test's, pytest's and Jest's options that are data (row 021-12); absent for Vitest. */
@@ -174,6 +176,8 @@ export interface LeftOutFiles {
 export interface HostValues {
   /** A config input moved during startup. This process cannot safely read it again. */
   readonly restartHost?: true;
+  /** Row 032-1360: files that a configuration read as it was loaded, with the blob id that it did. */
+  readonly readAs?: Readonly<Record<string, string | null>>;
   /** `omittedTestFiles()`. */
   readonly omittedTestFiles: number;
   /** Row 032-583: how many of them are left out for a reason. The Rust daemon reads the rest as gaps. */

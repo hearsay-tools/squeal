@@ -43,7 +43,8 @@ impl WorktreeEngine {
                 Host::Routed(_) => return None,
             }
         }
-        let until = planned.min(self.watch.due()).min(self.gap_wake()).min(
+        let known = planned.min(self.gap_wake()).min(self.next_reload());
+        let until = known.min(self.watch.due()).min(
             self.idle_deadline()
                 .filter(|d| *d > self.now)
                 .unwrap_or(u64::MAX),

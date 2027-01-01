@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { blobHash } from "../../../src/core/hash/blob.js";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { VitestAdapter } from "../../../src/runners/vitest/adapter.js";
 import { ConfigRecorder, callerOf } from "../../../src/runners/vitest/config-reads.js";
@@ -40,8 +41,22 @@ const READS = config(
 );
 const open = (files: Record<string, string>, more: object = {}) =>
   openFixture("basic", { [TEST]: MODE, ...files }, (root) => hosted(root, more));
-const run = async (fx: FixtureProject, file = TEST) =>
-  outcomes(await fx.adapter.run([ref(file)], fx.runOptions()));
+const asks = (fx: FixtureProject) => (fx.adapter as unknown as VitestAdapter).restartHost;
+/** As the engine does when a process asks for the next one. This one process stays, and Node with it. */
+const replaced = async (fx: FixtureProject, more: object = {}) => {
+  expect(asks(fx)).toBe(true);
+  await fx.adapter.close();
+  Object.assign(fx, { adapter: await hosted(fx.root, more) });
+  expect(asks(fx)).toBe(false);
+};
+const report = (fx: FixtureProject, file = TEST) => fx.adapter.run([ref(file)], fx.runOptions());
+const run = async (fx: FixtureProject, file = TEST) => outcomes(await report(fx, file));
+/** The process that read something else runs the test, and nothing of it counts. */
+const refused = async (fx: FixtureProject, names: string[]) => {
+  const refusal = await report(fx);
+  expect([refusal.completedFiles, outcomes(refusal)]).toEqual([[], []]);
+  expect(refusal.startMoved).toEqual(names);
+};
 const environment = async (fx: FixtureProject, project = "") => {
   const found = (await fx.adapter.environment()).find((e) => e.project === project);
   if (found === undefined) throw new Error("no environment");
@@ -94,10 +109,9 @@ describe("vitest adapter: what a configuration reads (032-1360)", SLOW, () => {
         ["good", "pass"],
       ] as const) {
         fx.write("data/mode.txt", text);
-        if (told) {
-          const answer = await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
-          expect(answer.recreatedProjects).toEqual([""]);
-        }
+        if (told) await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+        else await refused(fx, ["data/mode.txt"]);
+        await replaced(fx);
         expect(await run(fx)).toEqual([outcome]);
       }
     }
@@ -149,15 +163,17 @@ describe("vitest adapter: what a configuration reads (032-1360)", SLOW, () => {
     if (code.includes("createRequire")) return;
     fx.write("data/mode.txt", "x");
     await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "add" }]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["fail"]);
     // Only asked for, so its bytes say nothing.
     expect(await optional(fx)).toEqual([]);
     expect(await found(fx)).toEqual({ present: ["data/mode.txt"], listed: {} });
     fx.write("data/mode.txt", "y");
     const same = await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
-    expect(same.recreatedProjects).toEqual([]);
+    expect([same.recreatedProjects, asks(fx)]).toEqual([[], false]);
     fx.remove("data/mode.txt");
     await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "delete" }]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["pass"]);
   });
 
@@ -172,12 +188,15 @@ describe("vitest adapter: what a configuration reads (032-1360)", SLOW, () => {
     expect(await run(fx)).toEqual(["pass"]);
     fx.write("data/a.txt", "b");
     const same = await fx.adapter.invalidate([{ path: "data/a.txt", kind: "change" }]);
-    expect(same.recreatedProjects).toEqual([]);
+    expect([same.recreatedProjects, asks(fx)]).toEqual([[], false]);
     fx.write("data/b.txt", "b");
     await fx.adapter.invalidate([{ path: "data/b.txt", kind: "add" }]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["fail"]);
     expect((await environment(fx)).resolvedConfig).not.toBe(before);
     fx.remove("data/b.txt");
+    await refused(fx, ["data"]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["pass"]);
     expect((await environment(fx)).resolvedConfig).toBe(before);
   });
@@ -194,10 +213,9 @@ const mode = fs.readdirSync("data").includes("b.txt") ? "bad" : "good";`;
     expect(await optional(fx)).toEqual([]);
     const names = await found(fx);
     expect(names).toEqual({ present: [], listed: { data: expect.any(String) } });
-    // It came during the first start, which was thus not sure of the names.
     await run(fx);
     const before = starts;
-    expect(before).toBeLessThan(3);
+    expect(before).toBe(1);
     for (let i = 0; i < 3; i++) {
       await fx.adapter.invalidate([{ path: "data/made.json", kind: "change" }]);
       expect(await run(fx)).toEqual(["pass"]);
@@ -205,8 +223,11 @@ const mode = fs.readdirSync("data").includes("b.txt") ? "bad" : "good";`;
     expect(starts).toBe(before);
     fx.write("data/b.txt", "b");
     await fx.adapter.invalidate([{ path: "data/b.txt", kind: "add" }]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["fail"]);
     fx.remove("data/b.txt");
+    await refused(fx, ["data"]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["pass"]);
     expect(await found(fx)).toEqual(names);
   });
@@ -232,10 +253,16 @@ const mode = fs.readdirSync("data").includes("b.txt") ? "bad" : "good";`;
       expect((await environment(fx)).files).not.toContain(`${fx.root}.txt`);
       expect(await run(fx)).toEqual(["pass"]);
       writeFileSync(`${fx.root}.txt`, "ba");
+      await refused(fx, [`${fx.root}.txt`]);
+      await replaced(fx);
       expect(await run(fx)).toEqual(["fail"]);
       writeFileSync(`${fx.root}.txt`, "go");
+      await refused(fx, [`${fx.root}.txt`]);
+      await replaced(fx);
       expect(await run(fx)).toEqual(["pass"]);
       fx.write("data/real.txt", "x");
+      await refused(fx, ["link.txt"]);
+      await replaced(fx);
       expect(await run(fx)).toEqual(["fail"]);
     } finally {
       rmSync(`${fx.root}.txt`);
@@ -290,7 +317,84 @@ export default () => ({ name: "a", async configResolved() {
     // Node keeps the linked module, so only a new process reads the file again.
     fx.write("data/mode.txt", "bad");
     await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
-    expect((fx.adapter as unknown as VitestAdapter).restartHost).toBe(true);
+    expect(asks(fx)).toBe(true);
+  });
+
+  const child = (code: string) =>
+    `execFileSync(process.execPath, ["-e", ${JSON.stringify(`const fs = require("fs"); ${code}`)}]);`;
+  const TIMED = child('fs.writeFileSync("data/made.json", String(process.hrtime.bigint()))');
+  const IMPORT = 'import { execFileSync } from "node:child_process";\n';
+
+  it("who wrote a file says nothing: the load is true while the file says what it read", async () => {
+    const files = {
+      "vitest.config.ts": `${IMPORT}${config(`${TIMED}
+const mode = Number(fs.readFileSync("data/made.json", "utf8")) > 0 ? "good" : "bad";`)}`,
+      "data/keep": "",
+    };
+    let starts = 0;
+    const fx = await open(files, { optimizer: () => starts++, observe: () => true });
+    const made = fx.read("data/made.json");
+    const blob = blobHash(Buffer.from(made), "sha1");
+    expect((fx.adapter as unknown as VitestAdapter).readAs).toEqual({ "data/made.json": blob });
+    expect(await optional(fx)).toEqual(["data/made.json"]);
+    // The engine tells of it later, as of somebody's edit, and once more with the bytes as they were.
+    for (const kind of ["add", "change", "touch"] as const) {
+      await fx.adapter.invalidate([{ path: "data/made.json", kind }]);
+      expect(await run(fx)).toEqual(["pass"]);
+    }
+    fx.write("data/made.json", made);
+    expect((await report(fx)).envLoaded).toMatchObject({ "data/made.json": blob });
+    expect([starts, asks(fx), fx.read("data/made.json")]).toEqual([1, false, made]);
+    fx.write("data/made.json", "0");
+    await refused(fx, ["data/made.json"]);
+    expect(asks(fx)).toBe(true);
+  });
+
+  it("a file that is written after the read asks for a new process, each time", async () => {
+    const code = `try { fs.readFileSync("data/made.json"); } catch {}
+${TIMED}
+const mode = "good";`;
+    const fx = await open({
+      "vitest.config.ts": `${IMPORT}${config(code)}`,
+      "data/keep": "",
+    });
+    for (const again of [false, true]) {
+      expect(asks(fx)).toBe(true);
+      expect((fx.adapter as unknown as VitestAdapter).readAs).toBeUndefined();
+      await refused(fx, ["data/made.json"]);
+      await fx.adapter.close();
+      Object.assign(fx, { adapter: await hosted(fx.root, { again }) });
+    }
+  });
+
+  it("projects that each make the same file: the second try counts, and its key says so", async () => {
+    const own = (name: string, text: string) => ({
+      [`packages/${name}/vitest.config.ts`]: `import fs from "node:fs";
+${IMPORT}${child(`fs.writeFileSync("data/made.json", "${text}")`)}
+const mode = fs.readFileSync("data/made.json", "utf8") === "${text}" ? "good" : "bad";
+export default { test: { name: "${name}", include: ["*.test.ts"], env: { MODE: mode } } };
+`,
+      [`packages/${name}/mode.test.ts`]: MODE,
+    });
+    const files = {
+      "vitest.config.ts": 'export default { test: { projects: ["packages/*"] } };\n',
+      "data/keep": "",
+      ...own("one", "1"),
+      ...own("two", "2"),
+    };
+    const fx = await open(files);
+    expect(asks(fx)).toBe(true);
+    await replaced(fx, { again: true });
+    const last = fx.read("data/made.json");
+    const { apart } = JSON.parse((await environment(fx, "one")).resolvedConfig).found;
+    const other = blobHash(Buffer.from(last === "1" ? "2" : "1"), "sha1");
+    expect(apart).toEqual({ "data/made.json": [other] });
+    const refs = ["one", "two"].map((name) => ref(`packages/${name}/mode.test.ts`, name));
+    const both = await fx.adapter.run(refs, fx.runOptions());
+    expect(both.results.map((r) => r.outcome)).toEqual(["pass", "pass"]);
+    fx.write("data/made.json", "3");
+    expect((await fx.adapter.run(refs, fx.runOptions())).completedFiles).toEqual([]);
+    expect(asks(fx)).toBe(true);
   });
 
   it("only the projects whose configuration reads it", async () => {
@@ -316,11 +420,12 @@ export default { test: { projects: ["packages/*"] } };
     const before = await environment(fx, "two");
     fx.write("data/mode.txt", "bad");
     await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+    await replaced(fx);
     const { files: named, resolvedConfig } = await environment(fx, "two");
     expect([named, resolvedConfig]).toEqual([before.files, before.resolvedConfig]);
     const files = ["one", "two"].map((name) => ref(`packages/${name}/mode.test.ts`, name));
-    const report = await fx.adapter.run(files, fx.runOptions());
-    const byProject = report.results.map((r) => [r.check.project, r.outcome]).sort();
+    const both = await fx.adapter.run(files, fx.runOptions());
+    const byProject = both.results.map((r) => [r.check.project, r.outcome]).sort();
     expect(byProject).toEqual([
       ["one", "fail"],
       ["two", "pass"],
@@ -359,9 +464,12 @@ export default async function () {
     ] as const) {
       fx.write("data/mode.txt", text);
       await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+      await replaced(fx);
       expect(await run(fx)).toEqual([outcome]);
     }
     fx.write("data/mode.txt", "bad");
+    await refused(fx, ["data/mode.txt"]);
+    await replaced(fx);
     expect(await run(fx)).toEqual(["fail"]);
   });
 

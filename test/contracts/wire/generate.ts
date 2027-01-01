@@ -157,6 +157,8 @@ const events = {
       omittedTestFiles: 2,
       leftOut: { excluded: 1, typecheck: 1 },
       widths: { z: 1, a: 2 },
+      restartHost: true,
+      readAs: { a: "b1", no: null },
     },
   },
   fileEnded: { ev: "fileEnded", run, testFile: file },

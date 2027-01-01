@@ -10,6 +10,7 @@ fn only_a_completed_run_with_a_timed_rest_can_extend_it() {
         setup_report: None,
         end: End::Completed,
         loaded: None,
+        start_moved: &[],
         outage: false,
         splits: false,
         epoch: 0,

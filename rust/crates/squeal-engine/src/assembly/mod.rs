@@ -39,6 +39,7 @@ mod owed;
 pub use owed::{Claimed, Handover};
 mod plan;
 mod quiet;
+mod reload;
 mod remote;
 mod rest;
 pub use rest::Rest;
@@ -359,6 +360,7 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
+    reload: reload::Reloads,
     seldom: seldom::Seldom,
     gather: gather::Gather,
     events: u64,
@@ -537,6 +539,7 @@ impl WorktreeEngine {
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
+            reload: Default::default(),
             seldom: Default::default(),
             gather: Default::default(),
             events: 0,

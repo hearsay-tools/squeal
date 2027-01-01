@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     install::lockfile,
     keying::{Head, Impact, Lazy},
-    revision::FileStat,
+    revision::{Content, FileStat},
 };
 use squeal_watch::Batch;
 use std::time::Instant;
@@ -687,7 +687,13 @@ impl WorktreeEngine {
             .collect();
         // Even a touch may have crossed a package import. Wait for the
         // current run as for a byte change, then replace the entire host.
-        let anew = index.is_some_and(|i| env.iter().any(|&p| i.starts_with(p)));
+        let now = |p| match rev.changes().iter().find(|c| c.path == p) {
+            Some(c) => (c.new_hash.as_deref()).map_or(Content::Absent, Content::Present),
+            None => self.ledger.hash(p),
+        };
+        let anew = index.is_some_and(|i| {
+            (env.iter()).any(|&p| i.starts_with(p) && !self.read_as_it_is(p, now(p)))
+        });
         let named = !batch.lost
             && !batch.force_withdrawal
             && !env.is_empty()
@@ -708,6 +714,7 @@ impl WorktreeEngine {
         let numbered = rev.number().is_some();
         if numbered {
             self.note_edit(rev);
+            self.reload.edited(self.now);
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();
             self.note_remote_edit(rev);
@@ -827,7 +834,7 @@ impl WorktreeEngine {
         } else if changed && !self.hosts.is_empty() {
             self.restart = true;
         }
-        self.restart |= anew && !self.hosts.is_empty();
+        self.restart |= anew && !self.hosts.is_empty() && self.asks_to_reload();
         if changed || self.held() {
             // A published dormant inventory is re-keyed on non-code changes.
             // The wake gate discards this scan before any real discovery.

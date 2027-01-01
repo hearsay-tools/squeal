@@ -51,6 +51,9 @@ const TABLE: { readonly [K in keyof RunReport]-?: readonly Case<K>[] } = {
       merged: {},
     },
   ],
+  startMoved: [
+    { name: "one part's", parts: [{}, { startMoved: ["a"] }], merged: { startMoved: ["a"] } },
+  ],
   end: [
     { name: "one part's", parts: [{ end: "timed-out" }], merged: { end: "timed-out" } },
     {

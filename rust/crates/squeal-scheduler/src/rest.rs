@@ -287,6 +287,20 @@ impl Scheduler {
         }
     }
 
+    /// The runner was the reason, and it is another one now. Each file runs once
+    /// more, and rests again if that is refused too (032-1360).
+    pub fn try_again(&mut self) {
+        let waits = |s: &Self, e: &Entry| e.rest.is_some() && !s.asked_only(&e.work);
+        let ids = (self.files.iter()).filter(|(_, e)| waits(self, e));
+        let ids: Vec<_> = ids.map(|(id, _)| *id).collect();
+        for id in ids {
+            let entry = self.files.get_mut(&id).unwrap();
+            entry.end_rest();
+            entry.retry = Retry::Ordinary;
+            entry.refused = AT_ONCE - 1;
+        }
+    }
+
     /// Repeated env-only writes will not settle by waiting longer. A new
     /// key or an explicit request wakes the file as usual.
     pub fn wait_for_edit(&mut self, id: FileId) {

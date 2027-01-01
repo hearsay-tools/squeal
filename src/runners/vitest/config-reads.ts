@@ -1,17 +1,21 @@
-import { createHash } from "node:crypto";
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
-import { changedBefore, statOrNull } from "./stamp.js";
+import { COPY, folderNow, type Kind, Look, statOf } from "./config-looks.js";
 
 /*
  * Row 032-1360: what a Vitest configuration reads from the project while it
  * is loaded, beside the modules that Vite bundles into it. Vitest reads it
  * once, so a change needs a new instance and a new key, as an env file does
  * (032-1096). Only the process of a runner host can see it (`env-loaded.ts`).
+ *
+ * Each call is kept with what it found (`config-looks.ts`). The load is true
+ * while that is what is there, whoever wrote it, and only then does a result
+ * count. Else the process is replaced: the configuration can have put what it
+ * read into a variable, or Node keeps a module that read it.
  */
 
 /** What the configuration of one instance read, and nobody else did for it. */
@@ -22,10 +26,14 @@ export interface ConfigReads {
   readonly present: ReadonlySet<AbsolutePath>;
   /** Each listed folder, with a digest of the names in it. */
   readonly listed: ReadonlyMap<AbsolutePath, string>;
-  /** Of these, what a module read that Node keeps: only a new process reads it again. */
+  /** Of the files, what a module of Node's read: only a new process reads it again. */
   readonly kept: ReadonlySet<AbsolutePath>;
   /** What the configuration wrote itself: no name of a folder counts for it. */
   readonly made: ReadonlySet<AbsolutePath>;
+  /** What the calls for each of them found, in their order. */
+  readonly looks: ReadonlyMap<AbsolutePath, readonly Look[]>;
+  /** Files that one call read as they are now and an earlier one otherwise: what those read. */
+  readonly apart: ReadonlyMap<AbsolutePath, readonly (string | null)[]>;
   /** The configurations that each of them is for. Without an entry: every one. */
   readonly by: ReadonlyMap<AbsolutePath, ReadonlySet<AbsolutePath>>;
 }
@@ -36,6 +44,8 @@ export const NO_READS: ConfigReads = {
   listed: new Map(),
   kept: new Set(),
   made: new Set(),
+  looks: new Map(),
+  apart: new Map(),
   by: new Map(),
 };
 
@@ -47,8 +57,6 @@ interface Caller {
   readonly from: string;
 }
 
-/** Vite's copy of a configuration: a new one each time, in `node_modules` or beside the original. */
-const COPY = /[\\/]\.vite-temp[\\/]|\.timestamp-\d+-[\da-f]+\.m?js$/;
 const MODULES = `${sep}node_modules${sep}`;
 /** Vite and Vitest, and the packages that read files for them: their own reads say nothing of a configuration. */
 const CORE =
@@ -114,38 +122,6 @@ export function callerOf(
   return { project: from.size > 0, from: [...from].join("\0") };
 }
 
-/** The names in a folder, `all` with everything below, without `made`. `null`: it is no folder now. */
-const digest = (
-  dir: AbsolutePath,
-  recursive: boolean,
-  made: ReadonlySet<AbsolutePath>,
-): string | null => {
-  try {
-    const names = (readdirSync(dir, { recursive }) as string[]).filter(
-      (name) =>
-        !/(?:^|[\\/])(?:node_modules|\.git)(?:[\\/]|$)/.test(name) &&
-        !COPY.test(name) &&
-        !made.has(join(dir, name) as AbsolutePath),
-    );
-    const hash = createHash("sha1").update(names.sort(compare).join("\0")).digest("hex");
-    return recursive ? `all ${hash}` : hash;
-  } catch {
-    return null; // gone, or no folder
-  }
-};
-
-const sameLook = ({ made }: ConfigReads, dir: AbsolutePath, was: string) =>
-  digest(dir, was.startsWith("all "), made);
-
-/** `null`: nobody can tell, as behind a link that leads to itself. Such a name is no input. */
-const ofStat = (file: AbsolutePath) => {
-  try {
-    return statSync(file, { throwIfNoEntry: false });
-  } catch {
-    return null;
-  }
-};
-
 /** Records one start at a time. */
 export class ConfigRecorder {
   /** While it records. */
@@ -158,8 +134,8 @@ export class ConfigRecorder {
   readonly #listed = new Map<AbsolutePath, boolean>();
   readonly #written = new Set<AbsolutePath>();
   readonly #kept = new Set<AbsolutePath>();
-  /** Modules that Node loaded, and keeps. */
-  readonly #loaded = new Set<AbsolutePath>();
+  /** Modules that Node loaded, and keeps, with what it found in them. */
+  readonly #loaded = new Map<AbsolutePath, Look>();
   /** Of these, those that neither a configuration nor a package asked for. */
   readonly #foreign = new Set<AbsolutePath>();
   /** Modules outside the worktree that Node loaded while it recorded. */
@@ -167,6 +143,8 @@ export class ConfigRecorder {
   /** Who read each of them: one `Caller.from` for each call that differs. */
   readonly #from = new Map<AbsolutePath, Set<string>>();
   readonly #copies = new Map<AbsolutePath, AbsolutePath>();
+  /** By file, and by caller and kind, the last one at the end. */
+  readonly #looks = new Map<AbsolutePath, Map<string, Look>>();
 
   /** Records no more. What it has stays until the next start. */
   end(): void {
@@ -177,11 +155,16 @@ export class ConfigRecorder {
   start(root: AbsolutePath): void {
     // One process has one worktree; only tests of Squeal have more.
     if (this.#last !== root)
-      for (const set of [this.#kept, this.#loaded, this.#foreign, this.#outside]) set.clear();
+      for (const set of [this.#kept, this.#loaded, this.#foreign, this.#outside, this.#looks])
+        set.clear();
     this.#root = this.#last = root;
     for (const set of [this.#read, this.#asked, this.#listed])
       for (const path of set.keys()) if (!this.#kept.has(path)) set.delete(path);
     for (const path of this.#from.keys()) if (!this.#kept.has(path)) this.#from.delete(path);
+    for (const [path, looks] of this.#looks) {
+      for (const [key, look] of looks) if (!look.kept) looks.delete(key);
+      if (looks.size === 0) this.#looks.delete(path);
+    }
     this.#written.clear();
     this.#copies.clear();
   }
@@ -216,16 +199,42 @@ export class ConfigRecorder {
     if (caller === null) return;
     // A package looks through whole trees, and at places of the machine.
     if (!caller.project && (kind === "l" || kind === "r" || !this.#inside(file))) return;
+    let how: Kind | null = null;
     if (kind === "w") this.#written.add(file);
-    else if (kind === "l" || kind === "r")
-      this.#listed.set(file, kind === "r" || this.#listed.get(file) === true);
-    else if (kind === "f" && !name.startsWith("realpath")) this.#read.add(file);
-    else if (caller.project || ofStat(file) === undefined) this.#asked.add(file);
-    else return;
+    else if (kind === "l" || kind === "r") {
+      const all = kind === "r" || this.#listed.get(file) === true;
+      this.#listed.set(file, all);
+      how = all ? "all" : "names";
+    } else if (kind === "f" && !name.startsWith("realpath")) {
+      this.#read.add(file);
+      how = "bytes";
+    } else if (caller.project || statOf(file) === undefined) {
+      this.#asked.add(file);
+      how = "there";
+    } else return;
     // A new instance asks again, unless only a module did that Node keeps.
     const again = caller.project && caller.from.split("\0").some((f) => !this.#loaded.has(f));
     if (!again) this.#kept.add(file);
     this.#by(file, caller.from);
+    if (how !== null)
+      this.#keep(this.#found(file, how, caller.from, !again), `${how}\0${caller.from}`);
+  }
+
+  /** What the call that follows finds. */
+  #found(file: AbsolutePath, kind: Kind, from: string, kept: boolean): Look {
+    this.#busy = true;
+    try {
+      return new Look(file, kind, from, kept);
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  /** As the last one of its file, in place of an earlier one under `key`. */
+  #keep(look: Look, key: string): void {
+    const looks = this.#looks.get(look.file) ?? new Map<string, Look>();
+    looks.delete(key);
+    this.#looks.set(look.file, looks.set(key, look));
   }
 
   /** A module that Node loads for the configuration, or looks for. */
@@ -235,7 +244,9 @@ export class ConfigRecorder {
       this.#outside.add(file);
       return;
     }
-    this.#loaded.add(file);
+    // Node reads it once. A later call gets what the first one did.
+    const look = this.#loaded.get(file) ?? this.#found(file, "bytes", "", true);
+    this.#loaded.set(file, look);
     const caller = parent === null ? null : callerOf([parent], this.#copies);
     // Vite's own, as `postcss.config.js`. It loads some of them while nobody waits for it, so what
     // is there at the end of a start is chance.
@@ -246,6 +257,7 @@ export class ConfigRecorder {
     this.#read.add(file);
     this.#kept.add(file);
     this.#by(file, caller.from);
+    this.#keep(look, `module\0${caller.from}`);
   }
 
   /** Vite writes `text`, its copy of a configuration, to `file`. Its source map names the original. */
@@ -273,8 +285,8 @@ export class ConfigRecorder {
    * Of a global setup, whose files are `closure`: what it read that is there by its bytes, or was
    * not there. `since`: what changed after that, a process of the setup itself wrote.
    */
-  readBy(closure: ReadonlySet<AbsolutePath>, since: number): Set<AbsolutePath> {
-    const out = new Set<AbsolutePath>();
+  readBy(closure: ReadonlySet<AbsolutePath>, since: number): Map<AbsolutePath, Look[]> {
+    const out = new Map<AbsolutePath, Look[]>();
     for (const [file, calls] of this.#from) {
       if (closure.has(file) || this.#written.has(file)) continue;
       const names = [...calls].flatMap((from) => from.split("\0"));
@@ -287,11 +299,12 @@ export class ConfigRecorder {
             from.split("\0").some((next) => mine(next, new Set([...open, name]))),
           ));
       if (!names.some((name) => mine(name, new Set()))) continue;
-      const stat = ofStat(file);
-      if (stat === undefined) out.add(file);
+      const stat = statOf(file);
+      const looks = [...(this.#looks.get(file)?.values() ?? [])];
+      if (stat === undefined) out.set(file, looks);
       else if (stat?.isFile() && this.#read.has(file) && stat.ctimeMs < since) {
-        out.add(file);
-        out.add(realpathSync(file));
+        out.set(realpathSync(file), []);
+        out.set(file, looks);
       }
     }
     return out;
@@ -332,16 +345,28 @@ export class ConfigRecorder {
    * worktree. It can read at any time, under other names in each process.
    */
   #own(files: Iterable<AbsolutePath>): AbsolutePath[] {
+    const strange = this.#strangers();
+    return [...files].filter((file) =>
+      [...(this.#from.get(file) ?? [""])].some((from) => !from.split("\0").every(strange)),
+    );
+  }
+
+  /** The calls for `file`, without those of such a program alone. */
+  #looksAt(file: AbsolutePath): Look[] {
+    const strange = this.#strangers();
+    return [...(this.#looks.get(file)?.values() ?? [])].filter(
+      (look) => look.from === "" || !look.from.split("\0").every(strange),
+    );
+  }
+
+  #strangers(): (name: AbsolutePath) => boolean {
     const originals = new Set(this.#copies.values());
-    const strange = (name: AbsolutePath) =>
+    return (name) =>
       name !== "" &&
       !this.#inside(name) &&
       !this.#outside.has(name) &&
       !originals.has(name) &&
       !COPY.test(name);
-    return [...files].filter((file) =>
-      [...(this.#from.get(file) ?? [""])].some((from) => !from.split("\0").every(strange)),
-    );
   }
 
   /** Who asks now, for a callback that runs later without this stack. */
@@ -375,11 +400,12 @@ export class ConfigRecorder {
     const files = new Set<AbsolutePath>();
     const present = new Set<AbsolutePath>();
     const listed = new Map<AbsolutePath, string>();
+    const looks = new Map<AbsolutePath, Look[]>();
     this.#busy = true;
     try {
       for (const file of this.#own(new Set([...this.#read, ...this.#asked]))) {
         if (this.#written.has(file) || known.has(file)) continue;
-        const stat = ofStat(file);
+        const stat = statOf(file);
         if (stat === null) continue;
         if (stat !== undefined && (stat.isDirectory() || !this.#read.has(file))) {
           // The worktree itself is there as long as anyone asks.
@@ -394,18 +420,21 @@ export class ConfigRecorder {
         if (!this.#from.has(real)) narrow(file, real);
         if (this.#kept.has(file)) this.#kept.add(real);
       }
-      for (const dir of this.#own(this.#listed.keys())) {
-        const recursive = this.#listed.get(dir) === true;
-        const names = digest(dir, recursive, this.#written);
+      const folders = this.#own(this.#listed.keys());
+      for (const dir of folders) {
+        const names = folderNow(dir, this.#listed.get(dir) === true, this.#written);
         if (names !== null) listed.set(dir, names);
       }
+      for (const file of new Set([...files, ...present, ...folders]))
+        looks.set(file, this.#looksAt(file));
       for (const file of [...files, ...present, ...listed.keys()])
         if (this.#from.has(file)) narrow(file);
     } finally {
       this.#busy = false;
       this.#root = null;
     }
-    return { files, present, listed, kept: new Set(this.#kept), by, made: new Set(this.#written) };
+    const [kept, made] = [new Set(this.#kept), new Set(this.#written)];
+    return { files, present, listed, kept, by, made, looks, apart: new Map() };
   }
 }
 
@@ -423,46 +452,63 @@ export function readsFor(
     files: new Set([...reads.files].filter(theirs)),
     present: new Set([...reads.present].filter(theirs)),
     listed: new Map([...reads.listed].filter(([dir]) => theirs(dir))),
+    apart: new Map([...reads.apart].filter(([file]) => theirs(file))),
   };
 }
 
-/** Of `reads`, what was asked for and is gone, and each folder with other names. */
-export function movedSince(reads: ConfigReads): AbsolutePath[] {
-  return [
-    ...[...reads.present].filter((file) => !ofStat(file)),
-    ...[...reads.listed].flatMap(([dir, was]) => (was === sameLook(reads, dir, was) ? [] : [dir])),
-  ];
-}
-
-/** The names now in the folders of `reads`. */
-export function namesNow(reads: ConfigReads): ReadonlyMap<AbsolutePath, string | null> {
-  return new Map([...reads.listed].map(([dir, was]) => [dir, sameLook(reads, dir, was)]));
+/** Of `looks`, each path where a call would now find something else. */
+export function movedSince(
+  looks: ReadonlyMap<AbsolutePath, readonly Look[]>,
+  made?: ReadonlySet<AbsolutePath>,
+): AbsolutePath[] {
+  return [...looks].flatMap(([file, all]) => (all.every((look) => look.holds(made)) ? [] : [file]));
 }
 
 /**
- * Of `reads`, the folders that changed while the instance started, `at` its begin: nobody knows
- * what it found. `before`: the names of some at that time.
+ * The configuration was loaded anew because files had moved, and some moved
+ * again: the load itself writes them, as with two projects that each start the
+ * same generator. Where the last call found what is there now, the load is as
+ * true as any other will be. Its key says what the earlier calls read.
  */
-export async function unsureSince(
-  reads: ConfigReads,
-  at: number,
-  before: ReadonlyMap<AbsolutePath, string | null>,
-): Promise<AbsolutePath[]> {
-  const unsure: AbsolutePath[] = [];
-  for (const [dir, names] of reads.listed) {
-    const stat = await statOrNull(dir);
-    if (stat !== null && !changedBefore(stat, at) && before.get(dir) !== names) unsure.push(dir);
+export function movedByItself(reads: ConfigReads): ConfigReads {
+  const looks = new Map(reads.looks);
+  const apart = new Map<AbsolutePath, readonly (string | null)[]>();
+  for (const [file, all] of reads.looks) {
+    const last = all.at(-1);
+    const earlier = all.filter((look) => !look.holds(reads.made));
+    if (last === undefined || earlier.length === 0 || earlier.includes(last)) continue;
+    // What a folder had, or that a file was not there yet, is as new a name in each load.
+    if (earlier.some((look) => look.blob === undefined)) continue;
+    looks.set(file, [last]);
+    apart.set(
+      file,
+      earlier.map((look) => look.blob ?? null),
+    );
   }
-  return unsure;
+  return { ...reads, looks, apart };
+}
+
+/** Of `reads`, the blob id of each file that every call read as it is now, `null` for an absent one. */
+export function blobsOf(reads: ConfigReads): Map<AbsolutePath, string | null> {
+  const out = new Map<AbsolutePath, string | null>();
+  for (const file of reads.files) {
+    const looks = reads.looks.get(file) ?? [];
+    const last = looks.at(-1)?.blob;
+    if (last !== undefined && looks.every((look) => look.holds(reads.made))) out.set(file, last);
+  }
+  return out;
 }
 
 /** The part of the key that says what is there, `null` for a configuration that asked for nothing. */
 export function foundBy(reads: ConfigReads, paths: WorktreePaths) {
-  if (reads.present.size + reads.listed.size === 0) return null;
+  if (reads.present.size + reads.listed.size + reads.apart.size === 0) return null;
   const name = (file: AbsolutePath) => paths.toRelative(file) ?? file;
   return {
     present: [...reads.present].map(name).sort(compare),
     listed: Object.fromEntries([...reads.listed].map(([dir, names]) => [name(dir), names])),
+    ...(reads.apart.size === 0
+      ? {}
+      : { apart: Object.fromEntries([...reads.apart].map(([file, read]) => [name(file), read])) }),
   };
 }
 

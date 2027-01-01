@@ -37,7 +37,7 @@ const BUILD: Record<RunnerKind, AdapterBuilder> = {
     const preload = /--(?:import|require|(?:experimental-)?loader)|-r\b/.test(args);
     const host = VitestAdapter.host(preload ? performance.timeOrigin : Date.now());
     const { createVitestAdapter } = await import("../../runners/vitest/index.js");
-    const { childEnv, maxWorkers } = start.options;
+    const { again, childEnv, maxWorkers } = start.options;
     const coverage = vitestCoverage(start, hooks);
     return createVitestAdapter({
       host,
@@ -60,6 +60,7 @@ const BUILD: Record<RunnerKind, AdapterBuilder> = {
             },
           }),
       ...(maxWorkers === undefined ? {} : { maxWorkers }),
+      ...(again === undefined ? {} : { again }),
     });
   },
   "node-test": async (root, start, hooks) => {

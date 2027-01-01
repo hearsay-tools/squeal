@@ -52,6 +52,28 @@ fn one_hour_of_the_same_refusal() {
     assert!(s.rests(ID));
 }
 
+/// 032-1360. The runner that refused is gone: one run, and the old rest if that
+/// is refused too.
+#[test]
+fn another_runner_gets_one_run_of_each_resting_file() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.enqueue(0, Work::new(ID, "k".into(), 1, Lane(0)), Origin::Edit);
+    let refused = |s: &mut Scheduler, now: u64| {
+        let Step::Start(t) = step(s, now) else {
+            panic!("no start at {now}")
+        };
+        let report = Report::Refused(RestCause::ChangedInputs);
+        assert!(s.finish(t.id, End::Completed, [(ID, report)]));
+    };
+    for now in 0..3 {
+        refused(&mut s, now);
+    }
+    assert!(s.rests(ID) && matches!(step(&mut s, 3), Step::Idle(Some(30_003))));
+    s.try_again();
+    refused(&mut s, 4);
+    assert!(s.rests(ID) && matches!(step(&mut s, 5), Step::Idle(Some(30_005))));
+}
+
 #[test]
 fn a_new_cause_gets_its_own_settling_run_and_a_new_key_starts_over() {
     let mut s = Scheduler::new(Policy::new(1, 10, None));

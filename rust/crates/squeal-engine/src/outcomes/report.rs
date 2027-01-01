@@ -9,6 +9,8 @@ pub(super) struct Report<'a> {
     pub end: End,
     pub setup_report: Option<&'a Value>,
     loaded: Option<&'a Value>,
+    /// What the runner read as it started and would now read otherwise.
+    start_moved: &'a [Value],
     pub outage: bool,
     splits: bool,
     epoch: u64,
@@ -69,6 +71,9 @@ impl<'a> Report<'a> {
                 _ => None,
             },
             loaded: report.and_then(|r| r.get("envLoaded")),
+            start_moved: report
+                .and_then(|r| r.get("startMoved")?.as_array())
+                .map_or(&[], |names| &names[..]),
             outage: false,
             splits: false,
             epoch: flight.epoch,
@@ -308,6 +313,11 @@ impl<'a> Report<'a> {
             .map(|p| String::from_utf8_lossy(p).into_owned())
             .chain(reported("rewritten"))
             .chain(rest.outside.iter().cloned())
+            .chain(
+                self.start_moved
+                    .iter()
+                    .filter_map(|p| Some(p.as_str()?.to_owned())),
+            )
             .collect();
         let head = row.and_then(|row| s.other_head(row));
         let unread: BTreeSet<_> = reported("paths")

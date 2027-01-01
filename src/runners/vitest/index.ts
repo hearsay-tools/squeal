@@ -15,6 +15,8 @@ export type { VitestCoverage } from "./coverage.js";
 export interface VitestAdapterOptions {
   /** Only a dedicated process can be retired and replaced by the engine. */
   readonly host?: ReturnType<typeof VitestAdapter.host>;
+  /** Row 032-1360: such a process before this one had read files that moved as it started. */
+  readonly again?: boolean;
   /** Worktree root. Spec 001 D4: one Vitest instance per worktree. */
   readonly root: AbsolutePath;
   /**
@@ -108,6 +110,7 @@ export async function createVitestAdapter(
     options.fileStarted,
     options.teardown,
     options.host,
+    options.again,
   );
   await adapter.open();
   return adapter;
@@ -144,6 +147,7 @@ class SizedVitestAdapter extends VitestAdapter implements RunnerAdapter, WidthVa
     started?: (testFile: TestFileRef) => () => void,
     teardown?: (files: readonly RelativePath[]) => void,
     host?: VitestAdapterOptions["host"],
+    again?: boolean,
   ) {
     super(
       paths,
@@ -160,6 +164,7 @@ class SizedVitestAdapter extends VitestAdapter implements RunnerAdapter, WidthVa
       started,
       teardown,
       host,
+      again,
     );
     this.#widths = widths;
     this.traits = vitestTraits({

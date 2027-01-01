@@ -3,7 +3,8 @@ import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { EnvironmentObserved } from "../../core/types/runner.js";
-import type { ConfigRecorder } from "./config-reads.js";
+import type { Look } from "./config-looks.js";
+import { type ConfigRecorder, movedSince } from "./config-reads.js";
 import { importClosure } from "./graph.js";
 import { globalSetupFiles } from "./project.js";
 
@@ -15,7 +16,7 @@ import { globalSetupFiles } from "./project.js";
  */
 export class SetupReads {
   /** By project, those whose setup the current instance has run. */
-  readonly #read = new Map<TestProject, ReadonlySet<AbsolutePath>>();
+  readonly #read = new Map<TestProject, ReadonlyMap<AbsolutePath, readonly Look[]>>();
 
   #recorder: ConfigRecorder | undefined;
 
@@ -26,9 +27,9 @@ export class SetupReads {
     this.#read.clear();
   }
 
-  /** What any setup of the instance read. */
-  files(): Set<AbsolutePath> {
-    return new Set([...this.#read.values()].flatMap((files) => [...files]));
+  /** What any setup of the instance read and would now find otherwise. */
+  moved(): AbsolutePath[] {
+    return [...this.#read.values()].flatMap((looks) => movedSince(looks));
   }
 
   /** Before a run with files of `projects`. Returns what ends it, once the setups of the run have. */
@@ -43,7 +44,7 @@ export class SetupReads {
     for (const project of new Set([vitest.getRootProject(), ...projects])) {
       if (this.#read.has(project)) continue;
       const files = globalSetupFiles(project);
-      if (files.length === 0) this.#read.set(project, new Set());
+      if (files.length === 0) this.#read.set(project, new Map());
       else closures.set(project, (await importClosure(project, files)).files);
     }
     if (closures.size === 0) return () => {};
@@ -63,9 +64,9 @@ export class SetupReads {
     projects: Iterable<TestProject>,
     paths: WorktreePaths,
   ): { environmentObserved?: EnvironmentObserved[] } {
-    const root = this.#read.get(vitest.getRootProject()) ?? [];
+    const of = (project: TestProject) => this.#read.get(project)?.keys() ?? [];
     const observed = [...new Set(projects)].flatMap((project) => {
-      const files = new Set([...root, ...(this.#read.get(project) ?? [])]);
+      const files = new Set([...of(vitest.getRootProject()), ...of(project)]);
       const names = [...files].map((file) => paths.toRelative(file) ?? file).sort(compare);
       return names.length === 0 ? [] : [{ project: project.name, paths: names }];
     });

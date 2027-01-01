@@ -236,6 +236,8 @@ fn an_edit_while_nothing_runs_and_another_worktree_have_keys_of_their_own() {
     assert_eq!(other, key(&one, &Outcome::Pass));
 }
 
+#[path = "env_files/config_children.rs"]
+mod config_children;
 #[path = "env_files/config_reads.rs"]
 mod config_reads;
 #[path = "env_files/config_writes.rs"]

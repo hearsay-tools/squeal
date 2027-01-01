@@ -647,6 +647,8 @@ export interface FileRemote {
 export interface RunReport {
   /** 032-1096: local Vitest process startup proof only. Git blob or proven absence. */
   readonly envLoaded?: Readonly<Record<RelativePath, string | null>>;
+  /** 032-1360: what Vitest read as it started and would read otherwise now, so nothing counts. */
+  readonly startMoved?: readonly string[];
   readonly end: RunEnd;
   readonly durationMs: number;
   /**

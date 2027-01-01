@@ -1,6 +1,7 @@
 //! The start handshake. Policy and adapter options are ordered JSON, including the
 //! runner-specific project. No local environment or version is read here.
 use squeal_json::{JsString, Object, Value, object};
+use std::collections::BTreeMap;
 
 use crate::{
     HostRunner, Member, Message, Method, WireError, WireError::Invalid, integer, record, text,
@@ -76,6 +77,9 @@ pub struct HostValues {
     pub widths: Value,
     /// A process-scoped input moved while the host loaded it.
     pub restart_host: bool,
+    /// Files that a configuration read as it was loaded, by the blob id that it
+    /// did; `None` where nothing was.
+    pub read_as: BTreeMap<String, Option<String>>,
 }
 
 /// How many of the omitted files are left out for a reason, by reason.
@@ -124,6 +128,7 @@ impl TryFrom<&Value> for HostValues {
             },
             widths: v.get("widths").ok_or(Invalid("values.widths"))?.clone(),
             restart_host: v["restartHost"] == Value::Bool(true),
+            read_as: read_as(v.get("readAs"))?,
         })
     }
 }
@@ -142,8 +147,30 @@ impl From<HostValues> for Value {
         if v.restart_host {
             out.insert("restartHost", true);
         }
+        if !v.read_as.is_empty() {
+            let mut read = Object::new();
+            for (name, hash) in v.read_as {
+                read.insert(name, hash.map_or(Value::Null, Value::from));
+            }
+            out.insert("readAs", read);
+        }
         out.into()
     }
+}
+
+fn read_as(v: Option<&Value>) -> Result<BTreeMap<String, Option<String>>, WireError> {
+    const AT: WireError = Invalid("values.readAs");
+    let Some(v) = v else {
+        return Ok(BTreeMap::new());
+    };
+    let pairs = v.as_object().ok_or(AT)?.iter().map(|(name, hash)| {
+        let hash = match hash {
+            Value::Null => None,
+            hash => Some(hash.as_str().ok_or(AT)?.to_owned()),
+        };
+        Ok((name.to_string(), hash))
+    });
+    pairs.collect()
 }
 
 fn stat_number(v: &Value) -> Result<f64, WireError> {

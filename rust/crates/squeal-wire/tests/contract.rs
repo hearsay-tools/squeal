@@ -57,6 +57,7 @@ fn started() -> HostStarted {
         },
         values: HostValues {
             restart_host: false,
+            read_as: Default::default(),
             omitted_test_files: 0,
             left_out: None,
             widths: Value::Null,
@@ -191,7 +192,8 @@ fn messages() -> Vec<Message> {
         },
         Event::Optimizer(vec!["unit".into()]),
         Event::Values(HostValues {
-            restart_host: false,
+            restart_host: true,
+            read_as: [("a".into(), Some("b1".into())), ("no".into(), None)].into(),
             omitted_test_files: 2,
             left_out: Some(LeftOut {
                 excluded: 1,
@@ -275,6 +277,7 @@ fn omitted_files_are_told_apart_by_reason() {
     let left = |omitted_test_files, reasons: Option<(i64, i64)>| {
         HostValues {
             restart_host: false,
+            read_as: Default::default(),
             omitted_test_files,
             left_out: reasons.map(|(excluded, typecheck)| LeftOut {
                 excluded,

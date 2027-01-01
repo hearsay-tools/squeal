@@ -37,7 +37,7 @@ import {
   retireCrashed,
   runnerFailure,
 } from "./broken.js";
-import { type ConfigReads, movedSince, NO_READS, namesNow, unsureSince } from "./config-reads.js";
+import { blobsOf, type ConfigReads, movedByItself, movedSince, NO_READS } from "./config-reads.js";
 import { ConfigStamps } from "./config-stamps.js";
 import {
   type CoverageBatch,
@@ -154,6 +154,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   readonly #given: GivenVariables | undefined;
   /** Sticky: an imported package may still hold the first instance's environment. */
   restartHost = false;
+  /** Row 032-1360: the files that the configuration read, each with the blob id that it did. */
+  readAs: Readonly<Record<RelativePath, string | null>> | undefined;
   /**
    * Task 001-157: inputs the current instance read once (its config, its
    * global setup) and may have read other bytes of than those on disk. The
@@ -252,6 +254,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     started?: (testFile: TestFileRef) => () => void,
     teardown?: (files: readonly RelativePath[]) => void,
     private readonly host?: ReturnType<typeof observeSetup>,
+    /** The process before this one was replaced because files moved as it started (row 032-1360). */
+    private readonly again = false,
   ) {
     this.#given = host ? undefined : new GivenVariables();
     this.#teardown = teardown;
@@ -292,10 +296,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     // A just-created nested envDir file can still be within the clock tick
     // on every fast retry. Pre-stamp the uncertain files on the next start.
     const retry = this.#unsure.filter((file) => lstatOrNull(file)?.isFile());
-    const startedAt = Date.now();
-    const names = namesNow(this.#reads);
-    const read = [...this.#reads.files].filter((file) => lstatOrNull(file)?.isFile());
-    const config = await ConfigStamps.take(this.paths, [...this.#configFiles, ...read, ...retry]);
+    const config = await ConfigStamps.take(this.paths, [...this.#configFiles, ...retry]);
     const excluded = [...this.#exclude()];
     const excludedFiles = [...this.#excludeFiles()];
     const { project, unknown } = await exclusion(this.#node, this.paths, excluded);
@@ -344,24 +345,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#lockfiles = await this.#installedLockfiles(vitest);
       this.#configFiles = configFiles(vitest);
       this.#config = config;
-      this.#reads =
-        start?.readers.config.stop(
-          new Set([...this.#configFiles, ...everyEnvFile(vitest, this.paths.root)]),
-          new Set([vitest, ...vitest.projects].flatMap((p) => p.vite.config.configFile ?? [])),
-        ) ?? NO_READS;
-      this.#unsure = await this.#unsureOf(config, vitest);
-      this.#unsure.push(...(await unsureSince(this.#reads, startedAt, names)));
-      this.#loaded =
-        start &&
-        this.#observer.active &&
-        !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate)
-          ? await config.loaded(
-              this.paths.root,
-              new Set([...everyEnvFile(vitest, this.paths.root), ...this.#reads.files]),
-              start,
-              this.#reads.files,
-            )
-          : new Map();
+      await this.#sawConfig(vitest, config, start);
       this.#touches.since(heard);
       this.#excluded = excludedStamp(excluded, excludedFiles);
       this.#excludedFile = createInputMatcher(excludedFiles);
@@ -376,6 +360,37 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       throw error;
     }
     return vitest;
+  }
+
+  /** Row 032-1360: what the configuration of `vitest` read, and whether that is there still. */
+  async #sawConfig(
+    vitest: Vitest,
+    config: ConfigStamps,
+    start: ReturnType<ReturnType<typeof observeSetup>> | undefined,
+  ): Promise<void> {
+    const reads =
+      start?.readers.config.stop(
+        new Set([...this.#configFiles, ...everyEnvFile(vitest, this.paths.root)]),
+        new Set([vitest, ...vitest.projects].flatMap((p) => p.vite.config.configFile ?? [])),
+      ) ?? NO_READS;
+    this.#reads = this.again ? movedByItself(reads) : reads;
+    this.#unsure = await this.#unsureOf(config, vitest);
+    const blobs = blobsOf(this.#reads);
+    const named = [...blobs].flatMap(([file, blob]) => {
+      const name = this.paths.toRelative(file);
+      return name === null ? [] : [[name, blob] as const];
+    });
+    this.readAs = named.length === 0 ? undefined : Object.fromEntries(named);
+    this.#loaded = new Map();
+    if (
+      start &&
+      this.#observer.active &&
+      !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate)
+    ) {
+      const env = everyEnvFile(vitest, this.paths.root);
+      this.#loaded = await config.loaded(this.paths.root, env, start);
+      for (const [file, blob] of blobs) this.#loaded.set(file, blob);
+    }
   }
 
   /**
@@ -501,17 +516,12 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     const sorted = await sortTouched(
       vitest,
       pending.map(this.#absolute),
-      this.#readOnce(),
+      this.#lockfiles,
       this.paths,
     );
     const counted = new Set([...sorted.inputs, ...sorted.modules]);
     this.#touches.forget(new Set(pending.filter((path) => !counted.has(this.#absolute(path)))));
     return counted.size > 0;
-  }
-
-  /** Files that the instance read as it started, and no module graph names. */
-  #readOnce(): Set<AbsolutePath> {
-    return new Set([...this.#lockfiles, ...this.#reads.files, ...this.#setups.files()]);
   }
 
   readonly #absolute = (path: RelativePath): AbsolutePath => this.paths.toAbsolute(path);
@@ -537,18 +547,18 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   /** The files `vitest` read once and may have read other bytes of, its env files among them. */
   async #unsureOf(config: ConfigStamps, vitest: Vitest): Promise<AbsolutePath[]> {
     const env = everyEnvFile(vitest, this.paths.root);
-    const { files, kept } = this.#reads;
-    const optional = new Set([...env, ...files, ...this.#setups.files()]);
-    const unsure = [...(await config.unsure(this.#configFiles, optional)), ...this.#gone()];
+    const unsure = await config.unsure(this.#configFiles, env);
     // Row 032-1360: a module that Node keeps reads nothing again in this process.
-    const again = (file: AbsolutePath) => env.has(file) || kept.has(file);
+    const again = (file: AbsolutePath) => env.has(file) || this.#reads.kept.has(file);
     this.restartHost ||= this.host !== undefined && unsure.some(again);
-    return unsure;
+    return [...unsure, ...this.#readMoved()];
   }
 
-  /** Row 032-1360: what the configuration asked for and is gone, and folders with other names. */
-  #gone(): AbsolutePath[] {
-    return movedSince(this.#reads);
+  /** Row 032-1360: what the configuration or a global setup read and would now read otherwise. */
+  #readMoved(): AbsolutePath[] {
+    const moved = [...movedSince(this.#reads.looks, this.#reads.made), ...this.#setups.moved()];
+    this.restartHost ||= moved.length > 0;
+    return moved;
   }
 
   /** Inside `Gate.exclusive`. */
@@ -601,13 +611,10 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       const coverage =
         coverageWanted(this.#coverage) !== this.#coverageOn ||
         childrenWanted(this.#coverage) !== (this.#instanceCoverage?.children === true);
-      const once = this.#readOnce();
       const readOnce = (path: AbsolutePath) =>
-        triggers.has(path) || lockfiles.has(path) || once.has(path) || isTsconfig(path);
-      const gone = this.#gone();
-      const kept = [...gone, ...abs.map((p) => p.abs)].some((p) => this.#reads.kept.has(p));
-      this.restartHost ||= this.host !== undefined && kept;
-      if (exclusion || coverage || gone.length > 0 || abs.some((p) => readOnce(p.abs))) {
+        triggers.has(path) || lockfiles.has(path) || isTsconfig(path);
+      this.#readMoved();
+      if (exclusion || coverage || abs.some((p) => readOnce(p.abs))) {
         const before = vitest.projects.map((p) => p.name);
         // A run in flight uses the instance: the recreate waits for it, and the next run for the recreate.
         const fresh = await hold.exclusive(async () => {
@@ -903,7 +910,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           const touched = await sortTouched(
             vitest,
             this.#touches.pending().map(this.#absolute),
-            this.#readOnce(),
+            this.#lockfiles,
             this.paths,
           );
           // Task 013-06: read before a close below empties the instance.
@@ -989,7 +996,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           }
           // One persisted note for status, besides the crash's delivered line (D5).
           if (broken !== null && report.failure !== null) this.#note(report.failure);
-          report = { ...withEnvLoaded(report, loaded, this.paths), ...setups };
+          const startMoved = startMovedOf(retiring, unsure, this.paths);
+          report = { ...withEnvLoaded(report, loaded, this.paths), ...setups, ...startMoved };
           writeRunLog(options, collector, report);
           return report;
         } finally {
@@ -1133,6 +1141,16 @@ function excludedStamp(projects: readonly string[], files: readonly string[]): s
 
 function supported(specs: readonly TestSpecification[]): TestSpecification[] {
   return specs.filter((s) => s.pool !== "typescript");
+}
+
+/** Row 032-1360: for the report of a process that is `retiring`, which files are the reason. */
+function startMovedOf(
+  retiring: boolean,
+  unsure: readonly AbsolutePath[],
+  paths: WorktreePaths,
+): Partial<RunReport> {
+  const startMoved = unsure.map((file) => paths.toRelative(file) ?? file);
+  return !retiring || startMoved.length === 0 ? {} : { startMoved };
 }
 
 function withEnvLoaded(report: RunReport, loaded: Loaded, paths: WorktreePaths): RunReport {
