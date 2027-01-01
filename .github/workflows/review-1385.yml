@@ -1,0 +1,108 @@
+name: Review 1385
+on:
+  push:
+    branches: ['probe/review-1385-json*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 532c9f917eb6570c1666c309a7d36b5052610fe0
+          path: head
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d59fddaccc95ee232cc9df60d08513b04ae4ba6f
+          path: base
+          persist-credentials: false
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cat > "$TMPDIR/diff.rs" <<'RS'
+          use std::io::{BufRead,Write};
+          use squeal_wire::{MARKER,LineReader};
+          fn main(){std::thread::Builder::new().stack_size(64<<20).spawn(run).unwrap().join().unwrap()}
+          fn run(){
+           let mut out=std::io::BufWriter::new(std::io::stdout().lock());
+           let mut inp=std::io::stdin().lock(); let mut b=Vec::new(); let mut i=0;
+           loop {
+            b.clear(); if inp.read_until(b'\n',&mut b).unwrap()==0{break} b.pop(); i+=1;
+            let raw=std::str::from_utf8(&b).ok().and_then(|s|squeal_json::parse(s).ok());
+            let mut payload=MARKER.as_bytes().to_vec(); payload.extend(&b);
+            let mut reader=LineReader::default();
+            for chunk in payload.chunks([1,4,15,32,8191,65536][i%6]) {assert!(reader.push(chunk).unwrap().is_empty());}
+            let msg=reader.push(b"\n");
+            let wire=match &msg { Ok(v)=>format!("ok{v:?}"),Err(squeal_wire::WireError::Depth)=>"depth".into(),Err(squeal_wire::WireError::Invalid(_))=>"invalid".into(),Err(squeal_wire::WireError::Json(_))=>"json".into(),_=>"utf8".into() };
+            writeln!(out,"{}\t{raw:?}\t{wire}",raw.is_some()).unwrap();
+           }
+          }
+          RS
+          for part in head base; do
+            (cd "$part/rust"; git rev-parse HEAD; rustup toolchain install; mkdir -p crates/squeal-wire/examples; cp "$TMPDIR/diff.rs" crates/squeal-wire/examples/review.rs; cargo build --locked -p squeal-wire --example review; cp target/debug/examples/review "$TMPDIR/read-$part")
+          done
+          python3 - <<'PY'
+          import sys,random,json,subprocess,pathlib,os,collections
+          from itertools import zip_longest
+          R=random.Random(1385); pick=R.choice; rand=R.randrange
+          words=[r'"\uD834\uDD1E"',r'"\uD800"',r'"\udfff"',r'"\r\n\t\\\"[{}]"',r'"\u0000"','"𝄞"','"東京"','"á"','""']
+          nums=['1.23e-409','1e400','-1e9999','-0','-0.00','9007199254740991','9007199254740992','9007199254740993','9223372036854775808','5e-324','1.7976931348623157e308']
+          def atom():return pick(words+nums+['true','false','null',str(rand(-10**30,10**30))])
+          def item(d=0):
+           if d==3 or rand(3):return atom()
+           if rand(2):return '['+','.join(item(d+1) for _ in range(rand(5)))+']'
+           return '{'+','.join(pick(words+['"2"','"5"','"a"'])+':'+item(d+1) for _ in range(rand(5)))+'}'
+          def obj(n):
+           keys=['"n%d"'%k for k in range(n)]
+           pairs=[k+':'+atom() for k in keys]; R.shuffle(pairs)
+           for i in range(rand(1,6)):
+            k=pick(keys); pairs.insert(rand(n+1),k.replace('n',pick(['n',r'\u006e']))+':'+item())
+           pairs+=['"4294967294":1','"0":2','"01":3','"4294967295":4','"2":5'] if rand(2) else []
+           return '{'+','.join(pairs)+'}'
+          def cases():
+           for n in [0,1,2,30,31,32,33,34,64,127,128,1000]:
+            for _ in range(25):
+             v=obj(n) if n else '{}'; yield v[:-1].encode()+b',"r":1,"id":2,"\\u0072":-0}'
+           for n in [125,126,127,128,129,130,997,998,999,1000,1001,1002,2000]:
+            for nest,end in [('[' ,']'),('{"x":','}')]:
+             for e in ('0','null','"\\uD800"','0,'):
+              yield ('{"r":'+nest*n+e+end*n+',"id":1}').encode()
+           for n in [31,32,33,4095,4096,4097,65535,65536,65537,380*1024,1024*1024-1,1024*1024,1024*1024+1]:
+            t=b'{"id":1,"r":"'+b'x'*(n-15)+b'"}';assert len(t)==n
+            yield t; yield t[:-1]
+           for i in range(140000):
+            k=rand(12); v=obj(pick([1,30,31,32,33,34,47,75])) if k<2 else item()
+            if k==2:
+             n=rand(120,135); v='['*n+v+']'*n
+            if k==3: t='{"id":%s,"m":"close","a":[%s]}'%(rand(500),v)
+            elif k==4: t='{"r":0,"id":%s,"r":%s}'%(pick(nums),v)
+            elif k==5: t=v
+            else: t='{"id":%d,"r":%s}'%(i,v)
+            t=t.encode(); mode=rand(10); at=rand(len(t))
+            if mode<2: t=t[:at]
+            elif mode<4: t=t[:at]+pick([b'{',b',',b'"',b'\xff',b'\x00',b'\\uD8',b'\r',b'00',b'e+'])+t[at+rand(2):]
+            elif mode==4:t=t[:at]+b'!' + b'['*rand(127,133)
+            yield t
+          p=pathlib.Path(os.environ['TMPDIR']); path=p/'cases'
+          with path.open('wb') as f:
+           for t in cases():f.write(t+b'\n')
+          for which in ['base','head']:
+           with path.open('rb') as f, (p/which).open('wb') as g:subprocess.run([str(p/('read-'+which))],stdin=f,stdout=g,check=True)
+          c=collections.Counter(); ds=collections.Counter()
+          for i,(t,b,h) in enumerate(zip_longest(path.open('rb'),(p/'base').open('rb'),(p/'head').open('rb')),1):
+           a,x,y=b.rstrip().split(b'\t',2); a2,x2,y2=h.rstrip().split(b'\t',2)
+           assert (a,x)==(a2,x2),(i,t[:100]); c['raw '+a.decode()]+=1
+           if y!=y2:
+            assert not y.startswith(b'ok') and not y2.startswith(b'ok'),(i,t[:100],y[:100],y2[:100]); ds[y,y2]+=1
+           c['wire '+('accept' if y.startswith(b'ok') else 'refuse')]+=1
+          print('REVIEW compared',i,c,'diagnostics only',ds)
+          assert i>=100000
+          PY
+      - working-directory: head/rust
+        run: cargo test --locked -p squeal-json -p squeal-wire
