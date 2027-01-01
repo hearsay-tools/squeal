@@ -25,7 +25,7 @@ fn commit(t: &Scratch) {
 const GIT: &str = r#"#!/bin/sh
 case " $* " in *' status '*)
   if [ -s 'DIR/arm' ]; then
-    read -r how < 'DIR/arm'; /bin/sed 1d 'DIR/arm' > 'DIR/rest'; /bin/mv 'DIR/rest' 'DIR/arm'
+    read -r how < 'DIR/arm'; /usr/bin/sed 1d 'DIR/arm' > 'DIR/rest'; /bin/mv 'DIR/rest' 'DIR/arm'
     case $how in
     fail) echo 'fatal: unable to read the index' >&2; exit 128;;
     gone) echo "warning: could not open directory 'gone/': No such file or directory" >&2;;
