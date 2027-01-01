@@ -35473,7 +35473,7 @@ function observeBatch(edges, files7, paths) {
     const path = paths.toRelative(p);
     return path === null ? [] : [path];
   }).sort(compare);
-  const reach2 = (roots) => {
+  const reach3 = (roots) => {
     const seen2 = /* @__PURE__ */ new Set();
     const todo = [...roots];
     for (let next = todo.pop(); next !== void 0; next = todo.pop()) {
@@ -35488,7 +35488,7 @@ function observeBatch(edges, files7, paths) {
     const own2 = [...conftests].filter(
       (c) => dir2 === dirname29(c) || dir2.startsWith(`${dirname29(c)}${sep10}`)
     );
-    const loaded = reach2([real5, ...own2]);
+    const loaded = reach3([real5, ...own2]);
     const made = written2.get(real5) ?? /* @__PURE__ */ new Set();
     return {
       testFile,
@@ -35502,7 +35502,7 @@ function observeBatch(edges, files7, paths) {
   for (const { from } of imports2) {
     if (from !== null && !imported.has(from) && !tests2.has(from)) session2.add(from);
   }
-  return { closures, session: reach2([...session2].filter((p) => !conftests.has(p))) };
+  return { closures, session: reach3([...session2].filter((p) => !conftests.has(p))) };
 }
 var init_observed3 = __esm({
   "src/runners/pytest/run/observed.ts"() {
@@ -46395,6 +46395,7 @@ var OBSERVED_ADAPTER_SUFFIX, VitestObserver;
 var init_observe = __esm({
   "src/runners/vitest/observe.ts"() {
     "use strict";
+    init_compare();
     init_inputs();
     init_read();
     init_runtime();
@@ -46502,7 +46503,12 @@ var init_observe = __esm({
         return observedInputs(recorded2, completed2, this.paths).map((row2) => {
           const late = only2.get(this.paths.toAbsolute(row2.testFile.path));
           const computedOnly = row2.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
-          return computedOnly?.length ? { ...row2, computedOnly } : row2;
+          const sought = imported.get(this.paths.toAbsolute(row2.testFile.path))?.sought;
+          return {
+            ...row2,
+            ...computedOnly?.length ? { computedOnly } : {},
+            ...sought?.size ? { sought: [...sought].sort(compare) } : {}
+          };
         });
       }
       /** Drops the current instance's directory. */
@@ -68667,6 +68673,11 @@ function inPlace(path) {
     return path;
   }
 }
+function reach2(path, base = "") {
+  let at2 = path;
+  while (at2 !== "/" && !existsSync51(base + at2)) at2 = dirname60(at2);
+  return at2.length;
+}
 var RuntimeImports, isFile3, isFolder;
 var init_runtime_imports = __esm({
   "src/runners/vitest/runtime-imports.ts"() {
@@ -68714,7 +68725,7 @@ var init_runtime_imports = __esm({
                 isFile3(target) ? [target] : resolutionCandidates(target, extensions)
               )
             );
-            this.#look(paths, importer, environment);
+            this.#look(paths, this.#sought(url, root), importer, environment);
             throw error;
           }
           this.outside.served(url, served2, importer, environment);
@@ -68724,16 +68735,16 @@ var init_runtime_imports = __esm({
             const paths = this.#targets(url, root).flatMap(
               (target) => deciding(target, file, extensions)
             );
-            this.#look(paths, importer, environment);
+            this.#look(paths, this.#sought(url, root), importer, environment);
           }
           return served2;
         };
       }
       /** What is missing is asked now: the run can make it later. */
-      #look(paths, importer, environment) {
+      #look(paths, sought, importer, environment) {
         if (paths.length === 0) return;
         const missed = new Set(paths.filter((path) => !existsSync51(path)));
-        this.#looked.push({ paths, missed, importer, environment });
+        this.#looked.push({ paths, missed, sought, importer, environment });
       }
       /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
       #targets(url, root) {
@@ -68743,21 +68754,33 @@ var init_runtime_imports = __esm({
         return named5.filter((target) => this.paths.isProjectFile(target));
       }
       /**
+       * Row 032-1337: an absolute URL that means a path outside the worktree, for which Vite looks
+       * below the project's root too: more of it is there than below that root. Asked at once, before
+       * the test learns of the import's end and removes its folder.
+       */
+      #sought(url, root) {
+        const path = fileOfUrl(url);
+        if (path === null || this.paths.toRelative(path) !== null) return null;
+        return reach2(path) > reach2(path, root) ? path : null;
+      }
+      /**
        * After a run, while its instance still holds the module graph: what each
        * file of `completed` that reaches an importer read through it. An import
        * that no file reaches (a setup file's) counts for all of them.
        */
       take() {
         const asked = [
-          ...this.#looked.map(({ paths, missed, importer, environment }) => ({
+          ...this.#looked.map(({ paths, missed, sought, importer, environment }) => ({
             paths,
             missed,
+            sought,
             loaded: false,
             above: this.#computed.above(importer, environment)
           })),
           ...this.#computed.take().map(({ files: files7, above }) => ({
             paths: files7,
             missed: /* @__PURE__ */ new Set(),
+            sought: null,
             loaded: true,
             above
           }))
@@ -68767,16 +68790,18 @@ var init_runtime_imports = __esm({
         return (completed2) => {
           const reads2 = /* @__PURE__ */ new Map();
           const files7 = completed2.map((file) => this.paths.toAbsolute(file.path));
-          for (const { paths, missed, loaded, above } of asked) {
+          for (const { paths, missed, sought, loaded, above } of asked) {
             const reaching = files7.filter((file) => above.has(file));
             for (const file of reaching.length > 0 ? reaching : files7) {
               const read8 = reads2.get(file) ?? {
                 paths: /* @__PURE__ */ new Set(),
                 missed: /* @__PURE__ */ new Set(),
+                sought: /* @__PURE__ */ new Set(),
                 modules: /* @__PURE__ */ new Set(),
                 other: /* @__PURE__ */ new Set()
               };
               reads2.set(file, read8);
+              if (sought !== null) read8.sought?.add(sought);
               for (const path of paths) {
                 (missed.has(path) ? read8.missed : read8.paths).add(path);
                 if (loaded) read8.modules.add(path);
@@ -81011,21 +81036,21 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     ...live ?? [],
     ...handed.changed
   ]);
-  const reach2 = {
+  const reach3 = {
     recent: new Set(handed.first),
     catchUp: new Set(handed.catchUp),
     direct: /* @__PURE__ */ new Set(),
     catchUpPaths: new Set(handed.catchUpChanged)
   };
-  const { recent, catchUp } = reach2;
+  const { recent, catchUp } = reach3;
   const missed = new Set(misses.map((file) => file.id));
-  for (const paths of unseen) await reachOf(context2, ledger, paths, holds7, missed, bound, reach2);
-  const edited = live === void 0 ? /* @__PURE__ */ new Set() : await reachOf(context2, ledger, live, false, missed, bound, reach2);
+  for (const paths of unseen) await reachOf(context2, ledger, paths, holds7, missed, bound, reach3);
+  const edited = live === void 0 ? /* @__PURE__ */ new Set() : await reachOf(context2, ledger, live, false, missed, bound, reach3);
   const queued = misses.filter((file) => {
     const reached2 = resumesRest2 ? recent.has(file.id) || catchUp.has(file.id) : edited.has(file.id);
     return !lookupOnly2 || handed.pending.has(file.id) || reached2 || heldFails.has(file.id);
   });
-  await enqueueReached(context2, ledger, queued, reach2, changed2, bound);
+  await enqueueReached(context2, ledger, queued, reach3, changed2, bound);
   ledger.queue.takeOver(inheritedOf(context2, ledger, previousKeys));
   restoreReruns(context2, ledger);
   for (const file of unkeyed) ledger.checkpoints.failed(file.ref);
@@ -81058,8 +81083,8 @@ async function walkTouchedLate(context2, refs2, earlier, fromStore, failures, bo
   }
   if (again3.length > 0) await resolveClosures(context2, again3, failures, bound, writes);
 }
-async function enqueueReached(context2, ledger, queued, reach2, changed2, bound) {
-  const { recent, catchUp, direct: direct2, catchUpPaths } = reach2;
+async function enqueueReached(context2, ledger, queued, reach3, changed2, bound) {
+  const { recent, catchUp, direct: direct2, catchUpPaths } = reach3;
   const lateOf3 = (file) => !recent.has(file.id) && catchUp.has(file.id);
   const late = catchUpPaths.size > 0 && queued.some(lateOf3) ? {
     changed: /* @__PURE__ */ new Set([...changed2, ...catchUpPaths]),
@@ -81072,16 +81097,16 @@ async function enqueueReached(context2, ledger, queued, reach2, changed2, bound)
     ledger.enqueue(file, priority, false, recent.has(file.id), inCatchUp);
   }
 }
-async function reachOf(context2, ledger, paths, holds7, missed, bound, reach2) {
+async function reachOf(context2, ledger, paths, holds7, missed, bound, reach3) {
   const large = isCatchUp(context2, ledger, paths);
-  if (large) for (const path of paths) reach2.catchUpPaths.add(path);
+  if (large) for (const path of paths) reach3.catchUpPaths.add(path);
   const recentOf = ledger.recentOf(paths);
   const cut = holds7 || large || ![...recentOf].some((id) => missed.has(id)) ? null : await cutAtStart(context2, ledger, paths, bound);
-  for (const id of cut?.direct ?? []) reach2.direct.add(id);
+  for (const id of cut?.direct ?? []) reach3.direct.add(id);
   const reached2 = new Set(cut?.reached ?? recentOf);
   for (const id of reached2) {
     const kept6 = !large && (cut === null || cut.kept === null || cut.kept.has(id));
-    (kept6 ? reach2.recent : reach2.catchUp).add(id);
+    (kept6 ? reach3.recent : reach3.catchUp).add(id);
   }
   return reached2;
 }
@@ -86289,11 +86314,11 @@ function yieldCheck(turn, out2, events = turn.events) {
   let adopt = false;
   let trigger = null;
   for (const event2 of events) {
-    const reach2 = yieldReach(event2, turn.ports.yields);
-    if (reach2.reach === "none") continue;
+    const reach3 = yieldReach(event2, turn.ports.yields);
+    if (reach3.reach === "none") continue;
     check3 = true;
-    if (reach2.reach === "adopt-then-check") adopt = true;
-    else trigger = reach2.trigger ?? trigger;
+    if (reach3.reach === "adopt-then-check") adopt = true;
+    else trigger = reach3.trigger ?? trigger;
   }
   if (check3) out2.decide({ kind: "check-yields", trigger, adopt });
   return void 0;
@@ -100786,9 +100811,9 @@ function withRemoteLane(options) {
     if (wait && state.kind === "asleep" && state.going) {
       if (await cancelledFirst(sleepEnd, cancel2)) return CANCELLED2;
     }
-    return reach2(wait, cancel2);
+    return reach3(wait, cancel2);
   };
-  const reach2 = async (wait, cancel2) => {
+  const reach3 = async (wait, cancel2) => {
     if (state.kind === "down" && now() >= state.retryAt) connect3();
     if (state.kind === "asleep" && !state.going) connect3();
     if (state.kind === "connecting" && wait) {
@@ -101165,7 +101190,7 @@ function withRemoteLane(options) {
     if (state.kind === "down" || state.kind === "asleep" && !state.going) connect3();
     const signals = [cancelOf(run8), options.exitSignal].filter((signal4) => signal4 !== void 0);
     const cancel2 = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
-    const host = await reach2(true, cancel2);
+    const host = await reach3(true, cancel2);
     if (host === CANCELLED2 || host === null) return lost;
     return remoteRun(host, testFiles3, run8);
   };
@@ -101282,7 +101307,7 @@ function withRemoteLane(options) {
         return ready2(true, cancelOf(run8));
       }
       if (commands2?.provisional === true) {
-        return reach2(false);
+        return reach3(false);
       }
       return null;
     },
@@ -108873,14 +108898,14 @@ var init_reader = __esm({
         const imports2 = exportImports(this.o.store);
         const commits = new Set(imports2.map((i3) => i3.header.commit));
         const nearestHeld = candidates2.findIndex((c) => commits.has(c));
-        const reach2 = nearestHeld === -1 ? candidates2.length : nearestHeld;
+        const reach3 = nearestHeld === -1 ? candidates2.length : nearestHeld;
         const refused = readSquealMismatch(this.o.store, this.o.worktreeId);
-        if (refused !== null && !candidates2.slice(0, reach2).includes(refused.commit)) {
+        if (refused !== null && !candidates2.slice(0, reach3).includes(refused.commit)) {
           writeSquealMismatch(this.o.store, this.o.worktreeId, null);
         }
         const held4 = nearestHeld === -1 ? null : candidates2[nearestHeld];
         const taken2 = held4 !== null && await this.#rekey.fromHeld(held4, imports2);
-        const last = held4 === null || taken2 ? reach2 : nearestHeld + 1;
+        const last = held4 === null || taken2 ? reach3 : nearestHeld + 1;
         const tried = candidates2.slice(0, look.again ? Math.min(last, 1) : last);
         if (tried.length > 0) await this.#fromRemote(look, upstream, tried);
       }
@@ -161724,8 +161749,8 @@ function cuttableEdited(model, index) {
   }
   return paths;
 }
-var touches2 = (froms, reach2) => {
-  for (const from of froms) if (reach2.has(from)) return true;
+var touches2 = (froms, reach3) => {
+  for (const from of froms) if (reach3.has(from)) return true;
   return false;
 };
 function droppedPaths(model, index, cut) {
@@ -162791,8 +162816,8 @@ function head(report4, command) {
   ];
 }
 function fileLines5(file, at2, edits) {
-  const reach2 = `${plural(file.testFiles, "test file")}, ${secs(file.seconds)}, ${pct2(file.share)} of the suite`;
-  const first3 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach2}` : `  ${at2}. ${file.path}: one edit re-runs ${reach2}`;
+  const reach3 = `${plural(file.testFiles, "test file")}, ${secs(file.seconds)}, ${pct2(file.share)} of the suite`;
+  const first3 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach3}` : `  ${at2}. ${file.path}: one edit re-runs ${reach3}`;
   return [
     first3,
     `     routes: ${mechanismText(file.mechanisms, file.exclusive)}; coverage: ${coverageText(file.coverage)}`
