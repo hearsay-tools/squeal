@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// Git, which first does what `during` says, once: `<verb>` and a shell line.
 const GIT: &str = r#"#!/bin/sh
-for verb; do case $verb in status|ls-files) break;; esac; done
+for verb; do case $verb in status|ls-files|config) break;; esac; done
 if [ -f "$HOME/$verb" ]; then mv "$HOME/$verb" "$HOME/now"; . "$HOME/now"; fi
 exec /usr/bin/git "$@"
 "#;
@@ -346,4 +346,64 @@ fn names_that_git_does_not_give_fail_no_look() {
     t.write("src/newer", "");
     t.settle();
     assert!(t.known("git status says something else"));
+}
+#[test]
+fn review_when_git_settings_move() {
+    let mut bad = vec![];
+    for (mode, file, text) in [
+        ("global", ".gitconfig", "[core]\nexcludesFile = ~/omit\n"),
+        ("ignore", ".config/git/ignore", "new\n"),
+        ("exclude", "main/.git/info/exclude", "new\n"),
+        ("setting", ".gitconfig", "[core]\nignoreCase = true\n"),
+    ] {
+        for when in ["before", "during", "after", "revert", "mid"] {
+            for edit in [false, true] {
+                let mut t = Tree::new("review", false);
+                fs::create_dir_all(t.tmp.join(".config/git")).unwrap();
+                fs::write(t.tmp.join("omit"), "new\n").unwrap();
+                fs::write(t.tmp.join(file), "").unwrap();
+                t.write(".gitignore", "out/\n*.log\nnew\n");
+                t.rest();
+                let set = format!("printf '%s' '{text}' > \"$HOME/{file}\"\n");
+                t.write(".gitignore", if mode=="setting" {"out/\n*.log\nNEW\n"} else {"out/\n*.log\n"});
+                if edit { t.write("src/a", "changed"); }
+                match when {
+                    "before"=>fs::write(t.tmp.join(file),text).unwrap(),
+                    "during"=>fs::write(t.tmp.join("status"),&set).unwrap(),
+                    "after"=>(),
+                    "revert"=>{
+                        fs::write(t.tmp.join("config"),format!("/usr/bin/git \"$@\" || exit 1\n{set}\nexit 0\n")).unwrap();
+                        fs::write(t.tmp.join("ls-files"),format!("/usr/bin/git \"$@\" || exit 1\n: > \"$HOME/{file}\"\nexit 0\n")).unwrap();
+                    },
+                    "mid"=>{
+                        fs::write(t.tmp.join("status"),format!("/usr/bin/git \"$@\" || exit 1\n{set}\nexit 0\n")).unwrap();
+                    },
+                    _=>unreachable!(),
+                }
+                fs::write(t.tmp.join("log"), "").unwrap();
+                t.listing.set_deadline(Some(std::time::Instant::now()+Duration::from_secs(20)));
+                t.watch.request_reconcile();
+                let batch=t.watch.drain(t.now).unwrap();
+                t.look(&batch);
+                t.listing.set_deadline(None);
+                if when=="after" { fs::write(t.tmp.join(file),text).unwrap(); }
+                if when=="revert" {println!("TRIGGER {mode} {edit} config={} paths={}",!t.tmp.join("config").exists(), !t.tmp.join("ls-files").exists());}
+                let quiet = t.watch.is_quiet();
+                t.listing.set_names_stand(quiet);
+                let known = t.listing.known_paths().is_some();
+                let said = t.names(quiet);
+                let now = t.names(false);
+                let has = |names:&RawPaths| names.raw.split(|&v|v==0).any(|p|p==b"db/new");
+                let before = t.listing.git_looks();
+                t.listing.set_known(quiet);
+                t.full();
+                let reused = before==t.listing.git_looks();
+                let log=fs::read_to_string(t.tmp.join("log")).unwrap();
+                let same=said.raw==now.raw;
+                println!("SEEN {mode} {when} {edit}: quiet={quiet} known={known} reused={reused} said={} fresh={} same={same}",has(&said),has(&now));
+                if !same { println!("MISMATCH {mode} {when} {edit}: {log}");bad.push((mode,when,edit)); }
+            }
+        }
+    }
+    assert!(bad.is_empty(),"{bad:?}");
 }
