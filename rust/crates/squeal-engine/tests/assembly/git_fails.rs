@@ -4,6 +4,9 @@ use super::scratch::{git, project, spec};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "git_fails/names.rs"]
+mod names;
+
 /// Each line of `../arm` disturbs one call of the git command that it names,
 /// `<command> <how>`, or `any <how>`. The name of each call goes to `../calls`.
 const GIT: &str = r#"#!/bin/sh
@@ -255,12 +258,16 @@ fn no_failed_look_before_a_result_drops_the_run() {
 fn git_that_fails_while_keys_are_made_drops_no_run() {
     let mut bed = Bed::rests("git-keys", false);
     let hosts = bed.e.status().hosts;
-    // The look asks for them too at the first edit, and not at a next one: then
-    // `git status` says the same as before.
+    // With an untracked repository no answer is kept, so each look and each key
+    // step asks. Elsewhere the key step takes the names of the look (032-1357).
+    let other = bed.t.0.join("repo/other");
+    fs::create_dir(&other).unwrap();
+    git(&bed.t, &["init", "-q", "other"]);
+    fs::write(other.join("file"), "").unwrap();
     for n in 1..=3 {
         bed.waits(n);
         let run = bed.run();
-        bed.arm("ls-files fail\n");
+        bed.arm("ls-files ok\nls-files fail\n");
         spec(
             &bed.t,
             "b.test.mjs",
@@ -274,7 +281,7 @@ fn git_that_fails_while_keys_are_made_drops_no_run() {
             key(&bed.e) != old && bed.e.control().ready
         });
         assert!(bed.disturbed());
-        assert_eq!(bed.calls("ls-files"), if n == 1 { 3 } else { 2 });
+        assert!(bed.calls("ls-files") >= 3);
         bed.keeps(run, &hosts, &format!("edit {n}"));
         bed.ends_well(&hosts, "b");
     }

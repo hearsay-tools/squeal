@@ -127,6 +127,8 @@ fn index(root: &Path) -> Option<Index> {
 pub(super) struct Membership {
     index: Option<Index>,
     lists: Option<IgnoreLists>,
+    settings: Option<Settings>,
+    listed: Listed,
     status: Vec<u8>,
     closed: Vec<Vec<u8>>,
     registration: Arc<()>,
@@ -134,6 +136,61 @@ pub(super) struct Membership {
     pub ids: Vec<PathId>,
     /// The entries of the worktree itself that hold or are one of them.
     pub tops: BTreeSet<Vec<u8>>,
+}
+
+/// What `git ls-files` said at that look (032-1357).
+#[derive(Clone)]
+enum Listed {
+    NotKept,
+    /// Not the same closed folders as `git status` beside it, or no answer.
+    Unclear,
+    Known(Names, Closed),
+}
+/// As `git ls-files -z` writes them.
+type Names = Arc<Vec<u8>>;
+/// The folders that it could not open, each with a slash.
+type Closed = Vec<Vec<u8>>;
+
+/// Git's settings about files, wherever they are written, and the list of ignored
+/// files outside the worktree that they name. No event tells of those.
+#[derive(Clone, PartialEq)]
+pub(super) struct Settings {
+    core: Vec<u8>,
+    excludes: Option<(u64, u64, i64, i64, u64)>,
+}
+
+impl Repository {
+    /// None: nobody can say whether they are the same later.
+    fn settings(&self) -> Option<Settings> {
+        let core = self.tree().ok()?.core_settings().ok()?;
+        let var = |name: &str| {
+            let var = self.env.iter().find(|(key, _)| key == name);
+            var.map(|(_, value)| Path::new(value))
+                .filter(|value| !value.as_os_str().is_empty())
+        };
+        // The last one counts.
+        let named = (records(&core).ok()?)
+            .filter_map(|entry| entry.strip_prefix(b"core.excludesfile\n"))
+            .last();
+        let file = match named {
+            Some(b"") => None,
+            Some(name) if name.starts_with(b"~/") => Some(var("HOME")?.join(path(&name[2..]))),
+            // Another user's home, or git's own folder.
+            Some([b'~' | b'%', ..]) => return None,
+            Some(name) => Some(self.root.join(path(name))),
+            None => var("XDG_CONFIG_HOME")
+                .map(Path::to_owned)
+                .or_else(|| Some(var("HOME")?.join(".config")))
+                .map(|dir| dir.join("git/ignore")),
+        };
+        let excludes = match file.map(std::fs::metadata) {
+            None => None,
+            Some(Ok(m)) => Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len())),
+            Some(Err(e)) if e.kind() == io::ErrorKind::NotFound => None,
+            Some(Err(_)) => return None,
+        };
+        Some(Settings { core, excludes })
+    }
 }
 
 impl super::Listing {
@@ -172,6 +229,8 @@ impl super::Listing {
             || old.index != index(&self.repo.root)
             || old.lists.is_none()
             || old.lists != self.ignore_lists()
+            || old.settings.is_none()
+            || old.settings != self.repo.settings()
         {
             return Ok(None);
         }
@@ -187,6 +246,22 @@ impl super::Listing {
         Ok(Some((status, Arc::new(old))))
     }
 
+    /// What git would list now, from the last look, accepted or not. Only while
+    /// the watch says that nothing came since that look began (`set_names_stand`).
+    pub(super) fn known_paths(&self) -> Option<(Names, Closed)> {
+        let members = &self.names.as_ref().filter(|_| self.names_stand)?.members;
+        let Listed::Known(raw, shut) = &members.listed else {
+            return None;
+        };
+        let same = members.cacheable()
+            && members.index == index(&self.repo.root)
+            && members.lists.is_some()
+            && members.lists == self.ignore_lists()
+            && members.settings.is_some()
+            && members.settings == self.repo.settings();
+        same.then(|| (raw.clone(), shut.clone()))
+    }
+
     pub(super) fn membership(&self, ledger: &mut Ledger) -> io::Result<(Status, Arc<Membership>)> {
         if let Some(known) = self.known(ledger)? {
             return Ok(known);
@@ -194,23 +269,38 @@ impl super::Listing {
         self.git_looks.set(self.git_looks.get() + 1);
         let before = index(&self.repo.root);
         let lists = self.ignore_lists();
+        let settings = self.repo.settings();
+        // A look that may leave out a folder that moves is no proof for later.
+        let keeps = self.reads_names.get() && !self.moving;
         let answer = self.repo.tree()?.raw_status(self.moving)?;
         let (raw, closed) = (answer.out, answer.closed);
         let mut status = Status::parse(&raw)?;
         status.closed.clone_from(&closed);
-        if let Some(old) = &self.membership
-            && Arc::ptr_eq(&old.owner, ledger.owner())
-            && Arc::ptr_eq(&old.registration, &self.registration)
-            && before.is_some()
-            && old.index == before
-            && old.lists == lists
-            && old.status == raw
-            && old.closed == closed
-            && index(&self.repo.root) == before
-        {
+        let same = self.membership.as_ref().filter(|old| {
+            Arc::ptr_eq(&old.owner, ledger.owner())
+                && Arc::ptr_eq(&old.registration, &self.registration)
+                && before.is_some()
+                && old.index == before
+                && old.lists == lists
+                && old.settings == settings
+                && old.status == raw
+                && old.closed == closed
+                && index(&self.repo.root) == before
+        });
+        if let Some(old) = same.filter(|old| !keeps || !matches!(old.listed, Listed::NotKept)) {
             return Ok((status, old.clone()));
         }
-        let paths = self.repo.tree()?.raw_paths(self.moving)?.out;
+        let answer = match (self.repo.tree()?.raw_paths(self.moving), same) {
+            // Only the names to keep are missing. No look fails for them, and the
+            // next ones do not try again while `git status` says the same.
+            (Err(_), Some(old)) => {
+                let mut old = Membership::clone(old);
+                old.listed = Listed::Unclear;
+                return Ok((status, Arc::new(old)));
+            }
+            (answer, _) => answer?,
+        };
+        let (paths, shut) = (answer.out, answer.closed);
         // Do not remember a torn pair: an untracked path may have gone
         // away between status and ls-files and be back at the next poll.
         let stable = before.filter(|b| Some(b) == index(&self.repo.root).as_ref());
@@ -240,11 +330,20 @@ impl super::Listing {
         ids.sort_unstable();
         ids.dedup();
         let tops = records(&paths)?.map(super::top::part).collect();
+        let listed = if !keeps {
+            Listed::NotKept
+        } else if shut.iter().collect::<BTreeSet<_>>() == closed.iter().collect() {
+            Listed::Known(Arc::new(paths), shut)
+        } else {
+            Listed::Unclear
+        };
         Ok((
             status,
             Arc::new(Membership {
                 index,
                 lists,
+                settings,
+                listed,
                 status: raw,
                 closed,
                 registration: self.registration.clone(),

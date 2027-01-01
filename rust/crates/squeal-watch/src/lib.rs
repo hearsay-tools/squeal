@@ -77,6 +77,8 @@ pub struct Feed {
     temps: BTreeMap<PathBuf, Option<u64>>,
     temp_overflow: bool,
     entries: Entries,
+    /// Something came that can change what git lists, and no batch names it.
+    unnamed: bool,
     came: came::Came,
     /// While somebody asks which folders stand.
     moved: Option<standing::Moved>,
@@ -99,6 +101,7 @@ impl Feed {
             temps: BTreeMap::new(),
             temp_overflow: false,
             entries: Entries::default(),
+            unnamed: false,
             came: came::Came::default(),
             lost: None,
             moved: None,
@@ -115,9 +118,12 @@ impl Feed {
             .file_name()
             .is_some_and(|p| p == ".git" || p == ".gitignore")
         {
+            self.unnamed = true;
             self.request_reconcile();
         }
         if !self.spec.includes(path) {
+            // An ignored folder can come back as a file that git lists.
+            self.unnamed |= self.spec.excludes(path);
             if self.spec.extra_below(path) {
                 self.request_reconcile();
             }

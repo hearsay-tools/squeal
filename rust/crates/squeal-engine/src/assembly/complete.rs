@@ -14,6 +14,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("host omitted test files"));
         }
         let moving = self.keys_move();
+        let stand = self.names_stand();
         let observation = Observation {
             policy: &self.config.loaded.policy,
             producers: &self.scan.producers,
@@ -23,6 +24,7 @@ impl WorktreeEngine {
         let ended = self.flights.iter_mut().filter(|f| !f.active());
         let mut others: Vec<_> = ended.map(|f| &mut f.others).collect();
         self.listing.set_moving(moving);
+        self.listing.set_names_stand(stand);
         let start = Instant::now();
         let keyed = self.keying.refresh_for(
             &mut self.ledger,
@@ -31,6 +33,7 @@ impl WorktreeEngine {
             &mut others,
             !self.scan.left_out,
         );
+        self.listing.set_names_stand(false);
         if self.keys_again(&keyed, start) {
             return Ok(None);
         }
@@ -485,7 +488,11 @@ impl WorktreeEngine {
             self.invalidate_hosts();
             return Ok(());
         }
-        let (again, users) = if self.stands_keyed() {
+        let stand = self.names_stand();
+        self.listing.set_names_stand(stand);
+        let keyed = self.stands_keyed();
+        self.listing.set_names_stand(false);
+        let (again, users) = if keyed {
             (None, None)
         } else {
             let Some((index, users)) = self.key_again()? else {

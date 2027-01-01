@@ -192,7 +192,8 @@ fn a_large_missing_input_set_costs_one_ignore_call_and_no_path_argv() -> io::Res
     let pass = listing.stage(&mut ledger, &mut watch, &full(), 0, 1234)?;
     assert_eq!(pass.revision().updates().len(), extras.len());
     let calls = fs::read_to_string(trace)?;
-    assert_eq!(calls.matches("built-in: git ").count(), 3, "{calls}");
+    // The settings, by which a later look knows that the answer stands, and three.
+    assert_eq!(calls.matches("built-in: git ").count(), 4, "{calls}");
     assert!(calls.contains("check-ignore --no-index -z --stdin"));
     assert!(!calls.contains("excluded-user-data"));
     Ok(())

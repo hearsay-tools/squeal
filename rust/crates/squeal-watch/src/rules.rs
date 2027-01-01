@@ -117,6 +117,11 @@ impl Rules {
                     .any(|p| self.get(p).is_some_and(|f| f.excluded)))
     }
 
+    /// This very name is left out, not only one above it.
+    pub fn excludes(&self, path: &Path) -> bool {
+        self.get(path).is_some_and(|f| f.excluded)
+    }
+
     pub fn extra_below(&self, path: &Path) -> bool {
         self.get(path).is_some_and(|f| f.has_extra) && !path.iter().any(|p| p == ".git")
     }
