@@ -106,10 +106,13 @@ impl WorktreeEngine {
     ///
     /// Any other look that begins or closes a listing can take them too, if git
     /// was asked within the last 30 s: the one after an edit, and the one for a
-    /// run whose keys are the first part of a listing (032-1357).
-    pub(super) fn may_know_files(&self, at: i64) -> bool {
+    /// run whose keys are the first part of a listing (032-1357). So can one that is
+    /// only for names which git ignores (032-1401).
+    pub(super) fn may_know_files(&self, batch: &Batch, at: i64) -> bool {
         let listing = matches!(self.state, State::Dirty | State::Discover | State::Fence);
-        listing && self.listing.asked_within(self.now, Some(at), RECONCILE)
+        let names = !batch.paths.is_empty() && !batch.reconcile && batch.lost.is_none();
+        (listing || names && self.listing.ignores_all(batch))
+            && self.listing.asked_within(self.now, Some(at), RECONCILE)
             || self.state == State::Fence
                 && self.flights.iter().any(|f| f.covered && !f.aside)
                 && self.waited(at) + RECONCILE <= LONGEST

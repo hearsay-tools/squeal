@@ -111,8 +111,9 @@ impl Listing {
         created_at: i64,
     ) -> io::Result<Pass> {
         let synced = self.synced.take();
+        let told = !hints.paths.is_empty() && !self.ignores_all(hints);
+        self.doubts_files |= told || hints.lost.is_some();
         self.names = None;
-        self.doubts_files |= !hints.paths.is_empty() || hints.lost.is_some();
         self.knows_files &= !self.doubts_files && watch.is_quiet();
         // Also if this look asks git: it counts from now on.
         self.doubts_files |= watch.take_unnamed();
@@ -154,6 +155,22 @@ impl Listing {
             self.top = top;
         }
         Ok(pass)
+    }
+
+    /// Git would say no more of these names than it did for the last look: they are
+    /// in folders that it ignores (032-1401). It calls no folder so in which it
+    /// tracks a file. One that came back as a file can be one that it lists.
+    pub(crate) fn ignores_all(&self, hints: &Hints) -> bool {
+        let Some(names) = &self.names else {
+            return false;
+        };
+        let ignored = |name: &PathBuf| {
+            let rules = (name.file_name()).is_some_and(|n| n == ".git" || n == ".gitignore");
+            let dir = names.ignored_as(name).filter(|_| !rules);
+            let now = dir.map(|dir| self.repo.root.join(dir).symlink_metadata());
+            now.is_some_and(|now| now.is_ok_and(|now| now.is_dir()))
+        };
+        hints.paths.iter().all(ignored)
     }
 
     /// Initial registration. The first drain closes the gap after reading exclusions.

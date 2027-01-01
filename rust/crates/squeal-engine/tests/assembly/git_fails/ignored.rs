@@ -124,3 +124,70 @@ fn a_tracked_file_in_an_ignored_folder_is_news_when_it_is_edited() {
     rests(&mut bed);
     compares(bed, "tracked");
 }
+
+/// Somebody writes the same bytes again in a file there that a test reads. That
+/// moves no key, so each look is only for that name.
+fn rewrites(bed: &mut Bed, pause: u64, mut goes_on: impl FnMut(&mut Bed) -> bool) {
+    let begun = Instant::now();
+    let mut next = begun;
+    while goes_on(bed) {
+        assert!(begun.elapsed() < Duration::from_secs(20), "late");
+        if Instant::now() >= next {
+            bed.t.write("out/late/kept", "x");
+            next = Instant::now() + Duration::from_millis(pause);
+        }
+        bed.pump();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+fn reads_kept(name: &str) -> Bed {
+    let mut bed = there(name, "if(fs.existsSync('out/late/kept'))0;");
+    bed.t.write("out/late/kept", "x");
+    rests(&mut bed);
+    bed
+}
+
+/// 032-1401, rule 2.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn looks_for_names_that_git_ignores_do_not_ask_git_for_the_files() {
+    let mut bed = reads_kept("asks-not");
+    bed.arm("");
+    let begun = Instant::now();
+    rewrites(&mut bed, 200, |_| begun.elapsed() < Duration::from_secs(4));
+    // Each look asks for the settings.
+    let (asked, looks) = (bed.calls("status"), bed.calls("config"));
+    println!("{asked} times git status, {looks} times the settings");
+    assert!(looks >= 10, "no look came: {looks}");
+    // The clock brings a look at everything.
+    assert!(asked <= 2, "{asked} of {looks}");
+    rests(&mut bed);
+    compares(bed, "asks-not");
+}
+
+/// It has its own name, and that one counts as soon as ever.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_new_source_file_beside_such_names_is_taken_in_at_once() {
+    let mut took = vec![];
+    for pause in [20, 130, 200] {
+        let mut bed = reads_kept("beside");
+        for n in 0..10 {
+            let begun = Instant::now();
+            rewrites(&mut bed, pause, |_| {
+                begun.elapsed() < Duration::from_millis(300 + 17 * n)
+            });
+            let name = format!("source-{n}.txt");
+            bed.t.write(&name, "x");
+            let written = Instant::now();
+            rewrites(&mut bed, pause, |bed| content(bed, &name).is_none());
+            took.push(written.elapsed().as_millis());
+        }
+        rests(&mut bed);
+        compares(bed, "beside");
+    }
+    took.sort_unstable();
+    println!("taken in after {took:?} ms");
+    // The looks at everything are 30 s apart.
+    assert!(took.iter().all(|&ms| ms < 5_000), "{took:?}");
+}
