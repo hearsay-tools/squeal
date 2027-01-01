@@ -1,5 +1,5 @@
 name: Probe 1383
-on: { push: { branches: ["probe/1383-deciding"] } }
+on: { push: { branches: ["probe/1383-rest"] } }
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1" }
 jobs:
@@ -11,8 +11,7 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { round: 5, order: "beta.264 no1310 beta.265 line fix", back: "fix line beta.265 no1310 beta.264" }
-          - { round: 6, order: "line fix beta.264 no1310 beta.265", back: "beta.265 no1310 beta.264 fix line" }
+          - { round: 7, order: "fix beta.265 line beta.264 no1310", back: "no1310 beta.264 line beta.265 fix" }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1, persist-credentials: false }
@@ -64,3 +63,40 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "m${{ matrix.round }}", path: "${{ runner.temp }}/results", retention-days: 14 }
+  scene1310:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Versions
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          T=$RUNNER_TEMP/v; mkdir -p "$T"
+          for b in 264 265; do
+            mkdir -p "$T/dl-$b" "$T/beta.$b"
+            gh release download "squeal--v0.2.0-beta.$b" -R "$GITHUB_REPOSITORY" -p squeal-linux-x64.tar.gz -D "$T/dl-$b"
+            tar xzf "$T/dl-$b/squeal-linux-x64.tar.gz" -C "$T/beta.$b"
+            "$T/beta.$b/bin/squeal" --version
+          done
+          for a in line:53124206989 no1310:53124206989 fix:53125643243; do
+            n=${a%:*}; mkdir -p "$T/$n"; gh run download "${a#*:}" -R "$GITHUB_REPOSITORY" -n "$n" -D "$T/dl-$n"
+            tar xzf "$T/dl-$n/squeal-linux-x64.tar.gz" -C "$T/$n"; "$T/$n/bin/squeal" --version
+          done
+          git fetch -q --depth 1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
+          mkdir -p "$T/st"; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$T/st"
+          mv "$T/st/plugins/claude-code" "$T/stable"; "$T/stable/bin/squeal" --version
+      - name: Row 1310's scene
+        run: |
+          T=$RUNNER_TEMP/v; mkdir -p "$RUNNER_TEMP/tmp"; nproc
+          export STABLE=$T/stable SRC=$GITHUB_WORKSPACE TMPDIR=$RUNNER_TEMP/tmp FILES=40 KIND=cpu
+          export BIN_B264=$T/beta.264/bin/squeal BIN_B265=$T/beta.265/bin/squeal BIN_LINE=$T/line/bin/squeal BIN_FIX=$T/fix/bin/squeal
+          for who in b264 b265 line fix  fix line b265 b264  b265 fix b264 line; do
+            bin=BIN_${who^^}; echo "WHO $who"
+            BETA=${!bin} MODE=remote+refused+$who FIX=12 TAIL=1 CUT=200 STEP=.3 NAP=4000 timeout 300 python3 -u probe-1310/far.py beta 5 2 | grep -v '   wire' || echo "ARM FAILED $who"
+            MODE=sizes SIZES=1,4 LIMIT=45 NAP=8000 timeout 400 python3 -u probe-1310/sizes.py $who 5 2 || echo "ARM FAILED $who"
+          done
