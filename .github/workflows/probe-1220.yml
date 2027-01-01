@@ -1,0 +1,20 @@
+name: Probe the keys of a whole list beside edits
+on: { push: { branches: ["probe/named-keys-1396"] } }
+permissions: { contents: read, actions: read }
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-proof, run-id: 53156011275, github-token: "${{ github.token }}" }
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          k(){ timeout 400 python3 named1377.py "$1" $PWD/out/squeal-proof $2 $3 $4 $5 > o.txt 2>&1; grep -c "^WRONG" o.txt; grep "^WRONG" o.txt | head -3 | cut -c1-900; grep -v "^WRONG" o.txt | tail -4; }
+          k control 1 40 0 .8
+          k slow 1 150 5000 .8; k slow 2 150 5000 .8; k mid 3 120 1600 .8; k rare 4 120 5000 3; k fast 5 100 0 .15; k fast 6 100 1600 .3
+          true
