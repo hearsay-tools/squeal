@@ -324,17 +324,22 @@ impl Service {
                 files,
                 rest,
             } => self.pinned(&root, &registration, end, |h| {
-                // At rest it asks first whether the disk is as it was. What
-                // that refuses is listed again, in the same call.
-                let rests = || h.last().is_ok_and(|o| o.quiet && !o.missed);
-                if rest
-                    && rests()
-                    && let Ok(reply) = h.rest(end)
-                {
+                if rest && let Some(reply) = at_rest(h, end) {
                     return output::snapshot(&registration, true, reply);
                 }
                 let reply = h.projected_refresh(files, end).map_err(unavailable)?;
                 // Not ready: every runner failed to list (003-52).
+                output::snapshot(&registration, reply.observation.ready, reply)
+            }),
+            Request::Look {
+                root,
+                registration,
+                names,
+            } => self.pinned(&root, &registration, end, |h| {
+                if let Some(reply) = at_rest(h, end) {
+                    return output::snapshot(&registration, true, reply);
+                }
+                let reply = h.look_at(names, end).map_err(unavailable)?;
                 output::snapshot(&registration, reply.observation.ready, reply)
             }),
             Request::Explicit {
@@ -377,6 +382,15 @@ impl Service {
             }),
         }
     }
+}
+/// At rest a look asks first whether the disk is as it was. What that refuses
+/// is listed again, in the same call.
+fn at_rest(
+    h: &crate::registration::Handle,
+    end: Instant,
+) -> Option<crate::registration::projection::Projected> {
+    let rests = h.last().is_ok_and(|o| o.quiet && !o.missed);
+    rests.then(|| h.rest(end).ok()).flatten()
 }
 /// A start waits for another worktree's start or change instead of failing
 /// (032-546). Only for calls whose Busy means that nothing was reserved or

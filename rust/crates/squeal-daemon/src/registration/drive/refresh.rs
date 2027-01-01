@@ -30,6 +30,11 @@ impl Driver {
             self.end_unlisted(j, pool, analysis);
             return Ok(true);
         }
+        if let Some(turn) = self.answer_by_name(j, pool, mail)? {
+            return Ok(turn);
+        }
+        let refresh = self.refresh.as_ref().unwrap();
+        let call = &refresh.call;
         let status = matches!(call.command, Command::Refresh(false));
         // What stands beside an ended run is compared with the disk, as beside
         // one that goes on. A new listing would prove no more (032-1264).

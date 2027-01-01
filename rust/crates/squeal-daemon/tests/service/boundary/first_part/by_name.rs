@@ -1,0 +1,139 @@
+//! 032-1362: a status that names test files of a first part has its answer
+//! before the rest is listed. Any other name waits for the whole list.
+use super::passes::ran;
+use super::*;
+use squeal_json::Value;
+
+const SHORT: Duration = Duration::from_millis(1500);
+
+impl Repo {
+    fn file(&self, name: &str) -> PathBuf {
+        self.f.settings.root.join(name)
+    }
+    fn look(&self, names: &[&str], within: Duration) -> Result<Value, Refusal> {
+        let request = Request::Look {
+            root: self.f.settings.root.clone(),
+            registration: self.id.clone(),
+            names: names.iter().map(|n| n.to_string()).collect(),
+        };
+        self.f.service.dispatch(request, Instant::now() + within)
+    }
+    /// The answer for `x` alone, which no other reader takes for a whole list.
+    fn answers(&self, text: &str) {
+        let reply = self.look(&["x.test.mjs"], SHORT).unwrap();
+        let files = reply["files"].as_array().unwrap();
+        let [x] = &files[..] else { panic!("{reply:?}") };
+        assert!(x["path"] == "x.test.mjs" && x["project"] == "app", "{x:?}");
+        assert_eq!(x["current"].as_bool(), Some(true));
+        let failed = i64::from(text.contains("throw"));
+        assert_eq!(x["known"]["fail"].as_i64(), Some(failed), "{x:?}");
+        let key: String = self.sql("SELECT key FROM test_file_keys WHERE path='x.test.mjs'");
+        assert_eq!(x["key"], key.as_str());
+        for ready in [&reply["fresh"], &reply["observation"]["ready"]] {
+            assert_eq!(ready.as_bool(), Some(false));
+        }
+        let seen = self.status();
+        assert_eq!(seen["observation"]["ready"].as_bool(), Some(false));
+        let current = |f: &Value| f["current"].as_bool() == Some(true);
+        assert!(!seen["files"].as_array().unwrap().iter().any(current));
+    }
+    /// The list goes on now, and the look is the one of the whole list.
+    fn answers_whole(&self, names: &[&str]) {
+        self.list();
+        let reply = self.look(names, Duration::from_secs(20)).unwrap();
+        assert!(reply["files"].is_null(), "{reply:?}");
+        assert_eq!(reply["observation"]["ready"].as_bool(), Some(true));
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_look_that_names_a_first_part_is_answered_before_the_rest_is_listed() {
+    for (before, after) in [(PASS, FAIL), (FAIL, PASS)] {
+        let r = ran(before, after);
+        r.answers(after);
+        // Asking twice costs nothing, and a hook has its own answer beside it.
+        r.answers(after);
+        assert!(r.listing());
+        r.answers_whole(&["x.test.mjs"]);
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_look_that_waits_is_answered_when_the_run_of_the_first_part_ends() {
+    let mut r = Repo::new();
+    r.restarted(FAIL);
+    std::thread::scope(|s| {
+        let look = s.spawn(|| r.look(&["x.test.mjs"], Duration::from_secs(10)));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!look.is_finished());
+        r.end_run();
+        let reply = look.join().unwrap().unwrap();
+        assert_eq!(reply["files"].as_array().map(Vec::len), Some(1));
+        assert_eq!(reply["files"][0]["known"]["fail"].as_i64(), Some(1));
+    });
+    r.answers(FAIL);
+}
+
+/// A test outside the part, a source, a folder's name, and one of each.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_look_with_any_other_name_waits_for_the_whole_list() {
+    let names: [&[&str]; 5] = [
+        &["y.test.mjs"],
+        &["used.mjs"],
+        &["z.spec.mjs"],
+        &["none.test.mjs"],
+        &["x.test.mjs", "y.test.mjs"],
+    ];
+    let r = ran(PASS, FAIL);
+    for names in names {
+        assert!(r.look(names, SHORT).is_err(), "{names:?}");
+    }
+    r.answers(FAIL);
+    r.answers_whole(names[4]);
+}
+
+/// None of these is known to the engine when it is asked.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_look_after_a_change_is_not_answered_by_the_first_part_before_it() {
+    type Change = (&'static str, fn(&Repo));
+    let changes: [Change; 6] = [
+        ("an edit elsewhere", |r| {
+            fs::write(r.file("used.mjs"), "export default 3;").unwrap()
+        }),
+        ("the test itself", |r| {
+            let text = format!("{FAIL}// again");
+            fs::write(r.file("x.test.mjs"), text).unwrap()
+        }),
+        ("settings", |r| {
+            let path = r.file("squeal.config.json");
+            let text = fs::read_to_string(&path).unwrap();
+            let text = text.replace("*.test.mjs", "[a-x]*.test.mjs");
+            fs::write(path, text).unwrap()
+        }),
+        ("a second project for it", |r| {
+            let path = r.file("squeal.config.json");
+            let text = fs::read_to_string(&path).unwrap();
+            let text = text.replace("*.spec.mjs", "x.*.mjs");
+            fs::write(path, text).unwrap()
+        }),
+        ("a new test", |r| {
+            fs::write(r.file("new.test.mjs"), PASS).unwrap()
+        }),
+        ("a test less", |r| {
+            fs::remove_file(r.file("wide007.test.mjs")).unwrap()
+        }),
+    ];
+    for (what, change) in changes {
+        let r = ran(PASS, FAIL);
+        r.answers(FAIL);
+        change(&r);
+        // The stopped host lists no other first part either.
+        if let Ok(reply) = r.look(&["x.test.mjs"], SHORT) {
+            panic!("{what}: {reply:?}");
+        }
+    }
+}

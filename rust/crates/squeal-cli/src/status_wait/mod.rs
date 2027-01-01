@@ -27,6 +27,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 }
 
 mod ask;
+mod by_name;
 mod decision;
 mod details;
 mod disk;
@@ -127,6 +128,8 @@ struct Answer {
     taking: bool,
     synced: bool,
     asked: Vec<ask::Ask>,
+    /// The engine vouches for these files alone: it still lists the others (032-1362).
+    alone: bool,
     /// How long into the wait this was proved, if that was well before its end.
     as_of: Option<Duration>,
 }
@@ -166,6 +169,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         _ => pace::Pace::new(opts.wait.is_some()),
     };
     let mut pauses = still::Rest::default();
+    let mut names = by_name::names(&store);
+    let mut alone = false;
     if named_wait && let Some(l) = &live {
         match wake::remote(&store, end) {
             Some(wake::Remote::Other) => (),
@@ -186,6 +191,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let mut slow_lint: Option<(i64, Option<lint::Report>)> = None;
     loop {
         let pass = Instant::now();
+        // The next look after such an answer compares with the disk again.
+        refreshed &= !std::mem::take(&mut alone);
         let disk = store.stamps();
         if opts.paths.is_empty()
             && window.is_none()
@@ -215,7 +222,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .and_then(|l| {
                 heard(match opts.paths.is_empty() {
                     true => l.status(!refreshed, by),
-                    false => l.look(!refreshed, by),
+                    false => l.look(!refreshed, &names, by),
                 })
             });
         let call = pass.elapsed();
@@ -353,6 +360,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         .all(|f| p["revision"] == f.row.revision)
             });
         let mut synced = checked && store.unchanged(&selected);
+        alone = by_name::proves(obs, &selected);
+        if alone {
+            synced = true;
+        } else if !obs["named"].is_null() {
+            // The store has another file or result by now. Ask for the whole list.
+            names.clear();
+            refreshed = false;
+        }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
         if synced
@@ -442,6 +457,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 outcome = Some("on-hold");
             } else if opts.wait.is_some() && selected.awaits_runner(obs) {
                 // The deadline still ends a retry that hangs.
+            } else if alone {
+                outcome = Some("settled");
             } else if selected.failed && !yes(&status["testFilesListed"]) {
                 outcome = Some("runner-failed");
             } else if selected.readers_pending {
@@ -572,6 +589,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     edit,
                     taking,
                     asked,
+                    alone,
                     // No whole look fitted into the rest any more.
                     as_of: as_of.or((named_wait
                         && synced
@@ -642,6 +660,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     edit: None,
                     taking: false,
                     synced: false,
+                    alone: false,
                     asked: std::mem::take(&mut asks.committed),
                     as_of,
                 };
