@@ -387,6 +387,13 @@ export class ConfigRecorder {
     return this.#root !== null && file.startsWith(`${this.#root}${sep}`);
   }
 
+  /** `null`: nobody can tell. A file that is not there counts by its bytes. */
+  #countsBy(file: AbsolutePath): Kind | null {
+    const stat = statOf(file);
+    if (stat === null) return null;
+    return stat === undefined || (this.#read.has(file) && !stat.isDirectory()) ? "bytes" : "there";
+  }
+
   /** The file behind a link: an edit there is an edit too. */
   #behind(file: AbsolutePath): AbsolutePath | null {
     const real = realpathSync(file);
@@ -414,15 +421,12 @@ export class ConfigRecorder {
     try {
       for (const file of this.#own(new Set([...this.#read, ...this.#asked]))) {
         if (this.#written.has(file) || known.has(file)) continue;
-        const stat = statOf(file);
-        if (stat === null) continue;
-        if (stat !== undefined && (stat.isDirectory() || !this.#read.has(file))) {
-          // The worktree itself is there as long as anyone asks.
-          if (file !== this.#root) present.add(file);
-          continue;
-        }
+        const how = this.#countsBy(file);
+        // The worktree itself is there as long as anyone asks.
+        if (how === "there" && file !== this.#root) present.add(file);
+        if (how !== "bytes") continue;
         files.add(file);
-        const real = stat && this.#behind(file);
+        const real = statOf(file) && this.#behind(file);
         if (!real || known.has(real)) continue;
         files.add(real);
         // It can be an input by its own name too, for somebody else.

@@ -45738,6 +45738,12 @@ var init_config_reads = __esm({
       #inside(file) {
         return this.#root !== null && file.startsWith(`${this.#root}${sep18}`);
       }
+      /** `null`: nobody can tell. A file that is not there counts by its bytes. */
+      #countsBy(file) {
+        const stat11 = statOf2(file);
+        if (stat11 === null) return null;
+        return stat11 === void 0 || this.#read.has(file) && !stat11.isDirectory() ? "bytes" : "there";
+      }
       /** The file behind a link: an edit there is an edit too. */
       #behind(file) {
         const real5 = realpathSync15(file);
@@ -45761,14 +45767,11 @@ var init_config_reads = __esm({
         try {
           for (const file of this.#own(/* @__PURE__ */ new Set([...this.#read, ...this.#asked]))) {
             if (this.#written.has(file) || known4.has(file)) continue;
-            const stat11 = statOf2(file);
-            if (stat11 === null) continue;
-            if (stat11 !== void 0 && (stat11.isDirectory() || !this.#read.has(file))) {
-              if (file !== this.#root) present4.add(file);
-              continue;
-            }
+            const how2 = this.#countsBy(file);
+            if (how2 === "there" && file !== this.#root) present4.add(file);
+            if (how2 !== "bytes") continue;
             files7.add(file);
-            const real5 = stat11 && this.#behind(file);
+            const real5 = statOf2(file) && this.#behind(file);
             if (!real5 || known4.has(real5)) continue;
             files7.add(real5);
             if (!this.#from.has(real5)) narrow2(file, real5);
