@@ -19,6 +19,9 @@ pub(super) struct Cut {
     pub unmatched: Vec<String>,
     pub not_run: Vec<String>,
     pub others: Vec<Value>,
+    /// A path is not a listed test file, so what it selects can lack the files
+    /// of a runner that cannot list (032-1416).
+    pub open: bool,
 }
 
 impl Cut {
@@ -40,6 +43,7 @@ impl Cut {
                 continue;
             }
             let own = inventory.iter().any(|(f, _, _)| f.path == *path);
+            cut.open |= !own;
             let mut hits = HashMap::<&str, Vec<usize>>::new();
             if own {
                 for (i, (f, g, _)) in inventory.iter().enumerate() {

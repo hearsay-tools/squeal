@@ -113,10 +113,20 @@ impl Selection {
                 && !yes(&status["awaitingInstall"])
                 && status["remoteState"] != "dormant")
     }
-    /// Only a failed runner's retry can still answer for these paths.
+    /// What a failed runner can still have a part in: it may list a test file
+    /// that reads a named source or lies in a named folder (032-1416).
+    pub fn partial(&self) -> Vec<&Value> {
+        let named = self.paths.iter().filter(|p| p["kind"] != "test-file");
+        named.filter(|_| self.failed).collect()
+    }
+    /// Only a failed runner's retry can still answer for these paths. What fails
+    /// already needs no other answer.
     pub fn awaits_runner(&self, obs: &Value) -> bool {
+        let fails = |f: &File| f.state == Validity::Current && f.verdict == Some("fail");
         yes(&obs["failedRetrying"])
-            && (!self.unexplained().is_empty() || self.files.iter().any(|f| f.row.key.is_none()))
+            && (!self.unexplained().is_empty()
+                || self.files.iter().any(|f| f.row.key.is_none())
+                || !self.partial().is_empty() && !self.files.iter().any(fails))
     }
     /// A stored queue does not say whether its group is open. Only a
     /// current file or a running one needs no live phase.

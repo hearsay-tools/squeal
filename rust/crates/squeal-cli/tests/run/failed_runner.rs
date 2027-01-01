@@ -8,6 +8,7 @@ use super::{
 use squeal_json::{Value, parse};
 use std::fs;
 
+mod partial;
 mod told;
 
 const NODE: &str = r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"#;

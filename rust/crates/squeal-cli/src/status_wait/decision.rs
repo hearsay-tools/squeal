@@ -84,6 +84,7 @@ impl<'a> Decision<'a> {
             }
             _ if failures.is_empty() && open => Verdict::None(unmatched),
             _ if focused.is_some() || !failures.is_empty() => Verdict::Fail,
+            _ if !sel.partial().is_empty() => Verdict::None("runner-failed"),
             _ => Verdict::Pass,
         };
         let outcome = if matches!(verdict, Verdict::None("paused")) {
