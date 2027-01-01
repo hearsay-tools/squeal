@@ -240,6 +240,16 @@ loses it, and the next publication looks at every row.
 - `own.rs` keeps this in the memory of the writer thread, for each worktree. A
   restart and stable lose it, and each worktree takes all lists once more. What
   the last transaction said counts after the next one on the same connection.
+- That proof reads no long row again (032-1268). The mirror remembers which
+  graph the store has at each key, for the keys of every worktree (`Walks`), and
+  who wrote each list. Then only the writer's key is looked up, in the rows as
+  they are: a writer that waits for its next listing keeps its list. A walk never
+  changes at its key, so this memory ends with the mirror (another connection
+  committed, a rollback, a restart) and for one key where a sweep deletes the
+  walk. `tests/mirror/held.rs` has a case for each. Without it, each listing of
+  2,600 files beside worktrees at other commits read 1.1 GB inside the lock:
+  `test_file_imports` is WITHOUT ROWID, and SQLite loads a whole row for each key
+  that it compares there.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.
