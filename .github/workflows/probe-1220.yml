@@ -1,0 +1,23 @@
+name: Random edits beside a named wait
+on: { push: { branches: ["probe/named-hunt-both-1395"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  hunt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - run: |
+          cd rust; rustup toolchain install; b(){ cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; cp target/debug/squeal ../out/squeal-$1; }
+          b proof;
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          for s in 1 2; do timeout 500 python3 named1377.py proof $PWD/out/squeal-proof $s 300; done
+          timeout 500 python3 named1377.py proof $PWD/out/squeal-proof 3 300 3000; timeout 500 python3 named1377.py proof $PWD/out/squeal-proof 4 300 1000
+          true
