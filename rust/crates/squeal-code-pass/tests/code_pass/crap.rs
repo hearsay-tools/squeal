@@ -3,6 +3,7 @@ mod checks;
 mod cost;
 mod memory;
 mod sequences;
+mod writes;
 
 use squeal_code_pass::{
     count::{Language, count_file},

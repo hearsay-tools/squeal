@@ -211,7 +211,7 @@ fn there(root: &Root, names: &[&Path], mut asked: impl FnMut(&Path)) -> Option<V
             None => There::Folder(Times::settled(way.here())?, way.nested()),
             Some(Entry::Missing) => There::Nothing,
             Some(Entry::File(..)) => There::File,
-            Some(Entry::Outside | Entry::Other) => There::Other,
+            Some(Entry::Outside | Entry::Closed | Entry::Other) => There::Other,
             Some(Entry::Link(_)) => There::Link(
                 statat(&root.fd, name, AtFlags::empty())
                     .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir()),

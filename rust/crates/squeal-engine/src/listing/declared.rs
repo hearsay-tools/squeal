@@ -172,6 +172,27 @@ impl Listing {
             .filter(|&name| old.get(name) != now.get(name));
         moved.cloned().collect()
     }
+    /// The folders in reach of a rule that this user may open now and could not
+    /// before, or the other way round.
+    pub(super) fn reopened(
+        &self,
+        ledger: &mut Ledger,
+        shut: &[Vec<u8>],
+    ) -> io::Result<Vec<String>> {
+        let old = &self.rules.shut;
+        let gone = old.iter().filter(|dir| !shut.contains(dir));
+        let moved = gone.chain(shut.iter().filter(|dir| !old.contains(dir)));
+        let mut names = vec![];
+        for dir in moved.filter_map(|dir| str::from_utf8(dir).ok()) {
+            let name = dir.trim_end_matches('/');
+            if self.declared.rules.iter().any(|r| r.opens(name)) {
+                // `Pass::moved` names it.
+                ledger.intern(name.as_bytes())?;
+                names.push(dir.to_owned());
+            }
+        }
+        Ok(names)
+    }
 }
 
 /// The folders to watch: a new name there is news.
@@ -181,7 +202,7 @@ pub(super) fn folders(found: &Found) -> impl Iterator<Item = PathId> {
 }
 
 impl Pass {
-    /// See `Listing::redeclared`.
+    /// See `Listing::redeclared` and `Listing::reopened`.
     pub(crate) fn redeclared(&self) -> &[String] {
         &self.redeclared
     }
