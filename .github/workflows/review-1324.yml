@@ -1,0 +1,57 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-retest-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: 5efdbd92dd3247eeda683cf50a96e5c841f63bdc}
+          - {which: old, rev: bc7ce053b878f59a5ce83f1015b7b42f84ad14f5}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 10, persist-credentials: false}
+      - run: |
+          cp review.py new.py timed.py "$RUNNER_TEMP/"
+          git checkout --detach ${{ matrix.rev }}
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -q -p squeal-cli
+        working-directory: rust
+      - run: |
+          cp -r test/fixtures/jest/jest-30 "$TMPDIR/jest"
+          pnpm --dir "$TMPDIR/jest" install --frozen-lockfile --ignore-scripts
+      - name: review vitest
+        if: always()
+        run: python3 -u "$TMPDIR/review.py" ${{ matrix.which }} vitest
+      - name: review jest
+        if: always()
+        run: python3 -u "$TMPDIR/review.py" ${{ matrix.which }} jest
+      - name: timed vitest
+        if: always()
+        run: python3 -u "$TMPDIR/timed.py" ${{ matrix.which }} vitest
+      - name: timed jest
+        if: always()
+        run: python3 -u "$TMPDIR/timed.py" ${{ matrix.which }} jest
+      - name: new vitest
+        if: always()
+        run: python3 -u "$TMPDIR/new.py" ${{ matrix.which }} vitest
+      - name: new jest
+        if: always()
+        run: python3 -u "$TMPDIR/new.py" ${{ matrix.which }} jest
+      - if: always() && matrix.which == 'head'
+        run: pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code --stat
