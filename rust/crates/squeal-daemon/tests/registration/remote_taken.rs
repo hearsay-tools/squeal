@@ -290,6 +290,17 @@ fn a_pass_made_here_stands_beside_a_guest_with_another_install() {
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
+        // The machine still gives no result of its own.
+        two.edit(peer, 2);
+        wait(|| {
+            let f = file().unwrap();
+            let moved = Some(&f.key) != pass.key.as_ref() && !f.key.is_empty();
+            let count = "SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id
+                WHERE s.outcome='unknown' AND c.project='app'";
+            let unknown: i64 = two.repo.read(|tx| tx.query_row(count, [], |r| r.get(0)));
+            assert!(!moved || !f.current, "{f:?}");
+            moved && unknown > 0
+        });
         retire(second);
     }
 }
