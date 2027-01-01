@@ -186,6 +186,7 @@ impl Owner {
             let stepped = driver.step(j.engine_mut(), &self.pool, admission);
             self.mail.steps(None);
             let mut wake = stepped?;
+            sharing.runs(j.engine());
             if driver.turns.answer(self, j.engine_mut()) {
                 wake = self.pool.now();
             }

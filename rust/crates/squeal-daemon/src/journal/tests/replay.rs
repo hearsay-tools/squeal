@@ -49,8 +49,14 @@ fn peers(n: usize, check: impl FnOnce(&Scratch, &writer::Writers, &Path, &mut [J
 }
 
 fn publish(name: &'static str, rollback: bool) -> Job<inventory::Growth> {
+    let row =
+        object! {"testFile"=>object!{"project"=>"app","path"=>"test.js"},"paths"=>array![name]};
+    teach(row, rollback)
+}
+
+fn teach(row: Value, rollback: bool) -> Job<inventory::Growth> {
     Job::journal("publisher", Priority::Reconcile, move |tx, _| {
-        let report = object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"app","path"=>"test.js"},"paths"=>array![name]}]};
+        let report = object! {"observed"=>array![row.clone()]};
         let delta = inventory::Delta::new(Some(&report), vec![]).unwrap();
         let (growth, taken, step) = shared::publish(tx, "publisher", &delta, None)?;
         if rollback {
@@ -58,6 +64,37 @@ fn publish(name: &'static str, rollback: bool) -> Job<inventory::Growth> {
         }
         Ok((growth, Effect::Verified.and_taken(taken, step)))
     })
+}
+
+/// 032-1332: a run that lists a known folder with all below it, and one that
+/// reads many new names, made every worktree read the sets of all test files.
+#[test]
+fn peers_follow_a_folder_listed_whole_and_a_large_run_without_a_full_read() {
+    peers(4, |scratch, writers, _, peers| {
+        let writer = writers.writer(StoreKind::Main);
+        let folder = |whole: &[&str]| {
+            object! {
+                "testFile"=>object!{"project"=>"app","path"=>"test.js"},
+                "directories"=>array!["src"], "recursive"=>whole.to_vec()
+            }
+        };
+        let many: Vec<_> = (0..4000).map(|i| format!("lib/{i}/index.js")).collect();
+        let many = object! {"testFile"=>object!{"project"=>"app","path"=>"b.js"},"paths"=>many};
+        for row in [folder(&[]), folder(&["src"]), many] {
+            Request::new(teach(row, false)).wait(&writer).unwrap();
+            for peer in peers.iter_mut() {
+                peer.refresh_shared().unwrap();
+            }
+        }
+        assert_eq!(inventory::LOADS.take(), 0, "full reads by four peers");
+        let full = writer::snapshot(scratch, StoreKind::Main, inventory::load).unwrap();
+        for peer in peers {
+            assert_eq!(peer.replay.steps, 3);
+            assert_eq!(peer.stamp, full.stamp);
+            let observed = full.observed.as_ref();
+            assert!(!peer.engine.merge_shared(observed, &full.globs).unwrap());
+        }
+    });
 }
 
 #[test]

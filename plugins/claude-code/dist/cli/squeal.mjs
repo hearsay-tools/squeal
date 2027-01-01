@@ -4774,7 +4774,7 @@ function runGitBytes(cwd, args2, options = {}) {
   const okCodes = options.okCodes ?? [0];
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
   for (const name3 of REPOSITORY_VARIABLES) delete env[name3];
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const child = spawn("git", args2, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const stdout = [];
     const stderr = [];
@@ -4797,7 +4797,7 @@ function runGitBytes(cwd, args2, options = {}) {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== null && okCodes.includes(code)) {
-        resolve72(Buffer.concat(stdout));
+        resolve73(Buffer.concat(stdout));
         return;
       }
       const message4 = Buffer.concat(stderr).toString("utf8").trim();
@@ -12010,7 +12010,7 @@ function holdPending(store, worktreeId, revision) {
   }
 }
 function nextTurn() {
-  return new Promise((resolve72) => setImmediate(resolve72));
+  return new Promise((resolve73) => setImmediate(resolve73));
 }
 function fileOfCheck(check3) {
   return check3.kind === "setup" ? null : testFileId({ project: check3.project, path: check3.testPath });
@@ -13210,7 +13210,7 @@ import { realpath } from "node:fs/promises";
 import { dirname as dirname6, join as join13, relative as relative2, sep as sep3 } from "node:path";
 async function linkTargets(root, paths) {
   const directories = /* @__PURE__ */ new Map();
-  const resolve72 = (directory) => {
+  const resolve73 = (directory) => {
     let real5 = directories.get(directory);
     if (real5 === void 0) {
       real5 = realpath(join13(root, directory)).then(
@@ -13225,7 +13225,7 @@ async function linkTargets(root, paths) {
     [...paths].map(async (path) => {
       const directory = dirname6(path);
       if (directory === ".") return null;
-      const real5 = await resolve72(directory);
+      const real5 = await resolve73(directory);
       if (real5 === null || real5 === directory) return null;
       const target = real5 === "" ? path.slice(directory.length + 1) : `${real5}/${path.slice(directory.length + 1)}`;
       return kept2(target) ? target : null;
@@ -13969,7 +13969,7 @@ var init_chunked_walk = __esm({
 import { lstatSync as nodeLstatSync } from "node:fs";
 import { lstat as nodeLstat } from "node:fs/promises";
 function nextImmediate() {
-  return new Promise((resolve72) => setImmediate(resolve72));
+  return new Promise((resolve73) => setImmediate(resolve73));
 }
 var STAT_CHUNK_MS, StatChunks, NestedRepoMemo;
 var init_stat_chunks = __esm({
@@ -24205,7 +24205,7 @@ async function pinDaemon(record2, timeoutMs) {
   }
 }
 function requestDaemon(socketPath, request, timeoutMs, endpoint, signal4) {
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     if (signal4?.aborted) {
       reject(failure("ABORT_ERR", `request to ${socketPath} aborted`));
       return;
@@ -24220,7 +24220,7 @@ function requestDaemon(socketPath, request, timeoutMs, endpoint, signal4) {
       signal4?.removeEventListener("abort", aborted4);
       socket.destroy();
       if (error) reject(error);
-      else resolve72(response);
+      else resolve73(response);
     };
     const timer = setTimeout(
       () => settle4(failure("ETIMEDOUT", `no answer from ${socketPath} in ${timeoutMs} ms`)),
@@ -26848,7 +26848,7 @@ var init_held_connection = __esm({
       heldElsewhere() {
         const other = holders.get(this.#file);
         if (other === void 0 || other === this) return null;
-        return new Promise((resolve72) => waiters.push({ file: this.#file, resolve: resolve72 }));
+        return new Promise((resolve73) => waiters.push({ file: this.#file, resolve: resolve73 }));
       }
       /**
        * A write here while another connection of this thread holds the database
@@ -32188,9 +32188,9 @@ function lowerProcess(pid, nice = configuredNice) {
 }
 function readIoClass(pid, platform = process.platform) {
   if (platform !== "linux") return Promise.resolve(null);
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     execFile2("ionice", ["-p", String(pid)], { encoding: "utf8" }, (error, stdout) => {
-      resolve72(error === null ? stdout.trim() : null);
+      resolve73(error === null ? stdout.trim() : null);
     }).unref();
   });
 }
@@ -32207,9 +32207,9 @@ function ioClassRestoreArgs(reading) {
 }
 function setIoClass(pid, args2, platform = process.platform) {
   if (platform !== "linux") return Promise.resolve(false);
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     execFile2("ionice", [...args2, "-p", String(pid)], (error) => {
-      resolve72(error === null);
+      resolve73(error === null);
     }).unref();
   });
 }
@@ -32468,13 +32468,13 @@ function channelOf(child) {
   child.stdin.on("error", () => {
   });
   child.stdout.setEncoding("utf8");
-  const drained = new Promise((resolve72) => child.stdout.on("close", () => resolve72()));
-  const ended2 = new Promise((resolve72) => {
-    child.on("error", (error) => resolve72(`could not start: ${error.message}`));
+  const drained = new Promise((resolve73) => child.stdout.on("close", () => resolve73()));
+  const ended2 = new Promise((resolve73) => {
+    child.on("error", (error) => resolve73(`could not start: ${error.message}`));
     child.on("exit", (code, signal4) => {
       const how2 = signal4 === null ? `code ${code}` : `signal ${signal4}`;
       const bound = new Promise((done) => setTimeout(done, DRAIN_MS).unref());
-      void Promise.race([drained, bound]).then(() => resolve72(how2));
+      void Promise.race([drained, bound]).then(() => resolve73(how2));
     });
   });
   return {
@@ -32615,12 +32615,12 @@ var init_slots3 = __esm({
             this.#held.add(free);
             return free;
           }
-          await new Promise((resolve72) => {
+          await new Promise((resolve73) => {
             const wake = () => {
               signal4?.removeEventListener("abort", wake);
               const at2 = this.#waiting.indexOf(wake);
               if (at2 >= 0) this.#waiting.splice(at2, 1);
-              resolve72();
+              resolve73();
             };
             this.#waiting.push(wake);
             signal4?.addEventListener("abort", wake, { once: true });
@@ -32728,16 +32728,16 @@ function startGroup(options) {
     } catch {
     }
   };
-  const exited2 = new Promise((resolve72) => {
+  const exited2 = new Promise((resolve73) => {
     child.once("error", (error) => {
       done = true;
-      resolve72({ code: null, signal: null, error: error.message });
+      resolve73({ code: null, signal: null, error: error.message });
     });
     child.once("exit", (code, signal4) => {
       if (done) return;
       done = true;
       kill("SIGKILL");
-      resolve72({ code, signal: signal4, error: null });
+      resolve73({ code, signal: signal4, error: null });
     });
   });
   return { exited: exited2, kill: (signal4) => done ? void 0 : kill(signal4) };
@@ -35496,7 +35496,7 @@ function observeBatch(edges, files7, paths) {
     const path = paths.toRelative(p);
     return path === null ? [] : [path];
   }).sort(compare);
-  const reach2 = (roots) => {
+  const reach3 = (roots) => {
     const seen2 = /* @__PURE__ */ new Set();
     const todo = [...roots];
     for (let next = todo.pop(); next !== void 0; next = todo.pop()) {
@@ -35511,7 +35511,7 @@ function observeBatch(edges, files7, paths) {
     const own2 = [...conftests].filter(
       (c) => dir2 === dirname29(c) || dir2.startsWith(`${dirname29(c)}${sep10}`)
     );
-    const loaded = reach2([real5, ...own2]);
+    const loaded = reach3([real5, ...own2]);
     const made = written2.get(real5) ?? /* @__PURE__ */ new Set();
     return {
       testFile,
@@ -35525,7 +35525,7 @@ function observeBatch(edges, files7, paths) {
   for (const { from } of imports2) {
     if (from !== null && !imported.has(from) && !tests2.has(from)) session2.add(from);
   }
-  return { closures, session: reach2([...session2].filter((p) => !conftests.has(p))) };
+  return { closures, session: reach3([...session2].filter((p) => !conftests.has(p))) };
 }
 var init_observed3 = __esm({
   "src/runners/pytest/run/observed.ts"() {
@@ -36152,9 +36152,9 @@ var init_connection2 = __esm({
         if (this.#lost !== null) return Promise.reject(this.#lost);
         const { ms: ms2, renewable, totalMs, idle: idle2 } = typeof deadline === "number" ? { ms: deadline, totalMs: void 0, idle: void 0 } : deadline;
         const what = renewable === void 0 ? m : `${m}, nor ${renewable.progress},`;
-        return new Promise((resolve72, reject) => {
+        return new Promise((resolve73, reject) => {
           const pending = {
-            resolve: resolve72,
+            resolve: resolve73,
             reject,
             timer: void 0,
             renewable: renewable !== void 0,
@@ -36499,8 +36499,8 @@ var init_proxy = __esm({
         }
         channel2.endInput();
         let timer;
-        const bound = new Promise((resolve72) => {
-          timer = setTimeout(resolve72, this.#deadlines.closeMs);
+        const bound = new Promise((resolve73) => {
+          timer = setTimeout(resolve73, this.#deadlines.closeMs);
         });
         await Promise.race([channel2.ended, bound]);
         clearTimeout(timer);
@@ -36591,17 +36591,17 @@ function spawnSsh(target, command) {
   });
 }
 function sshRun(target, command, options) {
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const { signal: signal4 } = options;
     if (signal4?.aborted === true) {
-      resolve72({ code: null, stdout: "", stderr: "", failure: "aborted before it started" });
+      resolve73({ code: null, stdout: "", stderr: "", failure: "aborted before it started" });
       return;
     }
     let child;
     try {
       child = spawnSsh(target, command);
     } catch (error) {
-      resolve72({ code: null, stdout: "", stderr: "", failure: `could not start ssh: ${error}` });
+      resolve73({ code: null, stdout: "", stderr: "", failure: `could not start ssh: ${error}` });
       return;
     }
     let stdout = "";
@@ -36629,7 +36629,7 @@ function sshRun(target, command, options) {
       settled3 = true;
       clearTimeout(timer);
       signal4?.removeEventListener("abort", onAbort);
-      resolve72({
+      resolve73({
         code,
         stdout,
         stderr: stderr.trim(),
@@ -36674,7 +36674,7 @@ function multiplexed(target, socket, persistSeconds) {
 }
 function closeMaster(target, socket, deadlineMs = 1e4) {
   if (!existsSync25(socket)) return Promise.resolve();
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     let child;
     try {
       child = spawn4(
@@ -36683,13 +36683,13 @@ function closeMaster(target, socket, deadlineMs = 1e4) {
         { env: target.env ?? process.env, stdio: "ignore", detached: OWN_GROUP }
       );
     } catch {
-      resolve72();
+      resolve73();
       return;
     }
     const timer = setTimeout(() => child.kill("SIGKILL"), deadlineMs);
     const done = () => {
       clearTimeout(timer);
-      resolve72();
+      resolve73();
     };
     child.on("error", done);
     child.on("close", done);
@@ -37054,7 +37054,7 @@ async function markOf(mark) {
 }
 function runScript(script2, place2) {
   const timeoutMs = place2.timeoutMs ?? SETUP_MS;
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const child = spawn5(script2, [], {
       cwd: place2.root,
       env: place2.env,
@@ -37081,15 +37081,15 @@ function runScript(script2, place2) {
     }, timeoutMs);
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve72({ output: tail2, failed: `could not start: ${error.message}` });
+      resolve73({ output: tail2, failed: `could not start: ${error.message}` });
     });
     child.on("close", (code, signal4) => {
       clearTimeout(timer);
-      if (timedOut2) resolve72({ output: tail2, failed: `timed out after ${timeoutMs / 1e3} s` });
-      else if (code === 0) resolve72({ output: tail2 });
+      if (timedOut2) resolve73({ output: tail2, failed: `timed out after ${timeoutMs / 1e3} s` });
+      else if (code === 0) resolve73({ output: tail2 });
       else {
         const how2 = signal4 === null ? `exit code ${code}` : `signal ${signal4}`;
-        resolve72({ output: tail2, failed: how2 });
+        resolve73({ output: tail2, failed: how2 });
       }
     });
   });
@@ -37555,7 +37555,7 @@ function readJson2(path) {
 }
 function runOutput(file, args2, run8) {
   const { cwd, env, output, what } = run8;
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const child = spawn6(file, args2, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let tail2 = "";
     const take2 = (chunk) => {
@@ -37567,7 +37567,7 @@ function runOutput(file, args2, run8) {
     child.stderr.on("data", take2);
     child.on("error", (error) => reject(new Error(`could not run ${what}: ${error.message}`)));
     child.on("close", (code, signal4) => {
-      if (code === 0) resolve72();
+      if (code === 0) resolve73();
       else {
         const how2 = signal4 === null ? `exit code ${code}` : `signal ${signal4}`;
         reject(new Error(`${what} failed on the remote (${how2}): ${tail2.trim()}`));
@@ -38254,9 +38254,9 @@ async function packBlobs(root, blobs, path) {
   child.stderr.on("data", (chunk) => {
     stderr += chunk.toString();
   });
-  const exited2 = new Promise((resolve72, reject) => {
+  const exited2 = new Promise((resolve73, reject) => {
     child.on("error", reject);
-    child.on("close", resolve72);
+    child.on("close", resolve73);
   });
   child.stdin.end(`${blobs.join("\n")}
 `);
@@ -38603,11 +38603,11 @@ var init_git_keeper = __esm({
 
 // src/core/runner-host/remote/providers/bootstrap/timing.ts
 function pause(ms2, signal4) {
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     if (signal4?.aborted === true) return reject(signal4.reason);
     const timer = setTimeout(() => {
       signal4?.removeEventListener("abort", stop2);
-      resolve72();
+      resolve73();
     }, ms2);
     const stop2 = () => {
       clearTimeout(timer);
@@ -38913,7 +38913,7 @@ function connectThrough(proxy2, target, env, timeoutMs, signal4) {
       return raw;
     }
   };
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const asked = httpRequest(options);
     const timer = setTimeout(() => {
       asked.destroy(
@@ -38946,7 +38946,7 @@ function connectThrough(proxy2, target, env, timeoutMs, signal4) {
         );
         return;
       }
-      resolve72(socket);
+      resolve73(socket);
     });
     if (signal4?.aborted === true) asked.destroy(stopped(`proxy ${proxyName(proxy2)}`));
     else asked.end();
@@ -38978,7 +38978,7 @@ function apiKeyFor(keyEnv, proxied, env) {
   );
 }
 function ready(socket, event2, timeoutMs, what, signal4) {
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const fail3 = (error) => {
       settle4();
       socket.destroy();
@@ -38995,7 +38995,7 @@ function ready(socket, event2, timeoutMs, what, signal4) {
     socket.once("error", (error) => fail3(new LocalError(`${what}: ${safeReason(error)}`)));
     socket.once(event2, () => {
       settle4();
-      resolve72(socket);
+      resolve73(socket);
     });
     if (signal4?.aborted === true) fail3(stopped(what));
   });
@@ -39181,7 +39181,7 @@ function closedBy(payload) {
 function bridge(opening, options, deadline) {
   const { input, output, host } = options;
   const closeMs = options.closeMs ?? CLOSE_MS;
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     let socket;
     let key5 = "";
     let open9 = false;
@@ -39208,7 +39208,7 @@ function bridge(opening, options, deadline) {
       input.destroy();
       socket?.destroy();
       if (why2 !== void 0) options.fail(`tunnel to ${host}: ${why2}`);
-      resolve72(code);
+      resolve73(code);
     };
     const upgradeTimer = setTimeout(
       () => finish2(TUNNEL_FAILED, "no upgrade answer in time"),
@@ -39307,7 +39307,7 @@ function bridge(opening, options, deadline) {
       output.on("error", ignore);
       input.destroy();
       options.fail(`tunnel to ${host}:${options.port}: ${safeReason(error)}`);
-      resolve72(TUNNEL_FAILED);
+      resolve73(TUNNEL_FAILED);
     });
   });
 }
@@ -39578,7 +39578,7 @@ var init_api = __esm({
           if (answer4.status !== 409 || errorCode2(answer4.body) !== "try_again" || attempt2 >= retries) {
             return answer4;
           }
-          await new Promise((resolve72) => setTimeout(resolve72, this.#options.retryMs ?? 2e3));
+          await new Promise((resolve73) => setTimeout(resolve73, this.#options.retryMs ?? 2e3));
         }
       }
       #ok(method, path, answer4) {
@@ -39620,7 +39620,7 @@ var init_api = __esm({
         }
         const payload = body2 === void 0 ? void 0 : Buffer.from(JSON.stringify(body2));
         const prefix = base.pathname.replace(/\/+$/, "");
-        return new Promise((resolve72, reject) => {
+        return new Promise((resolve73, reject) => {
           const asked = httpRequest2({
             method,
             host,
@@ -39663,7 +39663,7 @@ var init_api = __esm({
               } catch {
                 parsed5 = null;
               }
-              resolve72({ status: response.statusCode ?? 0, body: parsed5 });
+              resolve73({ status: response.statusCode ?? 0, body: parsed5 });
             });
           });
           asked.end(payload);
@@ -40027,7 +40027,7 @@ import { spawn as spawn8 } from "node:child_process";
 function runHook(run8) {
   const [program, ...args2] = run8.argv;
   const what = `the ${run8.name} hook (${program ?? ""})`;
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     if (run8.signal?.aborted === true) {
       reject(new Error(`${what} was aborted`));
       return;
@@ -40051,7 +40051,7 @@ function runHook(run8) {
       settled3 = true;
       clearTimeout(timer);
       run8.signal?.removeEventListener("abort", onAbort);
-      if (error === null) resolve72(stdout);
+      if (error === null) resolve73(stdout);
       else reject(error);
     };
     const killGroup2 = () => {
@@ -40682,7 +40682,7 @@ async function openTrusted(endpoint, trust, timeoutMs, signal4, route = { proxy:
       throw signal4?.aborted === true ? abortError(signal4) : error;
     }
   }
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const socket = connect2({
       ...tlsOptions(endpoint, trust, route.env),
       ...tunnel === void 0 ? {} : { socket: tunnel }
@@ -40718,14 +40718,14 @@ async function openTrusted(endpoint, trust, timeoutMs, signal4, route = { proxy:
         }
       }
       cleanup();
-      resolve72(socket);
+      resolve73(socket);
     });
     if (signal4?.aborted === true) onAbort();
   });
 }
 async function exchange(endpoint, trust, asked, timeoutMs, signal4, route) {
   const socket = await openTrusted(endpoint, trust, timeoutMs, signal4, route);
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const sent = httpRequest3({
       method: asked.method,
       host: endpoint.host,
@@ -40746,7 +40746,7 @@ async function exchange(endpoint, trust, asked, timeoutMs, signal4, route) {
       clearTimeout(timer);
       signal4?.removeEventListener("abort", onAbort);
       socket.destroy();
-      if (error === null) resolve72(answer4);
+      if (error === null) resolve73(answer4);
       else reject(error);
     };
     const timer = setTimeout(() => {
@@ -40903,7 +40903,7 @@ function upidOf(method, path, data2) {
   throw new Error(`Proxmox ${method} ${path} answered no task id`);
 }
 function delay(ms2, signal4) {
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     signal4?.throwIfAborted();
     const onAbort = () => {
       clearTimeout(timer);
@@ -40911,7 +40911,7 @@ function delay(ms2, signal4) {
     };
     const timer = setTimeout(() => {
       signal4?.removeEventListener("abort", onAbort);
-      resolve72();
+      resolve73();
     }, ms2);
     signal4?.addEventListener("abort", onAbort, { once: true });
   });
@@ -41461,14 +41461,14 @@ async function changeMachinesSoon(env, edit, signal4, retryMs = 20) {
     signal4?.throwIfAborted();
     if (tryLocked(`${path}.lock`, () => write3(env, path, edit))) return;
     if (Date.now() > deadline) throw new Error(`${path}.lock is held by another writer`);
-    await new Promise((resolve72, reject) => {
+    await new Promise((resolve73, reject) => {
       const onAbort = () => {
         clearTimeout(timer);
         reject(signal4?.reason);
       };
       const timer = setTimeout(() => {
         signal4?.removeEventListener("abort", onAbort);
-        resolve72();
+        resolve73();
       }, retryMs);
       signal4?.addEventListener("abort", onAbort, { once: true });
     });
@@ -43081,14 +43081,14 @@ function parseImage(text5) {
   };
 }
 function dockerCli(docker = "docker") {
-  const run8 = (args2, timeoutMs = COMMAND_MS) => new Promise((resolve72) => {
+  const run8 = (args2, timeoutMs = COMMAND_MS) => new Promise((resolve73) => {
     execFile6(
       docker,
       args2,
       { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" },
       (error, stdout, stderr) => {
         const code = error === null ? 0 : typeof error.code === "number" ? error.code : null;
-        resolve72({ code, stdout, stderr: stderr || (error?.message ?? "") });
+        resolve73({ code, stdout, stderr: stderr || (error?.message ?? "") });
       }
     );
   });
@@ -43616,12 +43616,12 @@ async function inspectServices(cli, services, composeProject, listImage = (args2
 }
 function commandText2(command, args2) {
   const options = { timeout: PROBE_MS, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     execFile7(
       command,
       args2,
       options,
-      (error, stdout) => error === null ? resolve72(stdout) : reject(error)
+      (error, stdout) => error === null ? resolve73(stdout) : reject(error)
     );
   });
 }
@@ -44803,8 +44803,8 @@ function workerMapper(worker, options, onFailure) {
     map(file) {
       if (failed7 !== null) return Promise.reject(failed7);
       const id = jobsMade++;
-      return new Promise((resolve72, reject) => {
-        jobs.set(id, { file, resolve: resolve72, reject });
+      return new Promise((resolve73, reject) => {
+        jobs.set(id, { file, resolve: resolve73, reject });
         const sources = idOf4(file.sources);
         options.pace.measure(
           () => post({
@@ -45837,13 +45837,13 @@ function resolveExtensions(project) {
 function longerExtensions(project) {
   const { config, environments: environments3 } = project.vite;
   return [config, ...Object.values(environments3).map((e) => e.config)].some(
-    ({ resolve: resolve72 }) => resolve72.extensions.some((e) => e !== "" && extname3(`x${e}`) !== e)
+    ({ resolve: resolve73 }) => resolve73.extensions.some((e) => e !== "" && extname3(`x${e}`) !== e)
   );
 }
 function leadsImports(project) {
   const { config, environments: environments3 } = project.vite;
   return [config, ...Object.values(environments3).map((e) => e.config)].some(
-    ({ resolve: resolve72, plugins }) => resolve72.tsconfigPaths === true || plugins.some((p) => p.resolveId !== void 0 && !BUNDLED_PLUGIN.test(p.name)) || resolve72.alias.some(namesOneFile)
+    ({ resolve: resolve73, plugins }) => resolve73.tsconfigPaths === true || plugins.some((p) => p.resolveId !== void 0 && !BUNDLED_PLUGIN.test(p.name)) || resolve73.alias.some(namesOneFile)
   );
 }
 function repeatsSetup(project) {
@@ -46014,556 +46014,29 @@ var init_environment2 = __esm({
   }
 });
 
-// node_modules/.pnpm/es-module-lexer@3.0.3/node_modules/es-module-lexer/dist/lexer.js
-function C(A2, Q2, B2) {
-  if (B2 < 1 || Q2 + B2 > A2.length) throw new SyntaxError();
-  let E2 = 0;
-  const C3 = Q2 + B2;
-  for (let B3 = Q2; B3 < C3; B3++) {
-    const Q3 = A2.charCodeAt(B3), C4 = 32 | Q3, g2 = Q3 >= 48 && Q3 <= 57 ? Q3 - 48 : C4 >= 97 && C4 <= 102 ? C4 - 87 : -1;
-    if (-1 === g2) throw new SyntaxError();
-    E2 = 16 * E2 + g2;
-  }
-  return E2;
+// src/runners/vitest/empty-closed.ts
+async function closeEmptied(vitest) {
+  const targets3 = await Promise.resolve(vitest).then(closedTargets).catch(() => []);
+  await vitest.close();
+  await Promise.resolve(targets3).then(emptyClosed).catch(() => 0);
 }
-function parse5(H2, N2 = "@") {
-  w || R();
-  const M = H2.length + 1, k = (w.__heap_base.value || w.__heap_base) + 4 * M + 16 - w.memory.buffer.byteLength;
-  k > 0 && w.memory.grow(Math.ceil(k / 65536));
-  const G = w.sa(M - 1);
-  if (H2.length >= 64 && B) Buffer.from(w.memory.buffer, G, 2 * (M - 1)).write(H2, "utf16le");
-  else {
-    const A2 = w.memory.buffer;
-    (null == D ? void 0 : D.buffer) !== A2 && (D = new Uint16Array(A2, G)), (Q ? I : g)(H2, D);
-  }
-  if (!w.parse()) throw Object.assign(new Error(`Parse error ${N2}:${H2.slice(0, w.e()).split("\n").length}:${w.e() - H2.lastIndexOf("\n", w.e() - 1)}`), { idx: w.e() });
-  const s = [], L = [];
-  for (; w.ri(); ) {
-    const A2 = w.is(), Q2 = w.ie(), B2 = w.it(), E2 = 15 & B2, C3 = w.ai(), g2 = w.id(), I2 = w.ss(), D2 = w.se(), N3 = w.ip();
-    let R2, M2 = false;
-    if (1 & N3 ? R2 = U(-1 === g2 ? A2 : A2 + 1, -1 === g2 ? Q2 : Q2 - 1, A2, !!(2 & N3)) : -1 !== g2 && "`" === H2[A2] && (R2 = i3(A2, Q2), M2 = void 0 !== R2), 3 === E2) s.push({ type: "import-meta", specifier: null, typeOnly: false, start: A2, end: Q2, importStart: I2, importEnd: D2 });
-    else if (-1 !== g2) {
-      const w2 = 5 === E2 ? "source" : 7 === E2 ? "defer" : null;
-      s.push({ type: "dynamic", specifier: R2, glob: M2, phase: w2, start: A2, end: Q2, importStart: I2, importEnd: D2, dynamicStart: g2, attributes: null, attributesStart: C3, probablyTypeOnly: !!(16 & B2) });
-    } else {
-      let g3 = null;
-      if (-1 !== C3) {
-        for (g3 = [], w.rsa(); w.ra(); ) {
-          const A3 = w.aks(), Q3 = w.ake(), B3 = w.avs(), E3 = w.ave();
-          g3.push([o(A3, Q3), o(B3, E3)]);
-        }
-        0 === g3.length && (g3 = null);
-      }
-      const H3 = 4 === E2 ? "source" : 6 === E2 ? "defer" : null;
-      s.push({ type: 8 === E2 ? "reexport-star" : "static", specifier: R2, phase: H3, start: A2, end: Q2, importStart: I2, importEnd: D2, attributes: g3, attributesStart: C3, typeOnly: !!(16 & B2) });
-    }
-  }
-  let J = w.re();
-  const Y = 0 === J ? void 0 : new DataView(w.memory.buffer);
-  for (; 0 !== J; ) {
-    A;
-    const Q2 = Y.getUint32(J, true) - G >>> 1, B2 = Y.getUint32(J + 4, true) - G >>> 1, E2 = Y.getUint32(J + 8, true), C3 = 0 === E2 ? -1 : E2 - G >>> 1, g2 = Y.getUint32(J + 12, true), I2 = 0 === g2 ? -1 : g2 - G >>> 1, D2 = Y.getUint32(J + 16, true) - G >>> 1, H3 = Y.getUint32(J + 20, true), N3 = Y.getUint8(J + 24), R2 = Y.getUint8(J + 25), M2 = !!(4 & R2);
-    if (3 === N3) L.push({ type: "reexport-all", from: s[H3].specifier, importIndex: H3, start: Q2, end: B2, exportStart: D2, typeOnly: M2 });
-    else {
-      const A2 = o(Q2, B2);
-      if (1 === N3) {
-        const E3 = C3 < 0 ? void 0 : o(C3, I2);
-        L.push({ type: "direct", name: A2, localName: E3, start: Q2, end: B2, localStart: C3, localEnd: I2, exportStart: D2, typeOnly: M2 });
-      } else {
-        const E3 = 3 & R2, g3 = 0 === E3 ? o(C3, I2) : 1 === E3 ? "default" : null;
-        L.push({ type: "reexport", name: A2, importName: g3, importNameStart: 0 === E3 ? C3 : -1, importNameEnd: 0 === E3 ? I2 : -1, from: s[H3].specifier, importIndex: H3, start: Q2, end: B2, exportStart: D2, typeOnly: M2 });
-      }
-    }
-    J = w.re();
-  }
-  function U(A2, Q2, B2, g2 = false) {
-    try {
-      return (function(A3, Q3) {
-        let B3 = A3.indexOf("\\");
-        if (-1 === B3) return Q3 ? A3.replace(E, "\n") : A3;
-        let g3 = A3.slice(0, B3), I2 = Q3 ? g3.replace(E, "\n") : g3;
-        for (; ; ) {
-          let D2 = B3 + 1;
-          if (D2 >= A3.length) throw new SyntaxError();
-          const w2 = A3.charCodeAt(D2++);
-          switch (w2) {
-            case 13:
-              10 === A3.charCodeAt(D2) && D2++;
-              break;
-            case 10:
-            case 8232:
-            case 8233:
-              break;
-            case 114:
-              I2 += "\r";
-              break;
-            case 110:
-              I2 += "\n";
-              break;
-            case 116:
-              I2 += "	";
-              break;
-            case 98:
-              I2 += "\b";
-              break;
-            case 102:
-              I2 += "\f";
-              break;
-            case 118:
-              I2 += "\v";
-              break;
-            case 120:
-              I2 += String.fromCharCode(C(A3, D2, 2)), D2 += 2;
-              break;
-            case 117: {
-              let Q4;
-              if (123 === A3.charCodeAt(D2)) {
-                const B4 = A3.indexOf("}", ++D2);
-                if (-1 === B4) throw new SyntaxError();
-                Q4 = C(A3, D2, B4 - D2), D2 = B4 + 1;
-              } else Q4 = C(A3, D2, 4), D2 += 4;
-              if (Q4 > 1114111) throw new SyntaxError();
-              Q4 <= 65535 ? I2 += String.fromCharCode(Q4) : (Q4 -= 65536, I2 += String.fromCharCode(55296 + (Q4 >> 10), 56320 + (1023 & Q4)));
-              break;
-            }
-            case 48: {
-              const Q4 = A3.charCodeAt(D2);
-              if (Q4 >= 48 && Q4 <= 57) throw new SyntaxError();
-              I2 += "\0";
-              break;
-            }
-            default:
-              if (w2 >= 49 && w2 <= 57) throw new SyntaxError();
-              I2 += String.fromCharCode(w2);
-          }
-          const H3 = A3.indexOf("\\", D2);
-          if (-1 === H3) return g3 = A3.slice(D2), I2 + (Q3 ? g3.replace(E, "\n") : g3);
-          g3 = A3.slice(D2, H3), I2 += Q3 ? g3.replace(E, "\n") : g3, B3 = H3;
-        }
-      })(H2.slice(A2, Q2), g2);
-    } catch (A3) {
-      throw Object.assign(new Error(`Parse error ${N2}:${H2.slice(0, B2).split("\n").length}:${B2 - H2.lastIndexOf("\n", B2 - 1)}`), { idx: B2 });
-    }
-  }
-  function o(A2, Q2) {
-    const B2 = H2.charCodeAt(A2);
-    return 34 === B2 || 39 === B2 ? U(A2 + 1, Q2 - 1, A2) : H2.slice(A2, Q2);
-  }
-  function i3(A2, Q2) {
-    if (w.rts(), !w.rt()) return;
-    let B2 = "", E2 = A2 + 1, C3 = A2 + 1, g2 = w.te();
-    for (; C3 < Q2; ) {
-      const A3 = H2.charCodeAt(C3);
-      if (96 === A3) break;
-      92 !== A3 ? 42 !== A3 ? 36 === A3 && 123 === H2.charCodeAt(C3 + 1) && C3 + 2 <= g2 ? (B2 += H2.slice(E2, C3) + "*", C3 = E2 = g2, g2 = w.rt() ? w.te() : -1) : C3++ : (B2 += H2.slice(E2, C3) + "\\*", E2 = ++C3) : C3 += 2;
-    }
-    return B2 + H2.slice(E2, C3);
-  }
-  return [s, L, !!w.f(), !!w.ms()];
+function closedTargets(vitest) {
+  const listed17 = Array.isArray(vitest.projects) ? vitest.projects : [];
+  const projects2 = /* @__PURE__ */ new Set([vitest.getRootProject(), ...listed17]);
+  const servers2 = /* @__PURE__ */ new Set([vitest.vite, ...[...projects2].map((project) => project.vite)]);
+  const environments3 = [...servers2].flatMap((server) => Object.values(server?.environments ?? {}));
+  const targets3 = [...environments3, ...servers2, ...projects2, vitest.logger, vitest];
+  return [...new Set(targets3)].filter((t) => typeof t === "object" && t !== null);
 }
-function g(A2, Q2) {
-  const B2 = A2.length;
-  let E2 = 0;
-  for (; E2 < B2; ) {
-    const B3 = A2.charCodeAt(E2);
-    Q2[E2++] = (255 & B3) << 8 | B3 >>> 8;
+function emptyClosed(targets3) {
+  for (const target of targets3) {
+    for (const key5 of Reflect.ownKeys(target)) Reflect.deleteProperty(target, key5);
   }
+  return targets3.length;
 }
-function I(A2, Q2) {
-  const B2 = A2.length;
-  let E2 = 0;
-  for (; E2 < B2; ) Q2[E2] = A2.charCodeAt(E2++);
-}
-var A, Q, B, E, D, w, H, N, init2, R;
-var init_lexer = __esm({
-  "node_modules/.pnpm/es-module-lexer@3.0.3/node_modules/es-module-lexer/dist/lexer.js"() {
-    A = false;
-    Q = 1 === new Uint8Array(new Uint16Array([1]).buffer)[0];
-    B = "undefined" != typeof Buffer;
-    E = /\r\n?/g;
-    H = () => {
-      return A2 = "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AEECakH6CkEMEB4NACAALwEOECZFDQAgAEEOaiEBQQEMAQtBAAshAkHYDCABNgIACyACCykBAX8gAEGgAUYgAEEJayICQRdNQQBBASACdCABcRtyRQRAQQAPC0EBCwvdAwEAQYAIC9UDeABwAG8AcgB0AHAAbwByAHQAbABhAHMAcwByAG8AbQBlAHQAYQB2AG8AeQBpAGUAZABlAGwAZQBpAG4AcwB0AGEAbgB0AHkAcgBlAHQAdQByAGQAZQBiAHUAZwBnAGUAYQB3AGEAaQB0AGgAcgB3AGgAaQBsAGUAZgBvAHIAaQBmAGMAYQB0AGMAZgBpAG4AYQBsAGwAZQBsAHMAYgByAGUAYQBjAG8AbgB0AGkAbgBzAHkAbgBjAHUAbgBjAHQAaQBvAG4AbwB1AHIAYwBlAGUAZgBlAHIAOwB5AHAAZQBuAHQAZQByAGYAYQBjAGUAbgBlAHcAawBlAHkAbwBmAGkAbgBmAGUAcgB0AHkAcABlAG8AZgB1AG4AaQBxAHUAZQBpAG0AcABvAHIAdAByAGUAYQBkAG8AbgBsAHkAYQBiAHMAdAByAGEAYwB0AHQAaABlAG4AYwBhAHQAYwBoAGYAaQBuAGEAbABsAHkAZQBjAGwAYQByAGUAeAB0AGUAbgBkAHMAbgB1AG0AYQBtAGUAcwBwAGEAYwBlAG8AbgBzAHQAbwBkAHUAbABlAGUAcQB1AGkAcgBlAGwAbwBiAGEAbABzAGEAdABpAHMAZgBpAGUAcw==", "undefined" != typeof Buffer ? Buffer.from(A2, "base64") : Uint8Array.from(atob(A2), (A3) => A3.charCodeAt(0));
-      var A2;
-    };
-    init2 = () => N || (N = w ? Promise.resolve() : WebAssembly.compile(H()).then(WebAssembly.instantiate).then(({ exports: A2 }) => {
-      w || (w = A2);
-    }));
-    R = () => {
-      if (w) return;
-      const A2 = new WebAssembly.Module(H());
-      w = new WebAssembly.Instance(A2).exports;
-    };
-  }
-});
-
-// src/runners/vitest/packages.ts
-import { readdirSync as readdirSync28, realpathSync as realpathSync16, statSync as statSync32 } from "node:fs";
-import { readFile as readFile7 } from "node:fs/promises";
-import { dirname as dirname50, isAbsolute as isAbsolute28, join as join99 } from "node:path";
-function closurePackages(graph, paths) {
-  const imports2 = [];
-  const builtins = new Set(graph.builtins);
-  const unlink2 = linkedModules([graph.root, ...graph.files], paths);
-  for (const file of graph.files) {
-    const entry4 = installedEntry(unlink2(file), paths);
-    if (entry4 === "unnamed") builtins.add(UNNAMED);
-    else if (entry4 !== null) imports2.push(entry4);
-  }
-  for (const [importer, specifiers] of graph.bare) {
-    const from = directoryOf2(dirname50(importer), paths);
-    if (from === null) continue;
-    for (const specifier of specifiers) {
-      const entry4 = bareImport(from, specifier);
-      if (entry4 !== null) imports2.push(entry4);
-    }
-  }
-  const root = directoryOf2(graph.root, paths);
-  if (root !== null) for (const name3 of graph.rooted) imports2.push({ from: root, name: name3 });
-  return { imports: imports2, builtins: [...builtins].sort(compare) };
-}
-function linkedModules(starts, paths) {
-  let links;
-  return (file) => {
-    if (file === paths.root || paths.toRelative(file) !== null) return file;
-    links ??= readLinks(starts, paths).filter(
-      ([real5]) => real5 !== paths.root && !paths.toRelative(real5)
-    );
-    for (const [real5, link2] of links) {
-      if (file.startsWith(`${real5}/`)) return link2 + file.slice(real5.length);
-    }
-    return file;
-  };
-}
-function readLinks(starts, paths) {
-  const dirs = /* @__PURE__ */ new Set([paths.root]);
-  for (const start2 of starts) {
-    if (!paths.isProjectFile(start2)) continue;
-    for (let dir2 = start2; !dirs.has(dir2); dir2 = dirname50(dir2)) dirs.add(dir2);
-  }
-  const links = [];
-  for (const dir2 of dirs) {
-    const modules = join99(dir2, "node_modules");
-    const real5 = realPath3(modules);
-    if (real5 === null) continue;
-    if (real5 !== modules) links.push([real5, modules]);
-    const { packages, scopes: scopes2 } = linksIn(modules);
-    links.push(...packages, ...scopes2.flatMap((scope3) => linksIn(scope3).packages));
-  }
-  return links.sort(([a], [b]) => b.length - a.length);
-}
-function plainModules(starts, paths) {
-  let links;
-  return (file) => {
-    links ??= readLinks(starts, paths);
-    return paths.isProjectFile(file) && realPath3(file) === file && statSync32(file, { throwIfNoEntry: false })?.isFile() === true && !links.some(([real5]) => file.startsWith(`${real5}/`));
-  };
-}
-function linksIn(dir2) {
-  const changed2 = statSync32(dir2, { bigint: true }).ctimeNs;
-  const last = known2.get(dir2);
-  if (last?.changed === changed2) return last;
-  const packages = [];
-  const scopes2 = [];
-  for (const entry4 of readdirSync28(dir2, { withFileTypes: true })) {
-    const path = join99(dir2, entry4.name);
-    if (entry4.isDirectory() && entry4.name.startsWith("@")) scopes2.push(path);
-    if (!entry4.isSymbolicLink()) continue;
-    const real5 = realPath3(path);
-    if (real5 !== null && !real5.includes(`/${NODE_MODULES}.pnpm/`)) packages.push([real5, path]);
-  }
-  if (known2.size >= KNOWN_LIMIT) known2.clear();
-  known2.set(dir2, { packages, scopes: scopes2, changed: changed2 });
-  return { packages, scopes: scopes2 };
-}
-function realPath3(path) {
-  try {
-    return realpathSync16(path);
-  } catch {
-    return null;
-  }
-}
-function installedEntry(file, paths) {
-  const rel2 = paths.toRelative(file);
-  const at2 = rel2 === null ? -1 : rel2.lastIndexOf(NODE_MODULES);
-  if (rel2 === null || at2 === -1 || at2 > 0 && rel2[at2 - 1] !== "/") return null;
-  const rest2 = rel2.slice(at2 + NODE_MODULES.length);
-  const name3 = packageName(rest2);
-  if (name3 === null) return "unnamed";
-  const from = rel2.slice(0, Math.max(0, at2 - 1));
-  return rest2 === `${name3}/package.json` ? { from, name: name3, manifest: true } : { from, name: name3 };
-}
-function bareImport(from, specifier) {
-  const name3 = packageName(specifier);
-  if (name3 === null) return null;
-  const path = specifier.split("?")[0] ?? specifier;
-  return path === `${name3}/package.json` ? { from, name: name3, manifest: true } : { from, name: name3 };
-}
-async function environmentPackages(project, inputs2, paths) {
-  const setup2 = closurePackages(inputs2.setup, paths);
-  const globalSetup = closurePackages(inputs2.globalSetup, paths);
-  const imports2 = [...setup2.imports, ...globalSetup.imports];
-  const builtins = /* @__PURE__ */ new Set([...setup2.builtins, ...globalSetup.builtins]);
-  const root = directoryOf2(project.config.root, paths);
-  const runner = root === null ? [] : [{ from: root, name: "vitest" }];
-  imports2.push(...runner);
-  if (root !== null) {
-    for (const name3 of namedByConfig(project.config)) imports2.push({ from: root, name: name3 });
-  }
-  const unlink2 = linkedModules([project.config.root], paths);
-  for (const file of configModules(project.config)) {
-    const entry4 = installedEntry(unlink2(file), paths);
-    if (entry4 === "unnamed") builtins.add(UNNAMED);
-    else if (entry4 !== null) imports2.push(entry4);
-  }
-  await init2;
-  for (const file of inputs2.configFiles) {
-    const from = paths.isProjectFile(file) ? directoryOf2(dirname50(file), paths) : null;
-    if (from === null) continue;
-    const { specifiers, unnamed } = await loadsOf(file);
-    if (unnamed) builtins.add(UNNAMED);
-    for (const specifier of specifiers) {
-      const builtin = builtinOf(specifier);
-      const entry4 = builtin === null ? bareImport(from, specifier) : null;
-      if (builtin !== null) builtins.add(builtin);
-      else if (entry4 !== null) {
-        imports2.push(entry4);
-        runner.push(entry4);
-      }
-    }
-  }
-  return { imports: imports2, builtins: [...builtins].sort(compare), runner };
-}
-function namedByConfig(config) {
-  const names9 = [];
-  if (typeof config.environment === "string") {
-    const name3 = environmentPackage(config.environment);
-    if (name3 !== null) names9.push(name3);
-  }
-  const reporters = Array.isArray(config.reporters) ? config.reporters : [];
-  for (const reporter of reporters) {
-    const specifier = Array.isArray(reporter) ? reporter[0] : reporter;
-    if (typeof specifier !== "string" || BUILTIN_REPORTERS.has(specifier)) continue;
-    const name3 = packageName(specifier);
-    if (name3 !== null) names9.push(name3);
-  }
-  return names9;
-}
-function configModules(config) {
-  const serializers = Array.isArray(config.snapshotSerializers) ? config.snapshotSerializers : [];
-  const values2 = [...serializers, config.runner, config.snapshotEnvironment, config.diff];
-  return values2.filter(
-    (value) => typeof value === "string" && isAbsolute28(value)
-  );
-}
-async function loadsOf(file) {
-  let source2;
-  try {
-    source2 = await readFile7(file, "utf8");
-  } catch {
-    return { specifiers: [], unnamed: false };
-  }
-  const specifiers = [];
-  try {
-    const [imports2] = parse5(source2, file);
-    for (const record2 of imports2) {
-      if (record2.type === "import-meta" || record2.specifier === void 0) continue;
-      if (record2.type === "dynamic" ? !record2.probablyTypeOnly : !record2.typeOnly) {
-        specifiers.push(record2.specifier);
-      }
-    }
-  } catch {
-  }
-  const loads2 = sourceLoads(source2);
-  specifiers.push(...loads2.requires);
-  return { specifiers, unnamed: loads2.unnamed };
-}
-function directoryOf2(dir2, paths) {
-  return dir2 === paths.root ? "" : paths.toRelative(dir2);
-}
-var NODE_MODULES, UNNAMED, known2, KNOWN_LIMIT, BUILTIN_REPORTERS;
-var init_packages2 = __esm({
-  "src/runners/vitest/packages.ts"() {
+var init_empty_closed = __esm({
+  "src/runners/vitest/empty-closed.ts"() {
     "use strict";
-    init_lexer();
-    init_compare();
-    init_graph();
-    init_loads();
-    NODE_MODULES = "node_modules/";
-    UNNAMED = "module";
-    known2 = /* @__PURE__ */ new Map();
-    KNOWN_LIMIT = 1e3;
-    BUILTIN_REPORTERS = /* @__PURE__ */ new Set([
-      "default",
-      "agent",
-      "minimal",
-      "blob",
-      "verbose",
-      "dot",
-      "json",
-      "tap",
-      "tap-flat",
-      "junit",
-      "tree",
-      "hanging-process",
-      "github-actions"
-    ]);
-  }
-});
-
-// src/runners/vitest/observe.ts
-import { mkdtempSync as mkdtempSync4, rmSync as rmSync16 } from "node:fs";
-import { tmpdir as tmpdir7 } from "node:os";
-import { join as join100, sep as sep17 } from "node:path";
-var OBSERVED_ADAPTER_SUFFIX, VitestObserver;
-var init_observe = __esm({
-  "src/runners/vitest/observe.ts"() {
-    "use strict";
-    init_inputs();
-    init_read();
-    init_runtime();
-    init_recorders();
-    init_packages2();
-    OBSERVED_ADAPTER_SUFFIX = `+observe.${RECORDER_VERSION}`;
-    VitestObserver = class {
-      constructor(paths, enabled) {
-        this.paths = paths;
-        this.enabled = enabled;
-      }
-      paths;
-      enabled;
-      #out = null;
-      /** The env the current instance's workers got from the recorder, or in place of another Squeal's. */
-      #injected = {};
-      /** The inherited `NODE_OPTIONS` without another Squeal's recorder, for an instance that does not observe. */
-      #cleaned;
-      /** The projects that got `#cleaned` for want of a `NODE_OPTIONS` of their config's. */
-      #filled = /* @__PURE__ */ new Set();
-      #recorder;
-      /** The current instance records. */
-      get active() {
-        return this.#out !== null;
-      }
-      /** The recorder file the current instance's workers load: none while it does not record. */
-      get files() {
-        return this.#out !== null && this.#recorder ? [this.#recorder] : [];
-      }
-      /** Policy `observe.runtimeInputs` moved since the instance started: it must be recreated. */
-      stale() {
-        return this.enabled() !== (this.active || this.#recorderMissing());
-      }
-      /** The adapter version the environment hash carries: an observing instance's differs. */
-      adapterVersion(base) {
-        return this.active ? `${base}${OBSERVED_ADAPTER_SUFFIX}` : base;
-      }
-      /** What the recorder added to, or took out of, `project`'s env: left out of its environment hash. */
-      injectedFor(project) {
-        const cleaned = this.#cleaned;
-        return cleaned !== void 0 && this.#filled.has(project) ? { ...this.#injected, NODE_OPTIONS: cleaned } : this.#injected;
-      }
-      /** The `env` option of the next instance: `{}` when it neither observes nor inherits a recorder. */
-      start() {
-        this.stop();
-        const recorder = this.enabled() ? this.#find() : null;
-        if (recorder === null) {
-          const { NODE_OPTIONS: cleaned, ...settings2 } = unobservedEnv(process.env);
-          this.#cleaned = cleaned;
-          this.#injected = settings2;
-          return Object.keys(settings2).length === 0 ? {} : { env: settings2 };
-        }
-        const out2 = mkdtempSync4(join100(tmpdir7(), "squeal-observe-"));
-        this.#out = out2;
-        const temp = tmpdir7();
-        const contains2 = `${this.paths.root}${sep17}`.startsWith(`${temp}${sep17}`);
-        const settings = { out: out2, root: this.paths.root, skip: contains2 ? [] : [temp] };
-        this.#injected = observeEnv(recorder, settings, process.env.NODE_OPTIONS);
-        return { env: this.#injected };
-      }
-      /**
-       * After `standalone()`: a project's own `env.NODE_OPTIONS` gets the
-       * recorder first. Without one, under another Squeal's recorder, a
-       * config's own value loses that recorder and every project that inherits
-       * none, from its config or the root's, gets the inherited value without it.
-       */
-      configure(vitest) {
-        if (this.#cleaned !== void 0) {
-          this.#unobserve(vitest, this.#cleaned);
-          return;
-        }
-        const recorder = this.#recorder;
-        if (this.#out === null || !recorder) return;
-        for (const project of vitest.projects) {
-          const env = project.config.env;
-          const options = env?.NODE_OPTIONS;
-          if (env === void 0 || typeof options !== "string" || options.includes(recorder)) continue;
-          env.NODE_OPTIONS = `${recorderOption(recorder, options)} ${options}`;
-        }
-      }
-      /**
-       * What the run's completed files were observed to read; `undefined` when not
-       * observing. `imported`: what else each of them read through imports (rows 032-609, 032-621).
-       */
-      take(completed2, imported = /* @__PURE__ */ new Map()) {
-        if (this.#out === null) return void 0;
-        const recorded2 = takeRecorded(this.#out);
-        const plain3 = plainModules(imported.keys(), this.paths);
-        const only2 = /* @__PURE__ */ new Map();
-        for (const [file, { paths, missed, modules, other }] of imported) {
-          const entry4 = recordedFile(recorded2, file);
-          const late = /* @__PURE__ */ new Set();
-          for (const path of modules) {
-            if (!entry4.paths.has(path) && !entry4.missed.has(path) && !other.has(path) && plain3(path))
-              late.add(path);
-          }
-          if (late.size > 0) only2.set(file, late);
-          for (const path of paths) {
-            entry4.paths.add(path);
-            entry4.used.add(path);
-          }
-          for (const path of missed) entry4.missed.add(path);
-          for (const path of modules) entry4.modules.add(path);
-        }
-        return observedInputs(recorded2, completed2, this.paths).map((row2) => {
-          const late = only2.get(this.paths.toAbsolute(row2.testFile.path));
-          const computedOnly = row2.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
-          return computedOnly?.length ? { ...row2, computedOnly } : row2;
-        });
-      }
-      /** Drops the current instance's directory. */
-      stop() {
-        if (this.#out !== null) rmSync16(this.#out, { recursive: true, force: true });
-        this.#out = null;
-        this.#injected = {};
-        this.#cleaned = void 0;
-        this.#filled.clear();
-      }
-      #unobserve(vitest, cleaned) {
-        const own2 = (env) => {
-          const options = env?.NODE_OPTIONS;
-          if (env === void 0 || typeof options !== "string") return false;
-          env.NODE_OPTIONS = ownNodeOptions(options) ?? "";
-          return true;
-        };
-        const root = own2(vitest.config.env);
-        for (const project of vitest.projects) {
-          if (own2(project.config.env) || root) continue;
-          project.config.env = { ...project.config.env, NODE_OPTIONS: cleaned };
-          this.#filled.add(project.name);
-        }
-      }
-      /**
-       * The recorder file. A build that did not copy it (`tsc` alone, which
-       * emits no `.cjs`) observes nothing and keys as with the policy off; the
-       * plugin bundles carry it in `dist/observe/` (`src/harness/build.ts`).
-       */
-      #find() {
-        if (this.#recorder === void 0) this.#recorder = observeRecorder();
-        return this.#recorder;
-      }
-      /** Enabled but impossible: the instance needs no recreate for it. */
-      #recorderMissing() {
-        return this.#recorder === null;
-      }
-    };
   }
 });
 
@@ -46958,6 +46431,865 @@ var init_reporter = __esm({
   }
 });
 
+// src/runners/vitest/run.ts
+import { writeFileSync as writeFileSync15 } from "node:fs";
+import { join as join99 } from "node:path";
+function cancelled(reason3) {
+  const known4 = typeof reason3 === "string" && Object.hasOwn(CANCEL_CAUSES, reason3);
+  return known4 ? `${CANCELLED}: ${CANCEL_CAUSES[reason3]}` : CANCELLED;
+}
+async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce) {
+  if (signal4?.aborted) {
+    const failure3 = cancelled(signal4.reason);
+    collector.note(failure3);
+    return { end: "completed", failure: failure3, hung: false };
+  }
+  const run8 = vitest.runTestSpecifications([...specs]).then(
+    () => ({ end: "completed", failure: null, hung: false }),
+    (error) => ({
+      end: "crashed",
+      failure: describeError(error),
+      hung: false,
+      rejected: { error }
+    })
+  );
+  if (timeoutMs === null && signal4 === void 0) return run8;
+  const first3 = await settleOrStop(run8, timeoutMs, signal4);
+  if (first3 !== "timeout" && first3 !== "abort") return first3;
+  collector.cancelRequested = true;
+  const timedOut2 = first3 === "timeout";
+  const reason3 = timedOut2 ? TIMEOUT_REASON : CANCEL_REASON;
+  const failure2 = timedOut2 ? `run exceeded timeoutMs (${timeoutMs} ms)` : cancelled(signal4?.reason);
+  if (!timedOut2) collector.note(failure2);
+  const keeps2 = !timedOut2 && signal4?.reason === "step-down";
+  const keepsWhole = keeps2 ? { keepsWhole: true } : {};
+  const stopped2 = (execution) => timedOut2 ? {
+    end: "timed-out",
+    failure: failure2,
+    hung: false,
+    ...execution.rejected === void 0 ? {} : { rejected: execution.rejected }
+  } : { ...execution, failure: execution.failure ?? failure2, ...keepsWhole };
+  cancel(vitest, collector, reason3);
+  const graceful = await settleWithin(run8, GRACE_BEFORE_FORCE_MS);
+  if (graceful) return stopped2(graceful);
+  const env = vitest.config.env ?? {};
+  const failed7 = (error) => collector.note(`beforeForce: ${describeError(error)}`);
+  const reading = new Promise((done) => done(beforeForce?.(env))).catch(failed7);
+  await settleWithin(reading, BEFORE_FORCE_MS);
+  cancel(vitest, collector, reason3);
+  const forced2 = await settleWithin(run8, GRACE_AFTER_FORCE_MS);
+  if (forced2) return stopped2(forced2);
+  return {
+    end: timedOut2 ? "timed-out" : "completed",
+    failure: `${failure2}; workers did not stop`,
+    hung: true,
+    ...keepsWhole
+  };
+}
+async function settleOrStop(run8, timeoutMs, signal4) {
+  let timer;
+  let onAbort;
+  const stop2 = new Promise((resolve73) => {
+    if (timeoutMs !== null) timer = setTimeout(() => resolve73("timeout"), timeoutMs);
+    onAbort = () => resolve73("abort");
+    signal4?.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([run8, stop2]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal4?.removeEventListener("abort", onAbort);
+  }
+}
+function cancel(vitest, collector, reason3) {
+  vitest.cancelCurrentRun(reason3).catch((error) => collector.note(`cancelCurrentRun failed: ${describeError(error)}`));
+}
+function abandon(vitest, collector) {
+  vitest.close().catch(
+    (error) => collector.note(`close() of an abandoned instance failed: ${describeError(error)}`)
+  );
+}
+async function settleWithin(promise2, ms2) {
+  let timer;
+  const timeout = new Promise((resolve73) => {
+    timer = setTimeout(() => resolve73(null), ms2);
+  });
+  try {
+    return await Promise.race([promise2, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function buildReport(collector, execution, durationMs2) {
+  const unattributed = unattributedErrors(collector);
+  const end2 = unattributed.length > 0 ? "crashed" : execution.end;
+  const failure2 = [
+    ...execution.failure === null ? [] : [execution.failure],
+    ...unattributed.map((e) => `unhandled error outside any test file: ${errorText3(e)}`)
+  ].join("\n");
+  const completed2 = end2 === "crashed" ? [] : [...collector.modules.values()].filter((m) => endedInTime(m) || execution.keepsWhole === true && endedWhole(m)).map((m) => m.ref).sort(compareRefs);
+  const completedKeys = new Set(completed2.map(refKey));
+  const started2 = startedProjects(collector);
+  const errors = /* @__PURE__ */ new Map();
+  const addErrors = (ref3, list3) => {
+    if (list3.length === 0) return;
+    const existing2 = errors.get(refKey(ref3))?.errors ?? [];
+    errors.set(refKey(ref3), { testFile: ref3, errors: [...existing2, ...list3] });
+  };
+  for (const module2 of collector.modules.values()) {
+    if (completedKeys.has(refKey(module2.ref))) {
+      addErrors(
+        module2.ref,
+        module2.errors.map((e) => toCheckError3(e, collector.paths))
+      );
+    }
+  }
+  for (const error of collector.unhandledErrors) {
+    const rel2 = owner(error, collector);
+    for (const ref3 of completed2.filter((r) => r.path === rel2)) {
+      addErrors(ref3, [toCheckError3(error, collector.paths)]);
+    }
+  }
+  return {
+    end: end2,
+    durationMs: durationMs2,
+    completedFiles: completed2,
+    results: collector.results.filter((r) => completedKeys.has(refKey(r.ref))).sort((a, b) => compareRefs(a.ref, b.ref)).map((r) => r.result),
+    fileErrors: [...errors.values()].sort((a, b) => compareRefs(a.testFile, b.testFile)),
+    failure: failure2 === "" ? null : collector.paths.relativizeText(failure2),
+    fileDurations: [...collector.modules.values()].filter((m) => completedKeys.has(refKey(m.ref)) && m.durationMs !== null).sort((a, b) => compareRefs(a.ref, b.ref)).map((m) => ({ testFile: m.ref, durationMs: m.durationMs ?? 0 })),
+    ...started2.length === 0 ? {} : { startedProjects: started2 },
+    ...focusedOf2(collector, completed2)
+  };
+}
+function unattributedErrors(collector) {
+  return collector.unhandledErrors.filter((e) => owner(e, collector) === null);
+}
+function focusedOf2(collector, completed2) {
+  const focused = completed2.flatMap((ref3) => {
+    const count4 = collector.focused.get(refKey(ref3));
+    return count4 === void 0 ? [] : [count4];
+  });
+  return focused.length === 0 ? {} : { focused };
+}
+function startedProjects(collector) {
+  if (collector.queued === 0) return [];
+  return [...new Set([...collector.requested].map((ref3) => ref3.project))].sort(compare);
+}
+function owner(error, collector) {
+  const path = typeof error.VITEST_TEST_PATH === "string" ? error.VITEST_TEST_PATH : null;
+  return path === null ? null : collector.paths.toRelative(path);
+}
+function writeRunLog2(options, collector, report4) {
+  if (!makeLogDir(options.logDir)) return;
+  const header2 = [
+    `squeal vitest run ${options.runId}`,
+    `end: ${report4.end}${report4.failure ? ` (${report4.failure})` : ""}, ${report4.durationMs} ms`,
+    ""
+  ];
+  const logFile = join99(options.logDir, "vitest.log");
+  writeFileSync15(logFile, `${[...header2, ...collector.log].join("\n")}
+`);
+  collector.logFile = logFile;
+  writeFileSync15(join99(options.logDir, "report.json"), runLogJson({ runId: options.runId }, report4));
+}
+function describeError(error) {
+  return error instanceof Error ? error.stack ?? error.message : String(error);
+}
+var GRACE_BEFORE_FORCE_MS, GRACE_AFTER_FORCE_MS, BEFORE_FORCE_MS, TIMEOUT_REASON, CANCEL_REASON, CANCELLED, CANCEL_CAUSES;
+var init_run3 = __esm({
+  "src/runners/vitest/run.ts"() {
+    "use strict";
+    init_compare();
+    init_log_dir();
+    init_run_summary();
+    init_reporter();
+    init_results4();
+    GRACE_BEFORE_FORCE_MS = 1e3;
+    GRACE_AFTER_FORCE_MS = 5e3;
+    BEFORE_FORCE_MS = 500;
+    TIMEOUT_REASON = "squeal-timeout";
+    CANCEL_REASON = "squeal-cancel";
+    CANCELLED = "run cancelled";
+    CANCEL_CAUSES = {
+      supersession: "the revisions during it changed an input of every file that had not ended",
+      backlog: "an edit arrived during a backlog tier",
+      yield: "it yielded to an edit's work, a promoted file or a runner part waiting for it",
+      stop: "squeal stop",
+      "step-down": "the daemon stepped down for newer hooks",
+      hold: "squeal hold"
+    };
+  }
+});
+
+// src/runners/vitest/broken.ts
+import { sep as sep17 } from "node:path";
+function instanceTempDirs(vitest) {
+  const root = vitest._tmpDir;
+  const dirs = vitest.projects.map((p) => p.tmpDir);
+  if (typeof root === "string") dirs.push(root);
+  return [...new Set(dirs.filter((dir2) => typeof dir2 === "string"))];
+}
+function runnerFailure(collector, files7) {
+  const errors = [
+    ...[...collector.modules.values()].flatMap((m) => m.errors),
+    ...collector.unhandledErrors
+  ];
+  const error = errors.find((e) => isRunnerFailure(e, files7));
+  return error === void 0 ? null : errorText3(error).split("\n")[0] ?? "";
+}
+function closeBroken(vitest, collector, broken) {
+  return closeCrashed(
+    vitest,
+    collector,
+    `the Vitest instance failed to load modules and is recreated: ${broken}`
+  );
+}
+async function closeCrashed(vitest, collector, failure2) {
+  await closeEmptied(vitest).catch(
+    (error) => collector.note(`close() of a broken instance failed: ${String(error)}`)
+  );
+  return { end: "crashed", failure: failure2, hung: false };
+}
+async function retireCrashed(vitest, collector) {
+  const failed7 = (error) => collector.note(`close() of the crashed instance failed: ${String(error)}`);
+  const closed = await settleWithin(
+    closeEmptied(vitest).then(() => true, failed7),
+    CRASH_CLOSE_MS
+  );
+  collector.note(closed === null ? UNSETTLED : RETIRED);
+}
+function isRunnerFailure(error, files7) {
+  const text5 = `${error.message ?? ""}
+${error.stack ?? ""}`;
+  if (isMissingFile(error) && mentionedPaths(text5).some((p) => underAny(p, files7.tempDirs))) {
+    return true;
+  }
+  const top2 = topFrame(error.stack ?? "");
+  if (top2 === null || !isModuleRunner(top2)) return false;
+  return !mentionedPaths(text5).some(
+    (p) => files7.paths.isProjectFile(p) && !underAny(p, files7.tempDirs)
+  );
+}
+function isMissingFile(error) {
+  return error.code === "ENOENT" || /^ENOENT\b/.test(error.message ?? "");
+}
+function isModuleRunner(file) {
+  return file.split(sep17).join("/").endsWith("/vite/dist/node/module-runner.js");
+}
+function mentionedPaths(text5) {
+  const found4 = text5.matchAll(/(?:file:\/\/)?(\/[^\s'"`()[\]]+)/g);
+  return [...found4].map((m) => (m[1] ?? "").replace(/(?::\d+)+$/, ""));
+}
+function topFrame(stack) {
+  const line = stack.split("\n").find((l) => /^\s*at\s/.test(l));
+  return line === void 0 ? null : mentionedPaths(line)[0] ?? null;
+}
+function underAny(path, dirs) {
+  return dirs.some((dir2) => path === dir2 || path.startsWith(`${dir2}${sep17}`));
+}
+var CRASH_CLOSE_MS, CRASHED, RETIRED, UNSETTLED;
+var init_broken = __esm({
+  "src/runners/vitest/broken.ts"() {
+    "use strict";
+    init_empty_closed();
+    init_reporter();
+    init_run3();
+    CRASH_CLOSE_MS = 5e3;
+    CRASHED = "the run crashed on an error outside any test file";
+    RETIRED = `${CRASHED}: the instance is closed; the next run starts a new one`;
+    UNSETTLED = `${CRASHED}: the instance's close did not settle within ${CRASH_CLOSE_MS} ms and is left to finish; the next run starts a new one`;
+  }
+});
+
+// node_modules/.pnpm/es-module-lexer@3.0.3/node_modules/es-module-lexer/dist/lexer.js
+function C(A2, Q2, B2) {
+  if (B2 < 1 || Q2 + B2 > A2.length) throw new SyntaxError();
+  let E2 = 0;
+  const C3 = Q2 + B2;
+  for (let B3 = Q2; B3 < C3; B3++) {
+    const Q3 = A2.charCodeAt(B3), C4 = 32 | Q3, g2 = Q3 >= 48 && Q3 <= 57 ? Q3 - 48 : C4 >= 97 && C4 <= 102 ? C4 - 87 : -1;
+    if (-1 === g2) throw new SyntaxError();
+    E2 = 16 * E2 + g2;
+  }
+  return E2;
+}
+function parse5(H2, N2 = "@") {
+  w || R();
+  const M = H2.length + 1, k = (w.__heap_base.value || w.__heap_base) + 4 * M + 16 - w.memory.buffer.byteLength;
+  k > 0 && w.memory.grow(Math.ceil(k / 65536));
+  const G = w.sa(M - 1);
+  if (H2.length >= 64 && B) Buffer.from(w.memory.buffer, G, 2 * (M - 1)).write(H2, "utf16le");
+  else {
+    const A2 = w.memory.buffer;
+    (null == D ? void 0 : D.buffer) !== A2 && (D = new Uint16Array(A2, G)), (Q ? I : g)(H2, D);
+  }
+  if (!w.parse()) throw Object.assign(new Error(`Parse error ${N2}:${H2.slice(0, w.e()).split("\n").length}:${w.e() - H2.lastIndexOf("\n", w.e() - 1)}`), { idx: w.e() });
+  const s = [], L = [];
+  for (; w.ri(); ) {
+    const A2 = w.is(), Q2 = w.ie(), B2 = w.it(), E2 = 15 & B2, C3 = w.ai(), g2 = w.id(), I2 = w.ss(), D2 = w.se(), N3 = w.ip();
+    let R2, M2 = false;
+    if (1 & N3 ? R2 = U(-1 === g2 ? A2 : A2 + 1, -1 === g2 ? Q2 : Q2 - 1, A2, !!(2 & N3)) : -1 !== g2 && "`" === H2[A2] && (R2 = i3(A2, Q2), M2 = void 0 !== R2), 3 === E2) s.push({ type: "import-meta", specifier: null, typeOnly: false, start: A2, end: Q2, importStart: I2, importEnd: D2 });
+    else if (-1 !== g2) {
+      const w2 = 5 === E2 ? "source" : 7 === E2 ? "defer" : null;
+      s.push({ type: "dynamic", specifier: R2, glob: M2, phase: w2, start: A2, end: Q2, importStart: I2, importEnd: D2, dynamicStart: g2, attributes: null, attributesStart: C3, probablyTypeOnly: !!(16 & B2) });
+    } else {
+      let g3 = null;
+      if (-1 !== C3) {
+        for (g3 = [], w.rsa(); w.ra(); ) {
+          const A3 = w.aks(), Q3 = w.ake(), B3 = w.avs(), E3 = w.ave();
+          g3.push([o(A3, Q3), o(B3, E3)]);
+        }
+        0 === g3.length && (g3 = null);
+      }
+      const H3 = 4 === E2 ? "source" : 6 === E2 ? "defer" : null;
+      s.push({ type: 8 === E2 ? "reexport-star" : "static", specifier: R2, phase: H3, start: A2, end: Q2, importStart: I2, importEnd: D2, attributes: g3, attributesStart: C3, typeOnly: !!(16 & B2) });
+    }
+  }
+  let J = w.re();
+  const Y = 0 === J ? void 0 : new DataView(w.memory.buffer);
+  for (; 0 !== J; ) {
+    A;
+    const Q2 = Y.getUint32(J, true) - G >>> 1, B2 = Y.getUint32(J + 4, true) - G >>> 1, E2 = Y.getUint32(J + 8, true), C3 = 0 === E2 ? -1 : E2 - G >>> 1, g2 = Y.getUint32(J + 12, true), I2 = 0 === g2 ? -1 : g2 - G >>> 1, D2 = Y.getUint32(J + 16, true) - G >>> 1, H3 = Y.getUint32(J + 20, true), N3 = Y.getUint8(J + 24), R2 = Y.getUint8(J + 25), M2 = !!(4 & R2);
+    if (3 === N3) L.push({ type: "reexport-all", from: s[H3].specifier, importIndex: H3, start: Q2, end: B2, exportStart: D2, typeOnly: M2 });
+    else {
+      const A2 = o(Q2, B2);
+      if (1 === N3) {
+        const E3 = C3 < 0 ? void 0 : o(C3, I2);
+        L.push({ type: "direct", name: A2, localName: E3, start: Q2, end: B2, localStart: C3, localEnd: I2, exportStart: D2, typeOnly: M2 });
+      } else {
+        const E3 = 3 & R2, g3 = 0 === E3 ? o(C3, I2) : 1 === E3 ? "default" : null;
+        L.push({ type: "reexport", name: A2, importName: g3, importNameStart: 0 === E3 ? C3 : -1, importNameEnd: 0 === E3 ? I2 : -1, from: s[H3].specifier, importIndex: H3, start: Q2, end: B2, exportStart: D2, typeOnly: M2 });
+      }
+    }
+    J = w.re();
+  }
+  function U(A2, Q2, B2, g2 = false) {
+    try {
+      return (function(A3, Q3) {
+        let B3 = A3.indexOf("\\");
+        if (-1 === B3) return Q3 ? A3.replace(E, "\n") : A3;
+        let g3 = A3.slice(0, B3), I2 = Q3 ? g3.replace(E, "\n") : g3;
+        for (; ; ) {
+          let D2 = B3 + 1;
+          if (D2 >= A3.length) throw new SyntaxError();
+          const w2 = A3.charCodeAt(D2++);
+          switch (w2) {
+            case 13:
+              10 === A3.charCodeAt(D2) && D2++;
+              break;
+            case 10:
+            case 8232:
+            case 8233:
+              break;
+            case 114:
+              I2 += "\r";
+              break;
+            case 110:
+              I2 += "\n";
+              break;
+            case 116:
+              I2 += "	";
+              break;
+            case 98:
+              I2 += "\b";
+              break;
+            case 102:
+              I2 += "\f";
+              break;
+            case 118:
+              I2 += "\v";
+              break;
+            case 120:
+              I2 += String.fromCharCode(C(A3, D2, 2)), D2 += 2;
+              break;
+            case 117: {
+              let Q4;
+              if (123 === A3.charCodeAt(D2)) {
+                const B4 = A3.indexOf("}", ++D2);
+                if (-1 === B4) throw new SyntaxError();
+                Q4 = C(A3, D2, B4 - D2), D2 = B4 + 1;
+              } else Q4 = C(A3, D2, 4), D2 += 4;
+              if (Q4 > 1114111) throw new SyntaxError();
+              Q4 <= 65535 ? I2 += String.fromCharCode(Q4) : (Q4 -= 65536, I2 += String.fromCharCode(55296 + (Q4 >> 10), 56320 + (1023 & Q4)));
+              break;
+            }
+            case 48: {
+              const Q4 = A3.charCodeAt(D2);
+              if (Q4 >= 48 && Q4 <= 57) throw new SyntaxError();
+              I2 += "\0";
+              break;
+            }
+            default:
+              if (w2 >= 49 && w2 <= 57) throw new SyntaxError();
+              I2 += String.fromCharCode(w2);
+          }
+          const H3 = A3.indexOf("\\", D2);
+          if (-1 === H3) return g3 = A3.slice(D2), I2 + (Q3 ? g3.replace(E, "\n") : g3);
+          g3 = A3.slice(D2, H3), I2 += Q3 ? g3.replace(E, "\n") : g3, B3 = H3;
+        }
+      })(H2.slice(A2, Q2), g2);
+    } catch (A3) {
+      throw Object.assign(new Error(`Parse error ${N2}:${H2.slice(0, B2).split("\n").length}:${B2 - H2.lastIndexOf("\n", B2 - 1)}`), { idx: B2 });
+    }
+  }
+  function o(A2, Q2) {
+    const B2 = H2.charCodeAt(A2);
+    return 34 === B2 || 39 === B2 ? U(A2 + 1, Q2 - 1, A2) : H2.slice(A2, Q2);
+  }
+  function i3(A2, Q2) {
+    if (w.rts(), !w.rt()) return;
+    let B2 = "", E2 = A2 + 1, C3 = A2 + 1, g2 = w.te();
+    for (; C3 < Q2; ) {
+      const A3 = H2.charCodeAt(C3);
+      if (96 === A3) break;
+      92 !== A3 ? 42 !== A3 ? 36 === A3 && 123 === H2.charCodeAt(C3 + 1) && C3 + 2 <= g2 ? (B2 += H2.slice(E2, C3) + "*", C3 = E2 = g2, g2 = w.rt() ? w.te() : -1) : C3++ : (B2 += H2.slice(E2, C3) + "\\*", E2 = ++C3) : C3 += 2;
+    }
+    return B2 + H2.slice(E2, C3);
+  }
+  return [s, L, !!w.f(), !!w.ms()];
+}
+function g(A2, Q2) {
+  const B2 = A2.length;
+  let E2 = 0;
+  for (; E2 < B2; ) {
+    const B3 = A2.charCodeAt(E2);
+    Q2[E2++] = (255 & B3) << 8 | B3 >>> 8;
+  }
+}
+function I(A2, Q2) {
+  const B2 = A2.length;
+  let E2 = 0;
+  for (; E2 < B2; ) Q2[E2] = A2.charCodeAt(E2++);
+}
+var A, Q, B, E, D, w, H, N, init2, R;
+var init_lexer = __esm({
+  "node_modules/.pnpm/es-module-lexer@3.0.3/node_modules/es-module-lexer/dist/lexer.js"() {
+    A = false;
+    Q = 1 === new Uint8Array(new Uint16Array([1]).buffer)[0];
+    B = "undefined" != typeof Buffer;
+    E = /\r\n?/g;
+    H = () => {
+      return A2 = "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AEECakH6CkEMEB4NACAALwEOECZFDQAgAEEOaiEBQQEMAQtBAAshAkHYDCABNgIACyACCykBAX8gAEGgAUYgAEEJayICQRdNQQBBASACdCABcRtyRQRAQQAPC0EBCwvdAwEAQYAIC9UDeABwAG8AcgB0AHAAbwByAHQAbABhAHMAcwByAG8AbQBlAHQAYQB2AG8AeQBpAGUAZABlAGwAZQBpAG4AcwB0AGEAbgB0AHkAcgBlAHQAdQByAGQAZQBiAHUAZwBnAGUAYQB3AGEAaQB0AGgAcgB3AGgAaQBsAGUAZgBvAHIAaQBmAGMAYQB0AGMAZgBpAG4AYQBsAGwAZQBsAHMAYgByAGUAYQBjAG8AbgB0AGkAbgBzAHkAbgBjAHUAbgBjAHQAaQBvAG4AbwB1AHIAYwBlAGUAZgBlAHIAOwB5AHAAZQBuAHQAZQByAGYAYQBjAGUAbgBlAHcAawBlAHkAbwBmAGkAbgBmAGUAcgB0AHkAcABlAG8AZgB1AG4AaQBxAHUAZQBpAG0AcABvAHIAdAByAGUAYQBkAG8AbgBsAHkAYQBiAHMAdAByAGEAYwB0AHQAaABlAG4AYwBhAHQAYwBoAGYAaQBuAGEAbABsAHkAZQBjAGwAYQByAGUAeAB0AGUAbgBkAHMAbgB1AG0AYQBtAGUAcwBwAGEAYwBlAG8AbgBzAHQAbwBkAHUAbABlAGUAcQB1AGkAcgBlAGwAbwBiAGEAbABzAGEAdABpAHMAZgBpAGUAcw==", "undefined" != typeof Buffer ? Buffer.from(A2, "base64") : Uint8Array.from(atob(A2), (A3) => A3.charCodeAt(0));
+      var A2;
+    };
+    init2 = () => N || (N = w ? Promise.resolve() : WebAssembly.compile(H()).then(WebAssembly.instantiate).then(({ exports: A2 }) => {
+      w || (w = A2);
+    }));
+    R = () => {
+      if (w) return;
+      const A2 = new WebAssembly.Module(H());
+      w = new WebAssembly.Instance(A2).exports;
+    };
+  }
+});
+
+// src/runners/vitest/packages.ts
+import { readdirSync as readdirSync28, realpathSync as realpathSync16, statSync as statSync32 } from "node:fs";
+import { readFile as readFile7 } from "node:fs/promises";
+import { dirname as dirname50, isAbsolute as isAbsolute28, join as join100 } from "node:path";
+function closurePackages(graph, paths) {
+  const imports2 = [];
+  const builtins = new Set(graph.builtins);
+  const unlink2 = linkedModules([graph.root, ...graph.files], paths);
+  for (const file of graph.files) {
+    const entry4 = installedEntry(unlink2(file), paths);
+    if (entry4 === "unnamed") builtins.add(UNNAMED);
+    else if (entry4 !== null) imports2.push(entry4);
+  }
+  for (const [importer, specifiers] of graph.bare) {
+    const from = directoryOf2(dirname50(importer), paths);
+    if (from === null) continue;
+    for (const specifier of specifiers) {
+      const entry4 = bareImport(from, specifier);
+      if (entry4 !== null) imports2.push(entry4);
+    }
+  }
+  const root = directoryOf2(graph.root, paths);
+  if (root !== null) for (const name3 of graph.rooted) imports2.push({ from: root, name: name3 });
+  return { imports: imports2, builtins: [...builtins].sort(compare) };
+}
+function linkedModules(starts, paths) {
+  let links;
+  return (file) => {
+    if (file === paths.root || paths.toRelative(file) !== null) return file;
+    links ??= readLinks(starts, paths).filter(
+      ([real5]) => real5 !== paths.root && !paths.toRelative(real5)
+    );
+    for (const [real5, link2] of links) {
+      if (file.startsWith(`${real5}/`)) return link2 + file.slice(real5.length);
+    }
+    return file;
+  };
+}
+function readLinks(starts, paths) {
+  const dirs = /* @__PURE__ */ new Set([paths.root]);
+  for (const start2 of starts) {
+    if (!paths.isProjectFile(start2)) continue;
+    for (let dir2 = start2; !dirs.has(dir2); dir2 = dirname50(dir2)) dirs.add(dir2);
+  }
+  const links = [];
+  for (const dir2 of dirs) {
+    const modules = join100(dir2, "node_modules");
+    const real5 = realPath3(modules);
+    if (real5 === null) continue;
+    if (real5 !== modules) links.push([real5, modules]);
+    const { packages, scopes: scopes2 } = linksIn(modules);
+    links.push(...packages, ...scopes2.flatMap((scope3) => linksIn(scope3).packages));
+  }
+  return links.sort(([a], [b]) => b.length - a.length);
+}
+function plainModules(starts, paths) {
+  let links;
+  return (file) => {
+    links ??= readLinks(starts, paths);
+    return paths.isProjectFile(file) && realPath3(file) === file && statSync32(file, { throwIfNoEntry: false })?.isFile() === true && !links.some(([real5]) => file.startsWith(`${real5}/`));
+  };
+}
+function linksIn(dir2) {
+  const changed2 = statSync32(dir2, { bigint: true }).ctimeNs;
+  const last = known2.get(dir2);
+  if (last?.changed === changed2) return last;
+  const packages = [];
+  const scopes2 = [];
+  for (const entry4 of readdirSync28(dir2, { withFileTypes: true })) {
+    const path = join100(dir2, entry4.name);
+    if (entry4.isDirectory() && entry4.name.startsWith("@")) scopes2.push(path);
+    if (!entry4.isSymbolicLink()) continue;
+    const real5 = realPath3(path);
+    if (real5 !== null && !real5.includes(`/${NODE_MODULES}.pnpm/`)) packages.push([real5, path]);
+  }
+  if (known2.size >= KNOWN_LIMIT) known2.clear();
+  known2.set(dir2, { packages, scopes: scopes2, changed: changed2 });
+  return { packages, scopes: scopes2 };
+}
+function realPath3(path) {
+  try {
+    return realpathSync16(path);
+  } catch {
+    return null;
+  }
+}
+function installedEntry(file, paths) {
+  const rel2 = paths.toRelative(file);
+  const at2 = rel2 === null ? -1 : rel2.lastIndexOf(NODE_MODULES);
+  if (rel2 === null || at2 === -1 || at2 > 0 && rel2[at2 - 1] !== "/") return null;
+  const rest2 = rel2.slice(at2 + NODE_MODULES.length);
+  const name3 = packageName(rest2);
+  if (name3 === null) return "unnamed";
+  const from = rel2.slice(0, Math.max(0, at2 - 1));
+  return rest2 === `${name3}/package.json` ? { from, name: name3, manifest: true } : { from, name: name3 };
+}
+function bareImport(from, specifier) {
+  const name3 = packageName(specifier);
+  if (name3 === null) return null;
+  const path = specifier.split("?")[0] ?? specifier;
+  return path === `${name3}/package.json` ? { from, name: name3, manifest: true } : { from, name: name3 };
+}
+async function environmentPackages(project, inputs2, paths) {
+  const setup2 = closurePackages(inputs2.setup, paths);
+  const globalSetup = closurePackages(inputs2.globalSetup, paths);
+  const imports2 = [...setup2.imports, ...globalSetup.imports];
+  const builtins = /* @__PURE__ */ new Set([...setup2.builtins, ...globalSetup.builtins]);
+  const root = directoryOf2(project.config.root, paths);
+  const runner = root === null ? [] : [{ from: root, name: "vitest" }];
+  imports2.push(...runner);
+  if (root !== null) {
+    for (const name3 of namedByConfig(project.config)) imports2.push({ from: root, name: name3 });
+  }
+  const unlink2 = linkedModules([project.config.root], paths);
+  for (const file of configModules(project.config)) {
+    const entry4 = installedEntry(unlink2(file), paths);
+    if (entry4 === "unnamed") builtins.add(UNNAMED);
+    else if (entry4 !== null) imports2.push(entry4);
+  }
+  await init2;
+  for (const file of inputs2.configFiles) {
+    const from = paths.isProjectFile(file) ? directoryOf2(dirname50(file), paths) : null;
+    if (from === null) continue;
+    const { specifiers, unnamed } = await loadsOf(file);
+    if (unnamed) builtins.add(UNNAMED);
+    for (const specifier of specifiers) {
+      const builtin = builtinOf(specifier);
+      const entry4 = builtin === null ? bareImport(from, specifier) : null;
+      if (builtin !== null) builtins.add(builtin);
+      else if (entry4 !== null) {
+        imports2.push(entry4);
+        runner.push(entry4);
+      }
+    }
+  }
+  return { imports: imports2, builtins: [...builtins].sort(compare), runner };
+}
+function namedByConfig(config) {
+  const names9 = [];
+  if (typeof config.environment === "string") {
+    const name3 = environmentPackage(config.environment);
+    if (name3 !== null) names9.push(name3);
+  }
+  const reporters = Array.isArray(config.reporters) ? config.reporters : [];
+  for (const reporter of reporters) {
+    const specifier = Array.isArray(reporter) ? reporter[0] : reporter;
+    if (typeof specifier !== "string" || BUILTIN_REPORTERS.has(specifier)) continue;
+    const name3 = packageName(specifier);
+    if (name3 !== null) names9.push(name3);
+  }
+  return names9;
+}
+function configModules(config) {
+  const serializers = Array.isArray(config.snapshotSerializers) ? config.snapshotSerializers : [];
+  const values2 = [...serializers, config.runner, config.snapshotEnvironment, config.diff];
+  return values2.filter(
+    (value) => typeof value === "string" && isAbsolute28(value)
+  );
+}
+async function loadsOf(file) {
+  let source2;
+  try {
+    source2 = await readFile7(file, "utf8");
+  } catch {
+    return { specifiers: [], unnamed: false };
+  }
+  const specifiers = [];
+  try {
+    const [imports2] = parse5(source2, file);
+    for (const record2 of imports2) {
+      if (record2.type === "import-meta" || record2.specifier === void 0) continue;
+      if (record2.type === "dynamic" ? !record2.probablyTypeOnly : !record2.typeOnly) {
+        specifiers.push(record2.specifier);
+      }
+    }
+  } catch {
+  }
+  const loads2 = sourceLoads(source2);
+  specifiers.push(...loads2.requires);
+  return { specifiers, unnamed: loads2.unnamed };
+}
+function directoryOf2(dir2, paths) {
+  return dir2 === paths.root ? "" : paths.toRelative(dir2);
+}
+var NODE_MODULES, UNNAMED, known2, KNOWN_LIMIT, BUILTIN_REPORTERS;
+var init_packages2 = __esm({
+  "src/runners/vitest/packages.ts"() {
+    "use strict";
+    init_lexer();
+    init_compare();
+    init_graph();
+    init_loads();
+    NODE_MODULES = "node_modules/";
+    UNNAMED = "module";
+    known2 = /* @__PURE__ */ new Map();
+    KNOWN_LIMIT = 1e3;
+    BUILTIN_REPORTERS = /* @__PURE__ */ new Set([
+      "default",
+      "agent",
+      "minimal",
+      "blob",
+      "verbose",
+      "dot",
+      "json",
+      "tap",
+      "tap-flat",
+      "junit",
+      "tree",
+      "hanging-process",
+      "github-actions"
+    ]);
+  }
+});
+
+// src/runners/vitest/observe.ts
+import { mkdtempSync as mkdtempSync4, rmSync as rmSync16 } from "node:fs";
+import { tmpdir as tmpdir7 } from "node:os";
+import { basename as basename18, dirname as dirname51, join as join101, sep as sep18 } from "node:path";
+function environmentsOf(vitest) {
+  const servers2 = [vitest.vite, ...vitest.projects.map((p) => p.vite)];
+  return [...new Set(servers2.flatMap((vite) => Object.keys(vite?.environments ?? {})))];
+}
+var OBSERVED_ADAPTER_SUFFIX, COPY, VitestObserver;
+var init_observe = __esm({
+  "src/runners/vitest/observe.ts"() {
+    "use strict";
+    init_compare();
+    init_inputs();
+    init_read();
+    init_runtime();
+    init_recorders();
+    init_broken();
+    init_packages2();
+    OBSERVED_ADAPTER_SUFFIX = `+observe.${RECORDER_VERSION}`;
+    COPY = /^[0-9a-f]{40}$/;
+    VitestObserver = class {
+      constructor(paths, enabled) {
+        this.paths = paths;
+        this.enabled = enabled;
+      }
+      paths;
+      enabled;
+      #out = null;
+      /** The env the current instance's workers got from the recorder, or in place of another Squeal's. */
+      #injected = {};
+      /** The inherited `NODE_OPTIONS` without another Squeal's recorder, for an instance that does not observe. */
+      #cleaned;
+      /** The projects that got `#cleaned` for want of a `NODE_OPTIONS` of their config's. */
+      #filled = /* @__PURE__ */ new Set();
+      #recorder;
+      /** Folders in the worktree that the current instance copies modules to. */
+      #copies = /* @__PURE__ */ new Set();
+      /** The current instance records. */
+      get active() {
+        return this.#out !== null;
+      }
+      /** The recorder file the current instance's workers load: none while it does not record. */
+      get files() {
+        return this.#out !== null && this.#recorder ? [this.#recorder] : [];
+      }
+      /** Policy `observe.runtimeInputs` moved since the instance started: it must be recreated. */
+      stale() {
+        return this.enabled() !== (this.active || this.#recorderMissing());
+      }
+      /** The adapter version the environment hash carries: an observing instance's differs. */
+      adapterVersion(base) {
+        return this.active ? `${base}${OBSERVED_ADAPTER_SUFFIX}` : base;
+      }
+      /** What the recorder added to, or took out of, `project`'s env: left out of its environment hash. */
+      injectedFor(project) {
+        const cleaned = this.#cleaned;
+        return cleaned !== void 0 && this.#filled.has(project) ? { ...this.#injected, NODE_OPTIONS: cleaned } : this.#injected;
+      }
+      /** The `env` option of the next instance: `{}` when it neither observes nor inherits a recorder. */
+      start() {
+        this.stop();
+        const recorder = this.enabled() ? this.#find() : null;
+        if (recorder === null) {
+          const { NODE_OPTIONS: cleaned, ...settings2 } = unobservedEnv(process.env);
+          this.#cleaned = cleaned;
+          this.#injected = settings2;
+          return Object.keys(settings2).length === 0 ? {} : { env: settings2 };
+        }
+        const out2 = mkdtempSync4(join101(tmpdir7(), "squeal-observe-"));
+        this.#out = out2;
+        const temp = tmpdir7();
+        const contains2 = `${this.paths.root}${sep18}`.startsWith(`${temp}${sep18}`);
+        const settings = { out: out2, root: this.paths.root, skip: contains2 ? [] : [temp] };
+        this.#injected = observeEnv(recorder, settings, process.env.NODE_OPTIONS);
+        return { env: this.#injected };
+      }
+      /**
+       * After `standalone()`: a project's own `env.NODE_OPTIONS` gets the
+       * recorder first. Without one, under another Squeal's recorder, a
+       * config's own value loses that recorder and every project that inherits
+       * none, from its config or the root's, gets the inherited value without it.
+       */
+      configure(vitest) {
+        if (this.#cleaned !== void 0) {
+          this.#unobserve(vitest, this.#cleaned);
+          return;
+        }
+        this.#copies = new Set(
+          instanceTempDirs(vitest).filter((dir2) => this.#out !== null && dir2.startsWith(`${this.paths.root}${sep18}`)).flatMap((dir2) => environmentsOf(vitest).map((name3) => join101(dir2, name3)))
+        );
+        const recorder = this.#recorder;
+        if (this.#out === null || !recorder) return;
+        for (const project of vitest.projects) {
+          const env = project.config.env;
+          const options = env?.NODE_OPTIONS;
+          if (env === void 0 || typeof options !== "string" || options.includes(recorder)) continue;
+          env.NODE_OPTIONS = `${recorderOption(recorder, options)} ${options}`;
+        }
+      }
+      /**
+       * Row 032-1329: a config that puts the temporary folder into the worktree is read after `start`.
+       * Vitest then copies each module it loads to `<its own folder>/<environment>/<hash>` there, under
+       * a name that no later instance has. They are no input. Only names of that form are left out: a
+       * setup can put more into the folder, such as a link to what an edit changes.
+       */
+      #dropCopies(recorded2) {
+        if (this.#copies.size === 0) return;
+        for (const { paths, direct: direct2, modules, missed } of recorded2.values()) {
+          for (const set of [paths, direct2, modules, missed]) {
+            for (const path of set) {
+              if (COPY.test(basename18(path)) && this.#copies.has(dirname51(path))) set.delete(path);
+            }
+          }
+        }
+      }
+      /**
+       * What the run's completed files were observed to read; `undefined` when not
+       * observing. `imported`: what else each of them read through imports (rows 032-609, 032-621).
+       */
+      take(completed2, imported = /* @__PURE__ */ new Map()) {
+        if (this.#out === null) return void 0;
+        const recorded2 = takeRecorded(this.#out);
+        this.#dropCopies(recorded2);
+        const plain3 = plainModules(imported.keys(), this.paths);
+        const only2 = /* @__PURE__ */ new Map();
+        for (const [file, { paths, missed, modules, other }] of imported) {
+          const entry4 = recordedFile(recorded2, file);
+          const late = /* @__PURE__ */ new Set();
+          for (const path of modules) {
+            if (!entry4.paths.has(path) && !entry4.missed.has(path) && !other.has(path) && plain3(path))
+              late.add(path);
+          }
+          if (late.size > 0) only2.set(file, late);
+          for (const path of paths) {
+            entry4.paths.add(path);
+            entry4.used.add(path);
+          }
+          for (const path of missed) entry4.missed.add(path);
+          for (const path of modules) entry4.modules.add(path);
+        }
+        return observedInputs(recorded2, completed2, this.paths).map((row2) => {
+          const late = only2.get(this.paths.toAbsolute(row2.testFile.path));
+          const computedOnly = row2.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
+          const sought = imported.get(this.paths.toAbsolute(row2.testFile.path))?.sought;
+          return {
+            ...row2,
+            ...computedOnly?.length ? { computedOnly } : {},
+            ...sought?.size ? { sought: [...sought].sort(compare) } : {}
+          };
+        });
+      }
+      /** Drops the current instance's directory. */
+      stop() {
+        if (this.#out !== null) rmSync16(this.#out, { recursive: true, force: true });
+        this.#out = null;
+        this.#injected = {};
+        this.#copies = /* @__PURE__ */ new Set();
+        this.#cleaned = void 0;
+        this.#filled.clear();
+      }
+      #unobserve(vitest, cleaned) {
+        const own2 = (env) => {
+          const options = env?.NODE_OPTIONS;
+          if (env === void 0 || typeof options !== "string") return false;
+          env.NODE_OPTIONS = ownNodeOptions(options) ?? "";
+          return true;
+        };
+        const root = own2(vitest.config.env);
+        for (const project of vitest.projects) {
+          if (own2(project.config.env) || root) continue;
+          project.config.env = { ...project.config.env, NODE_OPTIONS: cleaned };
+          this.#filled.add(project.name);
+        }
+      }
+      /**
+       * The recorder file. A build that did not copy it (`tsc` alone, which
+       * emits no `.cjs`) observes nothing and keys as with the policy off; the
+       * plugin bundles carry it in `dist/observe/` (`src/harness/build.ts`).
+       */
+      #find() {
+        if (this.#recorder === void 0) this.#recorder = observeRecorder();
+        return this.#recorder;
+      }
+      /** Enabled but impossible: the instance needs no recreate for it. */
+      #recorderMissing() {
+        return this.#recorder === null;
+      }
+    };
+  }
+});
+
 // src/runners/vitest/version.ts
 var VITEST_ADAPTER_VERSION;
 var init_version2 = __esm({
@@ -47009,12 +47341,12 @@ var init_head = __esm({
 
 // src/core/hash/hasher.ts
 import { lstat as lstat4 } from "node:fs/promises";
-import { join as join103 } from "node:path";
+import { join as join104 } from "node:path";
 function createFsHasher(root, format) {
   return {
     async stat(path) {
       try {
-        const stats = await lstat4(join103(root, path));
+        const stats = await lstat4(join104(root, path));
         if (!stats.isFile() && !stats.isSymbolicLink()) return null;
         return {
           mtimeMs: stats.mtimeMs,
@@ -47027,7 +47359,7 @@ function createFsHasher(root, format) {
         throw new Error(`squeal: cannot stat ${path} in ${root}: ${error.message}`);
       }
     },
-    hash: (path) => hashFile(join103(root, path), format),
+    hash: (path) => hashFile(join104(root, path), format),
     now: () => Date.now()
   };
 }
@@ -47479,7 +47811,7 @@ var init_dependencies = __esm({
 });
 
 // src/core/scheduler/lockfiles.ts
-import { join as join104 } from "node:path";
+import { join as join105 } from "node:path";
 var Lockfiles;
 var init_lockfiles = __esm({
   "src/core/scheduler/lockfiles.ts"() {
@@ -47522,7 +47854,7 @@ var init_lockfiles = __esm({
         const read8 = /* @__PURE__ */ new Map();
         const keys = /* @__PURE__ */ new Map();
         for (const environment of environments3) {
-          const root = environment.root === void 0 || environment.root === "" ? this.root : join104(this.root, environment.root);
+          const root = environment.root === void 0 || environment.root === "" ? this.root : join105(this.root, environment.root);
           const lockfile = await this.#find(root);
           this.#projects.set(environment.project, { root, lockfile });
           const path = lockfile?.path ?? null;
@@ -49103,7 +49435,7 @@ var init_vitest_options = __esm({
 
 // src/runners/node-test/adapter-files.ts
 import { readdirSync as readdirSync30 } from "node:fs";
-import { join as join105, relative as relative14, resolve as resolve26, sep as sep19 } from "node:path";
+import { join as join106, relative as relative14, resolve as resolve26, sep as sep20 } from "node:path";
 function projectCwd(root, project) {
   return resolve26(root, project.cwd ?? ".");
 }
@@ -49121,7 +49453,7 @@ function listTestFiles(root, project) {
     }
     for (const entry4 of entries3) {
       if (SKIPPED2.has(entry4.name)) continue;
-      const path = join105(dir2, entry4.name);
+      const path = join106(dir2, entry4.name);
       if (entry4.isDirectory()) walk7(path);
       else if (entry4.isFile()) {
         const fromCwd = slashes(relative14(cwd, path));
@@ -49129,11 +49461,11 @@ function listTestFiles(root, project) {
       }
     }
   };
-  for (const base of bases(project.include)) walk7(join105(cwd, base));
+  for (const base of bases(project.include)) walk7(join106(cwd, base));
   return found4.sort(compare);
 }
 function includesTestFile(root, project, path) {
-  const fromCwd = slashes(relative14(projectCwd(root, project), join105(root, path)));
+  const fromCwd = slashes(relative14(projectCwd(root, project), join106(root, path)));
   if (fromCwd.startsWith("../")) return false;
   return createInputMatcher(project.include)(fromCwd) && !createInputMatcher(project.exclude ?? [])(fromCwd);
 }
@@ -49153,7 +49485,7 @@ function bases(globs4) {
   );
 }
 function slashes(path) {
-  return path.split(sep19).join("/");
+  return path.split(sep20).join("/");
 }
 var SKIPPED2, GLOB;
 var init_adapter_files = __esm({
@@ -49169,7 +49501,7 @@ var init_adapter_files = __esm({
 // src/runners/node-test/adapter-environment.ts
 import { execFile as execFile8 } from "node:child_process";
 import { createHash as createHash46 } from "node:crypto";
-import { relative as relative15, sep as sep20 } from "node:path";
+import { relative as relative15, sep as sep21 } from "node:path";
 function probeNode(project, cwd) {
   const node2 = project.node ?? "node";
   return new Promise((done) => {
@@ -49216,7 +49548,7 @@ function projectEnvironment2(root, project, probe2, preloads, adapterVersion2, p
   };
 }
 function slashes2(path) {
-  return path.split(sep20).join("/");
+  return path.split(sep21).join("/");
 }
 var PROBE_TIMEOUT_MS3, PROBE, NODE_UNAVAILABLE;
 var init_adapter_environment = __esm({
@@ -55420,11 +55752,11 @@ var init_closures = __esm({
 
 // src/runners/js-graph/glob.ts
 import { readdirSync as readdirSync31 } from "node:fs";
-import { dirname as dirname51, extname as extname4, join as join106, resolve as resolve27 } from "node:path";
+import { dirname as dirname52, extname as extname4, join as join107, resolve as resolve27 } from "node:path";
 function expandGlob(glob2, importer, tsx2) {
   if (!glob2.startsWith("./") && !glob2.startsWith("../")) return null;
-  const pattern2 = resolve27(dirname51(importer), glob2);
-  const dir2 = dirname51(pattern2);
+  const pattern2 = resolve27(dirname52(importer), glob2);
+  const dir2 = dirname52(pattern2);
   if (dir2.includes("*")) return null;
   const base = pattern2.slice(dir2.length + 1);
   const ext = extname4(base);
@@ -55438,7 +55770,7 @@ function expandGlob(glob2, importer, tsx2) {
   } catch {
     return [];
   }
-  return names9.filter((name3) => matchers2.some((m) => m.test(name3))).map((name3) => join106(dir2, name3));
+  return names9.filter((name3) => matchers2.some((m) => m.test(name3))).map((name3) => join107(dir2, name3));
 }
 var ALIASED, escapeRegExp3;
 var init_glob2 = __esm({
@@ -55712,7 +56044,7 @@ var init_parse2 = __esm({
 // src/runners/js-graph/modules.ts
 import { createHash as createHash47 } from "node:crypto";
 import { readFileSync as readFileSync60 } from "node:fs";
-import { dirname as dirname52, relative as relative16, sep as sep21 } from "node:path";
+import { dirname as dirname53, relative as relative16, sep as sep22 } from "node:path";
 function sameEdges(a, b) {
   return sameSet2(a.deps, b.deps) && sameSet2(a.reads, b.reads) && sameSet2(a.candidates, b.candidates) && a.incomplete.join("\n") === b.incomplete.join("\n") && a.pairs.flat().join("\n") === b.pairs.flat().join("\n");
 }
@@ -55851,9 +56183,9 @@ var init_modules2 = __esm({
        * written bare specifier stands in for it.
        */
       installed(path, packages, builtins) {
-        if (!path.startsWith(this.root + sep21)) return false;
+        if (!path.startsWith(this.root + sep22)) return false;
         const entry4 = installedPackage(
-          path.slice(this.root.length + 1).split(sep21).join("/")
+          path.slice(this.root.length + 1).split(sep22).join("/")
         );
         if (entry4 === null) builtins.add(UNNAMED2);
         else packages.push(entry4);
@@ -55861,9 +56193,9 @@ var init_modules2 = __esm({
       }
       /** A module's directory relative to the root, `""` for the root, `null` outside it. */
       relativeDir(file) {
-        const dir2 = dirname52(file);
+        const dir2 = dirname53(file);
         if (dir2 === this.root) return "";
-        return dir2.startsWith(this.root + sep21) ? dir2.slice(this.root.length + 1).split(sep21).join("/") : null;
+        return dir2.startsWith(this.root + sep22) ? dir2.slice(this.root.length + 1).split(sep22).join("/") : null;
       }
       /** The specifiers `file` was parsed to, for a preload's hooks check. */
       specifiers(file) {
@@ -55871,7 +56203,7 @@ var init_modules2 = __esm({
       }
       /** Inside the worktree and outside every `node_modules`. */
       inWorktree(path) {
-        return path.startsWith(this.root + sep21) && !path.includes(`${sep21}node_modules${sep21}`);
+        return path.startsWith(this.root + sep22) && !path.includes(`${sep22}node_modules${sep22}`);
       }
     };
     sameSet2 = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
@@ -55918,7 +56250,7 @@ var init_preload_notes = __esm({
 });
 
 // src/runners/js-graph/graph.ts
-import { basename as basename18, join as join107, relative as relative17, sep as sep22 } from "node:path";
+import { basename as basename19, join as join108, relative as relative17, sep as sep23 } from "node:path";
 var MANIFEST2, Graph;
 var init_graph2 = __esm({
   "src/runners/js-graph/graph.ts"() {
@@ -55935,7 +56267,7 @@ var init_graph2 = __esm({
         this.chain = chain;
         this.resolver = resolver;
         this.table = new ModuleTable(root, resolver, chain.rules === "tsx");
-        this.prefix = root + sep22;
+        this.prefix = root + sep23;
       }
       root;
       cwd;
@@ -55973,7 +56305,7 @@ var init_graph2 = __esm({
       }
       invalidate(paths) {
         const structural2 = paths.some(
-          (p) => p.kind !== "change" || MANIFEST2.test(basename18(p.path)) || this.isRead(this.abs(p.path))
+          (p) => p.kind !== "change" || MANIFEST2.test(basename19(p.path)) || this.isRead(this.abs(p.path))
         );
         if (structural2) {
           this.resolver.clear();
@@ -56119,7 +56451,7 @@ var init_graph2 = __esm({
         this.preloadIncomplete = [];
         this.preloadExtra = [];
         this.outsidePreloads = [];
-        const from = join107(this.cwd, "[argv]");
+        const from = join108(this.cwd, "[argv]");
         for (const { specifier, kind, path } of this.chain.preloads) {
           const resolution = this.resolver.resolve(specifier, from, kind);
           const inside2 = resolution.path !== null && this.table.inWorktree(resolution.path);
@@ -56170,7 +56502,7 @@ var init_graph2 = __esm({
         return [...paths].map((p) => this.rel(p)).sort();
       }
       abs(path) {
-        return join107(this.root, path);
+        return join108(this.root, path);
       }
       /** Every graph path is under the root: a slice, not `path.relative` (100k calls per build). */
       rel(path) {
@@ -56256,7 +56588,7 @@ var require_CachedInputFileSystem = __commonJS({
   "node_modules/.pnpm/enhanced-resolve@5.26.0/node_modules/enhanced-resolve/lib/CachedInputFileSystem.js"(exports, module2) {
     "use strict";
     var { nextTick } = __require("process");
-    var dirname106 = (path) => {
+    var dirname107 = (path) => {
       let idx = path.length - 1;
       while (idx >= 0) {
         const char = path.charCodeAt(idx);
@@ -56681,12 +57013,12 @@ var require_CachedInputFileSystem = __commonJS({
           this.purge();
         } else if (typeof what === "string" || Buffer.isBuffer(what) || what instanceof URL || typeof what === "number") {
           const strWhat = typeof what !== "string" ? what.toString() : what;
-          this.purge(dirname106(strWhat));
+          this.purge(dirname107(strWhat));
         } else {
           const set = /* @__PURE__ */ new Set();
           for (const item of what) {
             const strItem = typeof item !== "string" ? item.toString() : item;
-            set.add(dirname106(strItem));
+            set.add(dirname107(strItem));
           }
           this.purge(set);
         }
@@ -56884,9 +57216,9 @@ var require_CachedInputFileSystem = __commonJS({
         const readlink6 = this._readlinkBackend.provide;
         this.readlink = /** @type {FileSystem["readlink"]} */
         readlink6;
-        const readlinkSync9 = this._readlinkBackend.provideSync;
+        const readlinkSync10 = this._readlinkBackend.provideSync;
         this.readlinkSync = /** @type {SyncFileSystem["readlinkSync"]} */
-        readlinkSync9;
+        readlinkSync10;
         this._realpathBackend = createBackend(
           duration2,
           this.fileSystem.realpath,
@@ -58164,7 +58496,7 @@ var require_path = __commonJS({
       }
       return posixNormalize(rootPath);
     };
-    var dirname106 = (maybePath) => {
+    var dirname107 = (maybePath) => {
       switch (getType(maybePath)) {
         case PathType.AbsoluteWin:
           return path.win32.dirname(maybePath);
@@ -58193,7 +58525,7 @@ var require_path = __commonJS({
       const fn = (maybePath) => {
         const cacheEntry = cache2.get(maybePath);
         if (cacheEntry !== void 0) return cacheEntry;
-        const result = dirname106(maybePath);
+        const result = dirname107(maybePath);
         cache2.set(maybePath, result);
         return result;
       };
@@ -58290,7 +58622,7 @@ var require_path = __commonJS({
     module2.exports.createCachedDirname = createCachedDirname;
     module2.exports.createCachedJoin = createCachedJoin;
     module2.exports.deprecatedInvalidSegmentRegEx = deprecatedInvalidSegmentRegEx;
-    module2.exports.dirname = dirname106;
+    module2.exports.dirname = dirname107;
     module2.exports.getType = getType;
     module2.exports.invalidSegmentRegEx = invalidSegmentRegEx;
     module2.exports.isFileURL = isFileURL;
@@ -59603,7 +59935,7 @@ var require_ExtensionAliasPlugin = __commonJS({
           const isAliasString = typeof alias === "string";
           const sourceBase = source2.slice(0, -extension.length);
           const relativePathBase = !useRequest && request.relativePath && request.relativePath.endsWith(extension) ? request.relativePath.slice(0, -extension.length) : null;
-          const resolve72 = (alias2, callback3, index) => {
+          const resolve73 = (alias2, callback3, index) => {
             const newValue = `${sourceBase}${alias2}`;
             const nextRequest = useRequest ? {
               ...request,
@@ -59645,11 +59977,11 @@ var require_ExtensionAliasPlugin = __commonJS({
             return callback2(null, null);
           };
           if (isAliasString) {
-            resolve72(alias, stoppingCallback);
+            resolve73(alias, stoppingCallback);
           } else if (alias.length > 1) {
-            forEachBail(alias, resolve72, stoppingCallback);
+            forEachBail(alias, resolve73, stoppingCallback);
           } else {
-            resolve72(alias[0], stoppingCallback);
+            resolve73(alias[0], stoppingCallback);
           }
         });
       }
@@ -62230,10 +62562,10 @@ var require_Resolver = __commonJS({
         * @returns {Promise<string | false>} result
         */
         (self, context2, path, request, resolveContext) => {
-          const { promise: promise2, resolve: resolve72, reject } = Promise.withResolvers();
+          const { promise: promise2, resolve: resolve73, reject } = Promise.withResolvers();
           self.resolve(context2, path, request, resolveContext, (err2, res) => {
             if (err2) reject(err2);
-            else resolve72(
+            else resolve73(
               /** @type {string | false} */
               res
             );
@@ -62249,10 +62581,10 @@ var require_Resolver = __commonJS({
         * @param {ResolveContext} resolveContext resolve context
         * @returns {Promise<string | false>} result
         */
-        (self, context2, path, request, resolveContext) => new Promise((resolve72, reject) => {
+        (self, context2, path, request, resolveContext) => new Promise((resolve73, reject) => {
           self.resolve(context2, path, request, resolveContext, (err2, res) => {
             if (err2) reject(err2);
-            else resolve72(
+            else resolve73(
               /** @type {string | false} */
               res
             );
@@ -65032,7 +65364,7 @@ var require_lib2 = __commonJS({
         fileSystem: getNodeFileSystem()
       })
     );
-    var resolve72 = (
+    var resolve73 = (
       /**
        * @param {object | string | URL} context context
        * @param {string | URL} parent parent path
@@ -65211,7 +65543,7 @@ var require_lib2 = __commonJS({
         Object.freeze(obj)
       );
     };
-    module2.exports = mergeExports(resolve72, {
+    module2.exports = mergeExports(resolve73, {
       get sync() {
         return resolveSync;
       },
@@ -65251,7 +65583,7 @@ var require_lib2 = __commonJS({
 // src/runners/js-graph/resolver.ts
 import * as fs2 from "node:fs";
 import { isBuiltin } from "node:module";
-import { dirname as dirname53, extname as extname5, join as join108, resolve as resolvePath, sep as sep23 } from "node:path";
+import { dirname as dirname54, extname as extname5, join as join109, resolve as resolvePath, sep as sep24 } from "node:path";
 function createResolver(chain, root, source2 = {}, rules = {}) {
   let fileSystem = new import_enhanced_resolve.default.CachedInputFileSystem(fs2, Number.POSITIVE_INFINITY);
   let resolvers = /* @__PURE__ */ new Map();
@@ -65299,9 +65631,9 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
   const scopeOf2 = (dir2) => {
     let found4 = scopes2.get(dir2);
     if (found4 === void 0) {
-      const manifest = join108(dir2, "package.json");
+      const manifest = join109(dir2, "package.json");
       const text5 = readText3(manifest);
-      const parent2 = dirname53(dir2);
+      const parent2 = dirname54(dir2);
       if (text5 !== null) {
         const type = parseJsonc(text5)?.type;
         found4 = {
@@ -65318,8 +65650,8 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
   const tsconfigFor = (dir2) => {
     let found4 = tsconfigs.get(dir2);
     if (found4 === void 0) {
-      const here2 = join108(dir2, "tsconfig.json");
-      const parent2 = dirname53(dir2);
+      const here2 = join109(dir2, "tsconfig.json");
+      const parent2 = dirname54(dir2);
       found4 = exists3(here2) ? here2 : dir2 === root || parent2 === dir2 ? null : tsconfigFor(parent2);
       tsconfigs.set(dir2, found4);
     }
@@ -65351,13 +65683,13 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
     }
     return resolver;
   };
-  const inDependency = (dir2) => `${dir2}${sep23}`.includes(NODE_MODULES3);
+  const inDependency = (dir2) => `${dir2}${sep24}`.includes(NODE_MODULES3);
   function inWorktree2(path) {
-    return path.startsWith(root + sep23) && !path.includes(NODE_MODULES3) && !path.endsWith(NODE_MODULES_DIR);
+    return path.startsWith(root + sep24) && !path.includes(NODE_MODULES3) && !path.endsWith(NODE_MODULES_DIR);
   }
   return {
     resolve(specifier, importer, kind) {
-      const from = dirname53(importer);
+      const from = dirname54(importer);
       const key5 = `${from}\0${kind}\0${specifier}`;
       let resolution = resolutions.get(key5);
       if (resolution === void 0) {
@@ -65369,7 +65701,7 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
     moduleFormat(file) {
       if (COMMONJS.test(file)) return { format: "commonjs", manifest: null };
       if (MODULE.test(file)) return { format: "module", manifest: null };
-      return scopeOf2(dirname53(file));
+      return scopeOf2(dirname54(file));
     },
     release() {
       fileSystem.purge();
@@ -65442,8 +65774,8 @@ var init_resolver = __esm({
       ".cjs": [".cts", ".cjs"]
     };
     NODE_REQUIRE_EXTENSIONS = [".js", ".json", ".node", ".ts", ".cts", ".mts"];
-    NODE_MODULES3 = `${sep23}node_modules${sep23}`;
-    NODE_MODULES_DIR = `${sep23}node_modules`;
+    NODE_MODULES3 = `${sep24}node_modules${sep24}`;
+    NODE_MODULES_DIR = `${sep24}node_modules`;
     COMMONJS = /\.c[jt]s$/;
     MODULE = /\.m[jt]s$/;
     BUILTIN = { path: null, builtin: true, reads: [], candidates: [], pair: null };
@@ -65498,9 +65830,9 @@ var init_graph3 = __esm({
 // src/runners/node-test/run/coverage.ts
 import { existsSync as existsSync43, mkdtempSync as mkdtempSync6, readdirSync as readdirSync32, rmSync as rmSync18, symlinkSync as symlinkSync2 } from "node:fs";
 import { tmpdir as tmpdir9 } from "node:os";
-import { join as join109 } from "node:path";
+import { join as join110 } from "node:path";
 function coverageDir(logDir, index) {
-  return join109(logDir, `cov-${index}`);
+  return join110(logDir, `cov-${index}`);
 }
 function coverageEnv(dir2, link2, covering = true) {
   if (!makeLogDir(dir2)) return {};
@@ -65514,10 +65846,10 @@ function coveragePayloads(logDir, files7, completed2) {
   for (const [index, testFile] of files7.entries()) {
     const dir2 = coverageDir(logDir, index);
     const payload = done.has(`${testFile.project}\0${testFile.path}`) ? ownPayload(dir2) : null;
-    const children = join109(dir2, CHILDREN2);
+    const children = join110(dir2, CHILDREN2);
     const kept6 = payload !== null && existsSync43(children);
     for (const name3 of listed9(dir2)) {
-      const path = join109(dir2, name3);
+      const path = join110(dir2, name3);
       if (path === payload || kept6 && path === children) continue;
       rmSync18(path, { force: true, recursive: name3 === CHILDREN2 });
     }
@@ -65530,7 +65862,7 @@ function ownPayload(dir2) {
   const pids3 = names9.flatMap((name3) => OWN2.exec(name3)?.[1] ?? []);
   if (pids3.length !== 1) return null;
   const own2 = names9.filter((name3) => MAIN_THREAD.exec(name3)?.[1] === pids3[0]);
-  return own2.length === 1 && own2[0] !== void 0 ? join109(dir2, own2[0]) : null;
+  return own2.length === 1 && own2[0] !== void 0 ? join110(dir2, own2[0]) : null;
 }
 function listed9(dir2) {
   return existsSync43(dir2) ? readdirSync32(dir2) : [];
@@ -65544,8 +65876,8 @@ var init_coverage4 = __esm({
       #folder = null;
       /** The link of the run's file `index`. */
       at(index) {
-        this.#folder ??= mkdtempSync6(join109(tmpdir9(), "squeal-coverage-"));
-        return join109(this.#folder, `cov-${index}`);
+        this.#folder ??= mkdtempSync6(join110(tmpdir9(), "squeal-coverage-"));
+        return join110(this.#folder, `cov-${index}`);
       }
       remove() {
         if (this.#folder !== null) rmSync18(this.#folder, { recursive: true, force: true });
@@ -65596,7 +65928,7 @@ var init_signature = __esm({
 // src/runners/node-test/run/reads.ts
 import { mkdirSync as mkdirSync24 } from "node:fs";
 import { tmpdir as tmpdir10 } from "node:os";
-import { join as join110, sep as sep24 } from "node:path";
+import { join as join111, sep as sep25 } from "node:path";
 var NodeTestReads;
 var init_reads = __esm({
   "src/runners/node-test/run/reads.ts"() {
@@ -65617,7 +65949,7 @@ var init_reads = __esm({
       static start(root, logDir) {
         const recorder = observeRecorder();
         if (recorder === null) return null;
-        const out2 = join110(logDir, "reads");
+        const out2 = join111(logDir, "reads");
         mkdirSync24(out2, { recursive: true });
         return new _NodeTestReads(recorder, out2, root);
       }
@@ -65626,7 +65958,7 @@ var init_reads = __esm({
         const options = env.NODE_OPTIONS?.trim() ?? "";
         const option = recorderOption(this.recorder, options);
         const temp = tmpdir10();
-        const skip = `${this.root}${sep24}`.startsWith(`${temp}${sep24}`) ? [] : [temp];
+        const skip = `${this.root}${sep25}`.startsWith(`${temp}${sep25}`) ? [] : [temp];
         const settings = { out: this.out, root: this.root, skip, file: absolute };
         return {
           ...env,
@@ -65643,8 +65975,8 @@ var init_reads = __esm({
 });
 
 // src/runners/node-test/run/run.ts
-import { readdirSync as readdirSync33, readFileSync as readFileSync61, realpathSync as realpathSync19, writeFileSync as writeFileSync16 } from "node:fs";
-import { join as join111, relative as relative18, sep as sep25 } from "node:path";
+import { readdirSync as readdirSync33, readFileSync as readFileSync61, realpathSync as realpathSync19, writeFileSync as writeFileSync17 } from "node:fs";
+import { join as join112, relative as relative18, sep as sep26 } from "node:path";
 async function runNodeTest(options) {
   const started2 = performance.now();
   const runtime = options.runtime ?? nodeTestRuntime();
@@ -65662,7 +65994,7 @@ async function runNodeTest(options) {
   const reads2 = options.observeIgnored ? NodeTestReads.start(options.root, options.logDir) : null;
   const runs2 = options.files.map((testFile, index) => {
     const absolute = toAbsolute(options.root, testFile.path);
-    const arg = relative18(cwd, absolute).split(sep25).join("/");
+    const arg = relative18(cwd, absolute).split(sep26).join("/");
     const args2 = [
       "--enable-source-maps",
       "--require",
@@ -65670,7 +66002,7 @@ async function runNodeTest(options) {
       ...options.project.argv,
       "--test",
       `--test-reporter=${runtime.reporter}`,
-      `--test-reporter-destination=${join111(options.logDir, `events-${index}.ndjson`)}`,
+      `--test-reporter-destination=${join112(options.logDir, `events-${index}.ndjson`)}`,
       arg
     ];
     const covering = options.covered?.(testFile) ?? false;
@@ -65713,10 +66045,10 @@ async function runNodeTest(options) {
           env: {
             ...reads2 === null ? env : reads2.env(env, run8.absolute),
             ...run8.coverage === null ? {} : coverageEnv(run8.coverage, links.at(run8.index), run8.covering),
-            SQUEAL_NODE_TEST_GRAPH: join111(options.logDir, `graph-${run8.index}`)
+            SQUEAL_NODE_TEST_GRAPH: join112(options.logDir, `graph-${run8.index}`)
           },
-          stdout: join111(options.logDir, `stdout-${run8.index}.log`),
-          stderr: join111(options.logDir, `stderr-${run8.index}.log`),
+          stdout: join112(options.logDir, `stdout-${run8.index}.log`),
+          stderr: join112(options.logDir, `stderr-${run8.index}.log`),
           ...options.idleIo === true ? { idleIo: true } : {}
         });
       },
@@ -65760,7 +66092,7 @@ async function runNodeTest(options) {
     const outside2 = closure.outside.filter((path) => path !== reporter);
     return [{ ...closure, outside: outside2 }];
   });
-  writeRunLog2(options.logDir, { node: node2, cwd, runs: runs2, report: report4 });
+  writeRunLog3(options.logDir, { node: node2, cwd, runs: runs2, report: report4 });
   if (reads2 === null) return { report: report4, observed: observed3 };
   return { report: report4, observed: observed3, reads: reads2.take(report4.completedFiles, paths) };
 }
@@ -65792,7 +66124,7 @@ function describeExit3(exit2, node2) {
 }
 function readEvents2(logDir, index) {
   try {
-    return parseEvents(readFileSync61(join111(logDir, `events-${index}.ndjson`), "utf8"));
+    return parseEvents(readFileSync61(join112(logDir, `events-${index}.ndjson`), "utf8"));
   } catch {
     return [];
   }
@@ -65807,9 +66139,9 @@ function signed(built, run8) {
 }
 function graphs(logDir, index) {
   const prefix = `graph-${index}-`;
-  return readdirSync33(logDir).filter((name3) => name3.startsWith(prefix) && name3.endsWith(".ndjson")).map((name3) => readFileSync61(join111(logDir, name3), "utf8"));
+  return readdirSync33(logDir).filter((name3) => name3.startsWith(prefix) && name3.endsWith(".ndjson")).map((name3) => readFileSync61(join112(logDir, name3), "utf8"));
 }
-function writeRunLog2(logDir, log) {
+function writeRunLog3(logDir, log) {
   const files7 = log.runs.map((r) => ({
     testFile: r.testFile.path,
     command: [log.node, ...r.args],
@@ -65818,10 +66150,10 @@ function writeRunLog2(logDir, log) {
     signalled: r.signalled
   }));
   const text5 = JSON.stringify({ cwd: log.cwd, files: files7, report: log.report }, null, 2);
-  writeFileSync16(join111(logDir, "run.json"), `${text5}
+  writeFileSync17(join112(logDir, "run.json"), `${text5}
 `);
 }
-var init_run3 = __esm({
+var init_run4 = __esm({
   "src/runners/node-test/run/run.ts"() {
     "use strict";
     init_compile_cache();
@@ -65845,7 +66177,7 @@ var init_run3 = __esm({
 });
 
 // src/runners/node-test/adapter-project.ts
-import { basename as basename19, join as join112 } from "node:path";
+import { basename as basename20, join as join113 } from "node:path";
 async function openProject(context2) {
   const { project, root, cwd, options, note } = context2;
   const ref3 = (path) => ({ project: project.name, path });
@@ -65958,7 +66290,7 @@ async function openProject(context2) {
       if (!probe2.ok) return unavailable2(`${context2.label}: ${probe2.error}`);
       const env = childEnvOf(options, runOptions.childEnv);
       const covered = coverage.covered(graph, files7);
-      const logDir = join112(runOptions.logDir, "node-test", encodeURIComponent(project.name));
+      const logDir = join113(runOptions.logDir, "node-test", encodeURIComponent(project.name));
       const {
         report: ran,
         observed: seen2,
@@ -66046,7 +66378,7 @@ function loaderThreadNotes(project) {
 }
 function bareNote(seen2, named5, declared) {
   const found4 = seen2.filter(
-    ({ testFile, paths }) => paths.every((p) => p === testFile.path || MANIFEST2.test(basename19(p)))
+    ({ testFile, paths }) => paths.every((p) => p === testFile.path || MANIFEST2.test(basename20(p)))
   ).map((c) => c.testFile.path).filter((path) => !named5.has(path) && !declared(path));
   if (found4.length === 0) return null;
   for (const path of found4) named5.add(path);
@@ -66086,7 +66418,7 @@ var init_adapter_project = __esm({
     init_graph3();
     init_recorders2();
     init_coverage4();
-    init_run3();
+    init_run4();
     init_traits2();
     NAMED_INCOMPLETE = 3;
     NODE_TEST_LANE = "node-test";
@@ -66109,7 +66441,7 @@ __export(adapter_exports, {
   createNodeTestAdapter: () => createNodeTestAdapter
 });
 import { realpathSync as realpathSync20, statSync as statSync33 } from "node:fs";
-import { relative as relative19, sep as sep26 } from "node:path";
+import { relative as relative19, sep as sep27 } from "node:path";
 async function createNodeTestAdapter(project, options) {
   const root = realpathSync20(options.root);
   const cwd = projectCwd(root, project);
@@ -66190,7 +66522,7 @@ function isDirectory2(path) {
   }
 }
 function slashes3(path) {
-  return path.split(sep26).join("/");
+  return path.split(sep27).join("/");
 }
 var init_adapter = __esm({
   "src/runners/node-test/adapter.ts"() {
@@ -66205,15 +66537,15 @@ var init_adapter = __esm({
 
 // src/runners/vitest/public-files.ts
 import { existsSync as existsSync44 } from "node:fs";
-import { join as join113 } from "node:path";
+import { join as join114 } from "node:path";
 function isPublic({ config }, file) {
-  return config.publicDir !== "" && file.startsWith(join113(config.publicDir, "/"));
+  return config.publicDir !== "" && file.startsWith(join114(config.publicDir, "/"));
 }
 async function invalidatePublic(vitest, paths) {
   for (const server of new Set(vitest.projects.map((project) => project.vite))) {
     const { publicDir, root } = server.config;
     if (publicDir === "") continue;
-    const inRoot2 = join113(root, "/").length - 1;
+    const inRoot2 = join114(root, "/").length - 1;
     const shared2 = /* @__PURE__ */ new Set();
     for (const { abs, kind } of paths) {
       if (isPublic(server, abs)) {
@@ -66224,9 +66556,9 @@ async function invalidatePublic(vitest, paths) {
         }
         vitest.invalidateFile(url2);
       }
-      if (kind === "change" || !abs.startsWith(join113(root, "/"))) continue;
+      if (kind === "change" || !abs.startsWith(join114(root, "/"))) continue;
       const url = abs.slice(inRoot2);
-      if (hasModule(server, url) || existsSync44(join113(publicDir, url))) shared2.add(url);
+      if (hasModule(server, url) || existsSync44(join114(publicDir, url))) shared2.add(url);
     }
     if (shared2.size > 0) forget(server, shared2);
   }
@@ -66279,7 +66611,7 @@ var init_public_files = __esm({
 
 // src/runners/vitest/related-walk.ts
 import { existsSync as existsSync45 } from "node:fs";
-import { join as join114 } from "node:path";
+import { join as join115 } from "node:path";
 function sharedDependencies(listed17, changed2) {
   const projects2 = /* @__PURE__ */ new Map();
   const reached2 = new Set(changed2);
@@ -66333,7 +66665,7 @@ async function importedBy(project, file) {
   if (!transformed) return [];
   const urls = [...transformed.deps ?? [], ...transformed.dynamicDeps ?? []];
   return urls.map(
-    (url) => url.startsWith("/@fs/") ? url.slice(process.platform === "win32" ? 5 : 4) : join114(project.config.root, url)
+    (url) => url.startsWith("/@fs/") ? url.slice(process.platform === "win32" ? 5 : 4) : join115(project.config.root, url)
   );
 }
 var NOTHING;
@@ -66506,7 +66838,7 @@ var init_unlisted = __esm({
 // src/runners/vitest/stale.ts
 import { existsSync as existsSync47, readFileSync as readFileSync63 } from "node:fs";
 import { isBuiltin as isBuiltin2 } from "node:module";
-import { basename as basename20, dirname as dirname54, join as join115 } from "node:path";
+import { basename as basename21, dirname as dirname55, join as join116 } from "node:path";
 async function invalidateStructural(vitest, paths, asked, note) {
   asked.forget(
     paths.map((p) => p.abs),
@@ -66546,7 +66878,7 @@ function forgetTypecheckFiles(project) {
 }
 async function dropPackageData(vitest, manifest, kind) {
   const event2 = kind === "add" ? "create" : kind === "delete" ? "delete" : "update";
-  const dir2 = dirname54(manifest);
+  const dir2 = dirname55(manifest);
   for (const project of vitest.projects) {
     for (const environment of Object.values(project.vite.environments)) {
       await environment.pluginContainer.watchChange(manifest, { event: event2 });
@@ -66585,13 +66917,13 @@ function staleTransforms(vitest, added, deleted, manifests = []) {
     for (const environment of Object.values(project.vite.environments)) {
       const extensions = environment.config.resolve.extensions;
       const targets3 = new Set(deleted);
-      const scopes2 = [...added, ...deleted, ...manifests].filter(isPackageJson).map((p) => `${dirname54(p)}/`);
+      const scopes2 = [...added, ...deleted, ...manifests].filter(isPackageJson).map((p) => `${dirname55(p)}/`);
       const directories = [...scopes2];
       for (const path of added) {
         const bases5 = resolutionBases(path, extensions);
         for (const base of bases5) {
           for (const candidate2 of resolutionCandidates(base, extensions)) targets3.add(candidate2);
-          if (base !== dirname54(path)) directories.push(`${base}/`);
+          if (base !== dirname55(path)) directories.push(`${base}/`);
         }
         for (const dir2 of entryDirectories(path, bases5, project.config.root)) {
           directories.push(`${dir2}/`);
@@ -66621,10 +66953,10 @@ function staleTransforms(vitest, added, deleted, manifests = []) {
 }
 function entryDirectories(path, bases5, root) {
   const found4 = [];
-  for (let dir2 = dirname54(path); dir2.startsWith(`${root}/`); dir2 = dirname54(dir2)) {
-    const manifest = join115(dir2, "package.json");
+  for (let dir2 = dirname55(path); dir2.startsWith(`${root}/`); dir2 = dirname55(dir2)) {
+    const manifest = join116(dir2, "package.json");
     if (!existsSync47(manifest)) continue;
-    const named5 = packageEntries(manifest).map((entry4) => join115(dir2, entry4).replace(/\/+$/, ""));
+    const named5 = packageEntries(manifest).map((entry4) => join116(dir2, entry4).replace(/\/+$/, ""));
     if (named5.some((entry4) => bases5.includes(entry4))) found4.push(dir2);
   }
   return found4;
@@ -66695,7 +67027,7 @@ var init_stale = __esm({
       "funding",
       "private"
     ]);
-    isPackageJson = (path) => basename20(path) === "package.json";
+    isPackageJson = (path) => basename21(path) === "package.json";
     FALLBACK_NOTE = "vitest adapter: this Vite keeps no `invalidationState` on its module nodes, so every add or delete invalidates every cached transform; `affected` after one costs a cold walk (spec 001 D4)";
   }
 });
@@ -66703,7 +67035,7 @@ var init_stale = __esm({
 // src/runners/vitest/stamp.ts
 import { createHash as createHash48 } from "node:crypto";
 import { lstat as lstat5, readFile as readFile9 } from "node:fs/promises";
-import { dirname as dirname55 } from "node:path";
+import { dirname as dirname56 } from "node:path";
 function changedBefore(stat11, at2) {
   const wholeSeconds2 = stat11.ctimeMs % 1e3 === 0 && stat11.mtimeMs % 1e3 === 0;
   return stat11.ctimeMs < at2 - (wholeSeconds2 ? RACY_WINDOW_MS : COARSE_TICK_MS);
@@ -66732,10 +67064,10 @@ async function statOrNull(file) {
   }
 }
 function missingSince(file, at2) {
-  let dir2 = dirname55(file);
+  let dir2 = dirname56(file);
   let stat11 = lstatOrNull(dir2);
-  while (stat11 === null && dir2 !== dirname55(dir2)) {
-    dir2 = dirname55(dir2);
+  while (stat11 === null && dir2 !== dirname56(dir2)) {
+    dir2 = dirname56(dir2);
     stat11 = lstatOrNull(dir2);
   }
   return stat11?.isDirectory() === true && changedBefore({ ...stat11, inode: stat11.ino }, at2);
@@ -67118,12 +67450,12 @@ var init_asked_imports = __esm({
       attach(vitest) {
         for (const { pluginContainer } of environments(vitest)) {
           if (this.#containers.has(pluginContainer)) continue;
-          const resolve72 = pluginContainer.resolveId.bind(pluginContainer);
+          const resolve73 = pluginContainer.resolveId.bind(pluginContainer);
           const asked = /* @__PURE__ */ new Map();
           const urls = /* @__PURE__ */ new Map();
-          this.#containers.set(pluginContainer, { resolve: resolve72, asked, urls });
+          this.#containers.set(pluginContainer, { resolve: resolve73, asked, urls });
           const kept6 = (id, importer, ...rest2) => {
-            const answer4 = resolve72(id, importer, ...rest2);
+            const answer4 = resolve73(id, importer, ...rest2);
             const question = { id, importer, rest: rest2, answer: answer4.then(leadsTo, () => null) };
             const file = importer === void 0 ? null : importing(importer, this.paths);
             if (importer === void 0) urls.set(id, question);
@@ -67179,306 +67511,9 @@ var init_asked_imports = __esm({
   }
 });
 
-// src/runners/vitest/empty-closed.ts
-async function closeEmptied(vitest) {
-  const targets3 = await Promise.resolve(vitest).then(closedTargets).catch(() => []);
-  await vitest.close();
-  await Promise.resolve(targets3).then(emptyClosed).catch(() => 0);
-}
-function closedTargets(vitest) {
-  const listed17 = Array.isArray(vitest.projects) ? vitest.projects : [];
-  const projects2 = /* @__PURE__ */ new Set([vitest.getRootProject(), ...listed17]);
-  const servers2 = /* @__PURE__ */ new Set([vitest.vite, ...[...projects2].map((project) => project.vite)]);
-  const environments3 = [...servers2].flatMap((server) => Object.values(server?.environments ?? {}));
-  const targets3 = [...environments3, ...servers2, ...projects2, vitest.logger, vitest];
-  return [...new Set(targets3)].filter((t) => typeof t === "object" && t !== null);
-}
-function emptyClosed(targets3) {
-  for (const target of targets3) {
-    for (const key5 of Reflect.ownKeys(target)) Reflect.deleteProperty(target, key5);
-  }
-  return targets3.length;
-}
-var init_empty_closed = __esm({
-  "src/runners/vitest/empty-closed.ts"() {
-    "use strict";
-  }
-});
-
-// src/runners/vitest/run.ts
-import { writeFileSync as writeFileSync17 } from "node:fs";
-import { join as join116 } from "node:path";
-function cancelled(reason3) {
-  const known4 = typeof reason3 === "string" && Object.hasOwn(CANCEL_CAUSES, reason3);
-  return known4 ? `${CANCELLED}: ${CANCEL_CAUSES[reason3]}` : CANCELLED;
-}
-async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce) {
-  if (signal4?.aborted) {
-    const failure3 = cancelled(signal4.reason);
-    collector.note(failure3);
-    return { end: "completed", failure: failure3, hung: false };
-  }
-  const run8 = vitest.runTestSpecifications([...specs]).then(
-    () => ({ end: "completed", failure: null, hung: false }),
-    (error) => ({
-      end: "crashed",
-      failure: describeError(error),
-      hung: false,
-      rejected: { error }
-    })
-  );
-  if (timeoutMs === null && signal4 === void 0) return run8;
-  const first3 = await settleOrStop(run8, timeoutMs, signal4);
-  if (first3 !== "timeout" && first3 !== "abort") return first3;
-  collector.cancelRequested = true;
-  const timedOut2 = first3 === "timeout";
-  const reason3 = timedOut2 ? TIMEOUT_REASON : CANCEL_REASON;
-  const failure2 = timedOut2 ? `run exceeded timeoutMs (${timeoutMs} ms)` : cancelled(signal4?.reason);
-  if (!timedOut2) collector.note(failure2);
-  const keeps2 = !timedOut2 && signal4?.reason === "step-down";
-  const keepsWhole = keeps2 ? { keepsWhole: true } : {};
-  const stopped2 = (execution) => timedOut2 ? {
-    end: "timed-out",
-    failure: failure2,
-    hung: false,
-    ...execution.rejected === void 0 ? {} : { rejected: execution.rejected }
-  } : { ...execution, failure: execution.failure ?? failure2, ...keepsWhole };
-  cancel(vitest, collector, reason3);
-  const graceful = await settleWithin(run8, GRACE_BEFORE_FORCE_MS);
-  if (graceful) return stopped2(graceful);
-  const env = vitest.config.env ?? {};
-  const failed7 = (error) => collector.note(`beforeForce: ${describeError(error)}`);
-  const reading = new Promise((done) => done(beforeForce?.(env))).catch(failed7);
-  await settleWithin(reading, BEFORE_FORCE_MS);
-  cancel(vitest, collector, reason3);
-  const forced2 = await settleWithin(run8, GRACE_AFTER_FORCE_MS);
-  if (forced2) return stopped2(forced2);
-  return {
-    end: timedOut2 ? "timed-out" : "completed",
-    failure: `${failure2}; workers did not stop`,
-    hung: true,
-    ...keepsWhole
-  };
-}
-async function settleOrStop(run8, timeoutMs, signal4) {
-  let timer;
-  let onAbort;
-  const stop2 = new Promise((resolve72) => {
-    if (timeoutMs !== null) timer = setTimeout(() => resolve72("timeout"), timeoutMs);
-    onAbort = () => resolve72("abort");
-    signal4?.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([run8, stop2]);
-  } finally {
-    clearTimeout(timer);
-    if (onAbort) signal4?.removeEventListener("abort", onAbort);
-  }
-}
-function cancel(vitest, collector, reason3) {
-  vitest.cancelCurrentRun(reason3).catch((error) => collector.note(`cancelCurrentRun failed: ${describeError(error)}`));
-}
-function abandon(vitest, collector) {
-  vitest.close().catch(
-    (error) => collector.note(`close() of an abandoned instance failed: ${describeError(error)}`)
-  );
-}
-async function settleWithin(promise2, ms2) {
-  let timer;
-  const timeout = new Promise((resolve72) => {
-    timer = setTimeout(() => resolve72(null), ms2);
-  });
-  try {
-    return await Promise.race([promise2, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function buildReport(collector, execution, durationMs2) {
-  const unattributed = unattributedErrors(collector);
-  const end2 = unattributed.length > 0 ? "crashed" : execution.end;
-  const failure2 = [
-    ...execution.failure === null ? [] : [execution.failure],
-    ...unattributed.map((e) => `unhandled error outside any test file: ${errorText3(e)}`)
-  ].join("\n");
-  const completed2 = end2 === "crashed" ? [] : [...collector.modules.values()].filter((m) => endedInTime(m) || execution.keepsWhole === true && endedWhole(m)).map((m) => m.ref).sort(compareRefs);
-  const completedKeys = new Set(completed2.map(refKey));
-  const started2 = startedProjects(collector);
-  const errors = /* @__PURE__ */ new Map();
-  const addErrors = (ref3, list3) => {
-    if (list3.length === 0) return;
-    const existing2 = errors.get(refKey(ref3))?.errors ?? [];
-    errors.set(refKey(ref3), { testFile: ref3, errors: [...existing2, ...list3] });
-  };
-  for (const module2 of collector.modules.values()) {
-    if (completedKeys.has(refKey(module2.ref))) {
-      addErrors(
-        module2.ref,
-        module2.errors.map((e) => toCheckError3(e, collector.paths))
-      );
-    }
-  }
-  for (const error of collector.unhandledErrors) {
-    const rel2 = owner(error, collector);
-    for (const ref3 of completed2.filter((r) => r.path === rel2)) {
-      addErrors(ref3, [toCheckError3(error, collector.paths)]);
-    }
-  }
-  return {
-    end: end2,
-    durationMs: durationMs2,
-    completedFiles: completed2,
-    results: collector.results.filter((r) => completedKeys.has(refKey(r.ref))).sort((a, b) => compareRefs(a.ref, b.ref)).map((r) => r.result),
-    fileErrors: [...errors.values()].sort((a, b) => compareRefs(a.testFile, b.testFile)),
-    failure: failure2 === "" ? null : collector.paths.relativizeText(failure2),
-    fileDurations: [...collector.modules.values()].filter((m) => completedKeys.has(refKey(m.ref)) && m.durationMs !== null).sort((a, b) => compareRefs(a.ref, b.ref)).map((m) => ({ testFile: m.ref, durationMs: m.durationMs ?? 0 })),
-    ...started2.length === 0 ? {} : { startedProjects: started2 },
-    ...focusedOf2(collector, completed2)
-  };
-}
-function unattributedErrors(collector) {
-  return collector.unhandledErrors.filter((e) => owner(e, collector) === null);
-}
-function focusedOf2(collector, completed2) {
-  const focused = completed2.flatMap((ref3) => {
-    const count4 = collector.focused.get(refKey(ref3));
-    return count4 === void 0 ? [] : [count4];
-  });
-  return focused.length === 0 ? {} : { focused };
-}
-function startedProjects(collector) {
-  if (collector.queued === 0) return [];
-  return [...new Set([...collector.requested].map((ref3) => ref3.project))].sort(compare);
-}
-function owner(error, collector) {
-  const path = typeof error.VITEST_TEST_PATH === "string" ? error.VITEST_TEST_PATH : null;
-  return path === null ? null : collector.paths.toRelative(path);
-}
-function writeRunLog3(options, collector, report4) {
-  if (!makeLogDir(options.logDir)) return;
-  const header2 = [
-    `squeal vitest run ${options.runId}`,
-    `end: ${report4.end}${report4.failure ? ` (${report4.failure})` : ""}, ${report4.durationMs} ms`,
-    ""
-  ];
-  const logFile = join116(options.logDir, "vitest.log");
-  writeFileSync17(logFile, `${[...header2, ...collector.log].join("\n")}
-`);
-  collector.logFile = logFile;
-  writeFileSync17(join116(options.logDir, "report.json"), runLogJson({ runId: options.runId }, report4));
-}
-function describeError(error) {
-  return error instanceof Error ? error.stack ?? error.message : String(error);
-}
-var GRACE_BEFORE_FORCE_MS, GRACE_AFTER_FORCE_MS, BEFORE_FORCE_MS, TIMEOUT_REASON, CANCEL_REASON, CANCELLED, CANCEL_CAUSES;
-var init_run4 = __esm({
-  "src/runners/vitest/run.ts"() {
-    "use strict";
-    init_compare();
-    init_log_dir();
-    init_run_summary();
-    init_reporter();
-    init_results4();
-    GRACE_BEFORE_FORCE_MS = 1e3;
-    GRACE_AFTER_FORCE_MS = 5e3;
-    BEFORE_FORCE_MS = 500;
-    TIMEOUT_REASON = "squeal-timeout";
-    CANCEL_REASON = "squeal-cancel";
-    CANCELLED = "run cancelled";
-    CANCEL_CAUSES = {
-      supersession: "the revisions during it changed an input of every file that had not ended",
-      backlog: "an edit arrived during a backlog tier",
-      yield: "it yielded to an edit's work, a promoted file or a runner part waiting for it",
-      stop: "squeal stop",
-      "step-down": "the daemon stepped down for newer hooks",
-      hold: "squeal hold"
-    };
-  }
-});
-
-// src/runners/vitest/broken.ts
-import { sep as sep27 } from "node:path";
-function instanceTempDirs(vitest) {
-  const root = vitest._tmpDir;
-  const dirs = vitest.projects.map((p) => p.tmpDir);
-  if (typeof root === "string") dirs.push(root);
-  return [...new Set(dirs)];
-}
-function runnerFailure(collector, files7) {
-  const errors = [
-    ...[...collector.modules.values()].flatMap((m) => m.errors),
-    ...collector.unhandledErrors
-  ];
-  const error = errors.find((e) => isRunnerFailure(e, files7));
-  return error === void 0 ? null : errorText3(error).split("\n")[0] ?? "";
-}
-function closeBroken(vitest, collector, broken) {
-  return closeCrashed(
-    vitest,
-    collector,
-    `the Vitest instance failed to load modules and is recreated: ${broken}`
-  );
-}
-async function closeCrashed(vitest, collector, failure2) {
-  await closeEmptied(vitest).catch(
-    (error) => collector.note(`close() of a broken instance failed: ${String(error)}`)
-  );
-  return { end: "crashed", failure: failure2, hung: false };
-}
-async function retireCrashed(vitest, collector) {
-  const failed7 = (error) => collector.note(`close() of the crashed instance failed: ${String(error)}`);
-  const closed = await settleWithin(
-    closeEmptied(vitest).then(() => true, failed7),
-    CRASH_CLOSE_MS
-  );
-  collector.note(closed === null ? UNSETTLED : RETIRED);
-}
-function isRunnerFailure(error, files7) {
-  const text5 = `${error.message ?? ""}
-${error.stack ?? ""}`;
-  if (isMissingFile(error) && mentionedPaths(text5).some((p) => underAny(p, files7.tempDirs))) {
-    return true;
-  }
-  const top2 = topFrame(error.stack ?? "");
-  if (top2 === null || !isModuleRunner(top2)) return false;
-  return !mentionedPaths(text5).some(
-    (p) => files7.paths.isProjectFile(p) && !underAny(p, files7.tempDirs)
-  );
-}
-function isMissingFile(error) {
-  return error.code === "ENOENT" || /^ENOENT\b/.test(error.message ?? "");
-}
-function isModuleRunner(file) {
-  return file.split(sep27).join("/").endsWith("/vite/dist/node/module-runner.js");
-}
-function mentionedPaths(text5) {
-  const found4 = text5.matchAll(/(?:file:\/\/)?(\/[^\s'"`()[\]]+)/g);
-  return [...found4].map((m) => (m[1] ?? "").replace(/(?::\d+)+$/, ""));
-}
-function topFrame(stack) {
-  const line = stack.split("\n").find((l) => /^\s*at\s/.test(l));
-  return line === void 0 ? null : mentionedPaths(line)[0] ?? null;
-}
-function underAny(path, dirs) {
-  return dirs.some((dir2) => path === dir2 || path.startsWith(`${dir2}${sep27}`));
-}
-var CRASH_CLOSE_MS, CRASHED, RETIRED, UNSETTLED;
-var init_broken = __esm({
-  "src/runners/vitest/broken.ts"() {
-    "use strict";
-    init_empty_closed();
-    init_reporter();
-    init_run4();
-    CRASH_CLOSE_MS = 5e3;
-    CRASHED = "the run crashed on an error outside any test file";
-    RETIRED = `${CRASHED}: the instance is closed; the next run starts a new one`;
-    UNSETTLED = `${CRASHED}: the instance's close did not settle within ${CRASH_CLOSE_MS} ms and is left to finish; the next run starts a new one`;
-  }
-});
-
 // src/runners/vitest/config-stamps.ts
 import { readdir as readdir6 } from "node:fs/promises";
-import { basename as basename21, dirname as dirname56, join as join117 } from "node:path";
+import { basename as basename22, dirname as dirname57, join as join117 } from "node:path";
 async function rootInputs(paths) {
   const entries3 = await readdir6(paths.root, { withFileTypes: true });
   return entries3.filter((e) => e.isFile() && ROOT_INPUT.test(e.name)).map((e) => join117(paths.root, e.name));
@@ -67508,7 +67543,7 @@ var init_config_stamps = __esm({
         await mapConcurrent([...files7], async (file) => {
           const hashedAt = now();
           const read8 = await readStamp(file, true).catch((error) => {
-            if (!/^\.env(?:\.|$)/.test(basename21(file))) throw error;
+            if (!/^\.env(?:\.|$)/.test(basename22(file))) throw error;
             deferred.set(file, error);
             return null;
           });
@@ -67524,7 +67559,7 @@ var init_config_stamps = __esm({
         if (since === void 0) return loaded;
         const at2 = previous ? this.takenAt : since;
         for (const file of files7) {
-          if (dirname56(file) !== root || !basename21(file).startsWith(".env")) continue;
+          if (dirname57(file) !== root || !basename22(file).startsWith(".env")) continue;
           const before5 = this.stamps.get(file);
           if (!before5) {
             if ((!previous || previous.get(file) === null) && await statOrNull(file) === null && missingSince(file, at2))
@@ -67557,7 +67592,7 @@ var init_config_stamps = __esm({
 
 // src/runners/vitest/coverage.ts
 import { existsSync as existsSync48, mkdirSync as mkdirSync25, mkdtempSync as mkdtempSync7, realpathSync as realpathSync21, rmSync as rmSync19, writeFileSync as writeFileSync18 } from "node:fs";
-import { basename as basename22, dirname as dirname57, join as join118, resolve as resolve28 } from "node:path";
+import { basename as basename23, dirname as dirname58, join as join118, resolve as resolve28 } from "node:path";
 function coverageWanted(coverage) {
   return coverage !== void 0 && !failed2.has(coverage) && coverage.enabled();
 }
@@ -67605,7 +67640,7 @@ function inspectorNote({ ref: ref3, through }) {
   return `coverage is off for ${ref3.path}: ${imports2}, so its tests can see V8 coverage (spec 015 D8)`;
 }
 function childrenOf2(payload) {
-  return join118(dirname57(payload), basename22(payload, ".json").replace(/^coverage-/, "children-"));
+  return join118(dirname58(payload), basename23(payload, ".json").replace(/^coverage-/, "children-"));
 }
 function coveredFiles(vitest, batches2, wanted, stamps, paths, children = false) {
   const kept6 = [];
@@ -67913,19 +67948,19 @@ var init_gate2 = __esm({
       }
       async exclusive(fn) {
         if (this.#sections++ === 0) {
-          this.#clear = new Promise((resolve72) => {
-            this.#cleared = resolve72;
+          this.#clear = new Promise((resolve73) => {
+            this.#cleared = resolve73;
           });
         }
         const turn = this.#turn;
         let done = () => {
         };
-        this.#turn = new Promise((resolve72) => {
-          done = resolve72;
+        this.#turn = new Promise((resolve73) => {
+          done = resolve73;
         });
         try {
           await turn;
-          while (this.#holders > 0) await new Promise((resolve72) => this.#idle.push(resolve72));
+          while (this.#holders > 0) await new Promise((resolve73) => this.#idle.push(resolve73));
           return await fn();
         } finally {
           done();
@@ -67956,14 +67991,14 @@ var init_gate2 = __esm({
       }
       #leave() {
         if (--this.#holders > 0) return;
-        for (const resolve72 of this.#idle.splice(0)) resolve72();
+        for (const resolve73 of this.#idle.splice(0)) resolve73();
       }
     };
   }
 });
 
 // src/runners/vitest/glob-listing.ts
-import { dirname as dirname58, extname as extname7, posix as posix17 } from "node:path";
+import { dirname as dirname59, extname as extname7, posix as posix17 } from "node:path";
 async function globPatterns(file, source2, parse17) {
   if (!mayExpandFromDisk(source2)) return [];
   const lang = LANGS[extname7(file)];
@@ -67981,12 +68016,12 @@ async function globPatterns(file, source2, parse17) {
   });
   return out2;
 }
-async function folderListings(file, source2, root, resolve72, parse17) {
+async function folderListings(file, source2, root, resolve73, parse17) {
   const patterns = await globPatterns(file, source2, parse17);
   if (patterns === null) return null;
   const out2 = [];
   for (const glob2 of patterns.filter((g2) => !g2.pattern.startsWith("!"))) {
-    const absolute = await absoluteGlob(glob2, file, root, resolve72);
+    const absolute = await absoluteGlob(glob2, file, root, resolve73);
     if (absolute !== null) out2.push(listingOf3(absolute));
   }
   return out2;
@@ -67994,7 +68029,7 @@ async function folderListings(file, source2, root, resolve72, parse17) {
 async function moduleGlobs(project, graph, paths, parse17) {
   const environment = project.vite.environments.ssr;
   const root = project.config.root;
-  const resolve72 = async (pattern2, importer) => {
+  const resolve73 = async (pattern2, importer) => {
     const custom = { "vite:import-glob": { isSubImportsPattern: pattern2.startsWith("#") } };
     return (await environment?.pluginContainer.resolveId(pattern2, importer, { custom }))?.id ?? null;
   };
@@ -68004,7 +68039,7 @@ async function moduleGlobs(project, graph, paths, parse17) {
     const path = paths.isProjectFile(file) ? paths.toRelative(file) : null;
     const transform = environment?.moduleGraph.getModuleById(file)?.transformResult;
     if (path === null || !transform) continue;
-    const listings = listed10.get(transform) ?? listingsOnDisk(file, root, resolve72, parse17);
+    const listings = listed10.get(transform) ?? listingsOnDisk(file, root, resolve73, parse17);
     listed10.set(transform, listings);
     const directories = /* @__PURE__ */ new Set();
     const recursive = /* @__PURE__ */ new Set();
@@ -68023,16 +68058,16 @@ function folderOf(directory, paths) {
   if (directory === paths.root) return "";
   return paths.isProjectFile(directory) ? paths.toRelative(directory) : null;
 }
-function listingsOnDisk(file, root, resolve72, parse17) {
+function listingsOnDisk(file, root, resolve73, parse17) {
   const source2 = readSource(file);
-  return source2 === null ? Promise.resolve([]) : folderListings(file, source2, root, resolve72, parse17);
+  return source2 === null ? Promise.resolve([]) : folderListings(file, source2, root, resolve73, parse17);
 }
-async function absoluteGlob(glob2, importer, root, resolve72) {
+async function absoluteGlob(glob2, importer, root, resolve73) {
   const { pattern: pattern2, base } = glob2;
-  const from = base?.startsWith("/") ? posix17.join(root, base) : posix17.resolve(dirname58(importer), base ?? ".");
+  const from = base?.startsWith("/") ? posix17.join(root, base) : posix17.resolve(dirname59(importer), base ?? ".");
   if (pattern2.startsWith("/")) return posix17.join(root, pattern2.slice(1));
   if (pattern2.startsWith("./") || pattern2.startsWith("../")) return posix17.join(from, pattern2);
-  const resolved2 = await resolve72(pattern2, importer).catch(() => null);
+  const resolved2 = await resolve73(pattern2, importer).catch(() => null);
   return resolved2?.startsWith("/") ? resolved2 : null;
 }
 function listingOf3(glob2) {
@@ -68389,7 +68424,7 @@ var init_outside_imports = __esm({
 
 // src/runners/vitest/resolution-inputs.ts
 import { existsSync as existsSync50, realpathSync as realpathSync23, statSync as statSync34 } from "node:fs";
-import { dirname as dirname59, extname as extname8, join as join122 } from "node:path";
+import { dirname as dirname60, extname as extname8, join as join122 } from "node:path";
 function opens(node2) {
   if (node2.type === "MemberExpression") {
     const { name: name3 } = node2.property;
@@ -68435,10 +68470,10 @@ function specifierOf(node2) {
 }
 function nearestManifests(from, root) {
   const out2 = [];
-  for (let dir2 = from; ; dir2 = dirname59(dir2)) {
+  for (let dir2 = from; ; dir2 = dirname60(dir2)) {
     const manifest = join122(dir2, "package.json");
     out2.push(manifest);
-    if (existsSync50(manifest) || dir2 === root || dirname59(dir2) === dir2) return out2;
+    if (existsSync50(manifest) || dir2 === root || dirname60(dir2) === dir2) return out2;
   }
 }
 function importsTargets(imports2, specifier) {
@@ -68469,14 +68504,14 @@ function packageRoot(specifier, from, own2, paths) {
   const name3 = packageName(specifier);
   const ownManifest = own2.nearest.at(-1);
   if (name3 === null) return null;
-  if (own2.data?.name === name3 && ownManifest !== void 0) return dirname59(ownManifest);
-  for (let dir2 = from; ; dir2 = dirname59(dir2)) {
+  if (own2.data?.name === name3 && ownManifest !== void 0) return dirname60(ownManifest);
+  for (let dir2 = from; ; dir2 = dirname60(dir2)) {
     const link2 = join122(dir2, "node_modules", name3);
     if (statSync34(link2, { throwIfNoEntry: false })?.isDirectory()) {
       const real5 = realpathSync23(link2);
       return paths.isProjectFile(real5) ? real5 : null;
     }
-    if (dir2 === paths.root || dirname59(dir2) === dir2) return null;
+    if (dir2 === paths.root || dirname60(dir2) === dir2) return null;
   }
 }
 async function moduleResolutionInputs(file, targets3, paths, parse17) {
@@ -68487,13 +68522,13 @@ async function moduleResolutionInputs(file, targets3, paths, parse17) {
   if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) {
     return { paths: [], lost: open9 && !DATA.test(file) };
   }
-  const nearest2 = nearestManifests(dirname59(file), paths.root);
+  const nearest2 = nearestManifests(dirname60(file), paths.root);
   const ownManifest = nearest2.at(-1);
   const own2 = { nearest: nearest2, data: manifestOf2(ownManifest) };
   const out2 = new Set(specifiers.subpaths.length > 0 ? nearest2 : []);
-  const ownDir = dirname59(ownManifest ?? file);
+  const ownDir = dirname60(ownManifest ?? file);
   const bare3 = [
-    ...specifiers.bare.map((s) => [s, dirname59(file)]),
+    ...specifiers.bare.map((s) => [s, dirname60(file)]),
     ...specifiers.subpaths.flatMap(
       (s) => importsTargets(own2.data?.imports, s).filter((t) => !t.startsWith(".")).map((t) => [t, ownDir])
     )
@@ -68512,12 +68547,12 @@ async function moduleResolutionInputs(file, targets3, paths, parse17) {
   }
   for (const target of targets3) {
     const root = [...roots].find((r) => target.startsWith(`${r}/`));
-    if (root !== void 0) for (const m of nearestManifests(dirname59(target), root)) out2.add(m);
+    if (root !== void 0) for (const m of nearestManifests(dirname60(target), root)) out2.add(m);
   }
-  const led = new Set(targets3);
+  const led2 = new Set(targets3);
   const nowhere = specifiers.subpaths.some(
     (s) => !importsTargets(own2.data?.imports, s).some(
-      (t) => t.startsWith(".") && led.has(join122(ownDir, t))
+      (t) => t.startsWith(".") && led2.has(join122(ownDir, t))
     )
   );
   return { paths: [...out2], lost: open9 || nowhere };
@@ -68652,8 +68687,8 @@ var init_computed_imports = __esm({
 });
 
 // src/runners/vitest/runtime-imports.ts
-import { existsSync as existsSync51, realpathSync as realpathSync24, statSync as statSync35 } from "node:fs";
-import { basename as basename23, dirname as dirname60, join as join123 } from "node:path";
+import { existsSync as existsSync51, readlinkSync as readlinkSync6, realpathSync as realpathSync24, statSync as statSync35 } from "node:fs";
+import { basename as basename24, dirname as dirname61, isAbsolute as isAbsolute31, join as join123, resolve as resolve31 } from "node:path";
 function deciding(target, served2, extensions) {
   const manifest = isFolder(target) ? [join123(target, "package.json")] : [];
   const names9 = isFile3(target) ? [target] : [...manifest, ...resolutionCandidates(target, extensions)];
@@ -68661,13 +68696,47 @@ function deciding(target, served2, extensions) {
 }
 function inPlace(path) {
   try {
-    const folder = realpathSync24(dirname60(path));
-    return existsSync51(path) ? join123(folder, basename23(path)) : path;
+    const folder = realpathSync24(dirname61(path));
+    return existsSync51(path) ? join123(folder, basename24(path)) : path;
   } catch {
     return path;
   }
 }
-var RuntimeImports, isFile3, isFolder;
+function spelled(url, root) {
+  const path = fileOfUrl(url);
+  if (path === null) return [];
+  return path.startsWith(`${root}/`) ? [path] : [path, join123(root, path)];
+}
+function led(path) {
+  const names9 = [path];
+  let at2 = "/";
+  const rest2 = path.split("/");
+  for (let part2 = rest2.shift(); part2 !== void 0; part2 = rest2.shift()) {
+    const next = join123(at2, part2);
+    const target = names9.length <= MAX_LINKS ? linkOf(next) : null;
+    if (target === null) {
+      at2 = next;
+      continue;
+    }
+    names9.push(next);
+    if (isAbsolute31(target)) at2 = "/";
+    rest2.unshift(...target.split("/"));
+  }
+  return [...names9, at2];
+}
+function linkOf(path) {
+  try {
+    return readlinkSync6(path);
+  } catch {
+    return null;
+  }
+}
+function reach2(path, base = "") {
+  let at2 = path;
+  while (at2 !== "/" && !existsSync51(base + at2)) at2 = dirname61(at2);
+  return at2.length;
+}
+var RuntimeImports, MAX_LINKS, isFile3, isFolder;
 var init_runtime_imports = __esm({
   "src/runners/vitest/runtime-imports.ts"() {
     "use strict";
@@ -68708,13 +68777,8 @@ var init_runtime_imports = __esm({
           try {
             served2 = await fetch2(url, importer, environment, ...rest2);
           } catch (error) {
-            const paths = this.#targets(url, root).flatMap(
-              (target) => (
-                // A file that is there failed for what it holds.
-                isFile3(target) ? [target] : resolutionCandidates(target, extensions)
-              )
-            );
-            this.#look(paths, importer, environment);
+            const paths = [...spelled(url, root), ...this.#beside(url, importer)].flatMap((path) => isFile3(path) ? [path] : resolutionCandidates(path, extensions)).flatMap(led).filter((path) => this.paths.isProjectFile(path));
+            this.#look(paths, this.#sought(url, root), importer, environment);
             throw error;
           }
           this.outside.served(url, served2, importer, environment);
@@ -68724,23 +68788,38 @@ var init_runtime_imports = __esm({
             const paths = this.#targets(url, root).flatMap(
               (target) => deciding(target, file, extensions)
             );
-            this.#look(paths, importer, environment);
+            this.#look(paths, this.#sought(url, root), importer, environment);
           }
           return served2;
         };
       }
       /** What is missing is asked now: the run can make it later. */
-      #look(paths, importer, environment) {
+      #look(paths, sought, importer, environment) {
         if (paths.length === 0) return;
         const missed = new Set(paths.filter((path) => !existsSync51(path)));
-        this.#looked.push({ paths, missed, importer, environment });
+        this.#looked.push({ paths, missed, sought, importer, environment });
       }
-      /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
       #targets(url, root) {
+        return spelled(url, root).filter((target) => this.paths.isProjectFile(target));
+      }
+      /**
+       * An import of a module outside the worktree that Vite found nothing for stays as it is written.
+       * In a worktree file the closure names it.
+       */
+      #beside(url, importer) {
+        const from = importer === void 0 ? null : fileOfUrl(importer);
+        if (from === null || !/^\.\.?\//.test(url) || this.paths.toRelative(from) !== null) return [];
+        return [resolve31(dirname61(from), url.replace(/[?#].*$/s, ""))];
+      }
+      /**
+       * Row 032-1337: an absolute URL that means a path outside the worktree, for which Vite looks
+       * below the project's root too: more of it is there than below that root. Asked at once, before
+       * the test learns of the import's end and removes its folder.
+       */
+      #sought(url, root) {
         const path = fileOfUrl(url);
-        if (path === null) return [];
-        const named5 = path.startsWith(`${root}/`) ? [path] : [path, join123(root, path)];
-        return named5.filter((target) => this.paths.isProjectFile(target));
+        if (path === null || this.paths.toRelative(path) !== null) return null;
+        return reach2(path) > reach2(path, root) ? path : null;
       }
       /**
        * After a run, while its instance still holds the module graph: what each
@@ -68749,15 +68828,17 @@ var init_runtime_imports = __esm({
        */
       take() {
         const asked = [
-          ...this.#looked.map(({ paths, missed, importer, environment }) => ({
+          ...this.#looked.map(({ paths, missed, sought, importer, environment }) => ({
             paths,
             missed,
+            sought,
             loaded: false,
             above: this.#computed.above(importer, environment)
           })),
           ...this.#computed.take().map(({ files: files7, above }) => ({
             paths: files7,
             missed: /* @__PURE__ */ new Set(),
+            sought: null,
             loaded: true,
             above
           }))
@@ -68767,16 +68848,18 @@ var init_runtime_imports = __esm({
         return (completed2) => {
           const reads2 = /* @__PURE__ */ new Map();
           const files7 = completed2.map((file) => this.paths.toAbsolute(file.path));
-          for (const { paths, missed, loaded, above } of asked) {
+          for (const { paths, missed, sought, loaded, above } of asked) {
             const reaching = files7.filter((file) => above.has(file));
             for (const file of reaching.length > 0 ? reaching : files7) {
               const read8 = reads2.get(file) ?? {
                 paths: /* @__PURE__ */ new Set(),
                 missed: /* @__PURE__ */ new Set(),
+                sought: /* @__PURE__ */ new Set(),
                 modules: /* @__PURE__ */ new Set(),
                 other: /* @__PURE__ */ new Set()
               };
               reads2.set(file, read8);
+              if (sought !== null) read8.sought?.add(sought);
               for (const path of paths) {
                 (missed.has(path) ? read8.missed : read8.paths).add(path);
                 if (loaded) read8.modules.add(path);
@@ -68788,6 +68871,7 @@ var init_runtime_imports = __esm({
         };
       }
     };
+    MAX_LINKS = 40;
     isFile3 = (path) => statSync35(path, { throwIfNoEntry: false })?.isFile() === true;
     isFolder = (path) => statSync35(path, { throwIfNoEntry: false })?.isDirectory() === true;
   }
@@ -68796,7 +68880,7 @@ var init_runtime_imports = __esm({
 // src/runners/vitest/shared-walk.ts
 import { readFileSync as readFileSync64 } from "node:fs";
 import { findPackageJSON } from "node:module";
-import { isAbsolute as isAbsolute31, join as join124 } from "node:path";
+import { isAbsolute as isAbsolute32, join as join124 } from "node:path";
 function leads(plugin, react6) {
   if (KNOWN_PLUGINS.has(plugin.name)) return false;
   const known4 = react6 && plugin.name === "vite:react-babel" ? "options" : null;
@@ -68835,8 +68919,8 @@ function walkSettings(project, inputs2, paths) {
   const targets3 = /* @__PURE__ */ new Set();
   const said = [];
   for (const each of [config, ...Object.values(environments3).map((e) => e.config)]) {
-    const { resolve: resolve72, plugins } = each;
-    if (resolve72.tsconfigPaths || resolve72.preserveSymlinks) return;
+    const { resolve: resolve73, plugins } = each;
+    if (resolve73.tsconfigPaths || resolve73.preserveSymlinks) return;
     const options = compilerOptions(each);
     if (options === void 0) return;
     if (plugins.some((p) => leads(p, react6))) return;
@@ -68844,7 +68928,7 @@ function walkSettings(project, inputs2, paths) {
     if (new Set(known4).size < known4.length) return;
     if (!known4.includes("alias")) return;
     const aliases = [];
-    for (const { find, replacement: replacement2, customResolver } of resolve72.alias) {
+    for (const { find, replacement: replacement2, customResolver } of resolve73.alias) {
       if (customResolver !== void 0 && customResolver !== null) return;
       const to = aliasTarget(replacement2, paths);
       if (to === void 0) return;
@@ -68852,7 +68936,7 @@ function walkSettings(project, inputs2, paths) {
       aliases.push([String(find), to.text]);
     }
     const leading2 = plugins.filter((p) => p.resolveId || p.load || p.transform);
-    said.push({ ...resolve72, alias: aliases, plugins: leading2.map((p) => p.name), options });
+    said.push({ ...resolve73, alias: aliases, plugins: leading2.map((p) => p.name), options });
   }
   const { publicDir } = config;
   if (publicDir && !paths.isProjectFile(publicDir)) return;
@@ -68883,7 +68967,7 @@ function compilerOptions(config) {
 function aliasTarget(replacement2, paths) {
   const installed3 = replacement2.lastIndexOf("/node_modules/");
   if (installed3 >= 0) return { text: replacement2.slice(installed3) };
-  if (!isAbsolute31(replacement2)) {
+  if (!isAbsolute32(replacement2)) {
     return { text: replacement2 };
   }
   const file = replacement2.replace(/\/+$/, "");
@@ -69164,8 +69248,8 @@ var init_together = __esm({
       }
       /** `queue` puts a new turn into the lane, whose start is `begin`: from there on no call joins it. */
       ask(arg, queue) {
-        return new Promise((resolve72, reject) => {
-          const call3 = { arg, resolve: resolve72, reject };
+        return new Promise((resolve73, reject) => {
+          const call3 = { arg, resolve: resolve73, reject };
           if (this.#open !== null && this.#open.left < MOST) {
             this.#open.add(call3);
             return;
@@ -69185,14 +69269,14 @@ var init_together = __esm({
 });
 
 // src/runners/vitest/touched.ts
-import { basename as basename24 } from "node:path";
+import { basename as basename25 } from "node:path";
 async function sortTouched(vitest, touched2, lockfiles, paths) {
   if (touched2.length === 0) return NONE5;
   if (vitest.projects.some((project) => project.isBrowserEnabled())) {
     return { ...NONE5, inputs: [...touched2] };
   }
   const once5 = /* @__PURE__ */ new Set([...await recreateTriggers(vitest, paths.root), ...lockfiles]);
-  const byName = (file) => paths.toRelative(file) !== null && READ_BY_NAME.test(basename24(file));
+  const byName = (file) => paths.toRelative(file) !== null && READ_BY_NAME.test(basename25(file));
   const index = new ModuleIndex(vitest, paths);
   const inputs2 = [];
   const modules = [];
@@ -69416,7 +69500,7 @@ var init_adapter2 = __esm({
     init_reporter();
     init_resolution_inputs();
     init_results4();
-    init_run4();
+    init_run3();
     init_runtime_imports();
     init_shared_walk();
     init_sources2();
@@ -70013,7 +70097,7 @@ var init_adapter2 = __esm({
             );
             if (specs.length === 0) {
               const empty3 = buildReport(collector, { end: "completed", failure: null, hung: false }, 0);
-              writeRunLog3(options, collector, empty3);
+              writeRunLog2(options, collector, empty3);
               return empty3;
             }
             this.#hints.size(vitest, options.workers, testFiles3);
@@ -70116,7 +70200,7 @@ var init_adapter2 = __esm({
               }
               if (broken !== null && report4.failure !== null) this.#note(report4.failure);
               report4 = withEnvLoaded(report4, loaded, this.paths);
-              writeRunLog3(options, collector, report4);
+              writeRunLog2(options, collector, report4);
               return report4;
             } finally {
               this.#running = false;
@@ -70300,7 +70384,7 @@ function gitCall(cwd, args2, call3) {
   }
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", ...call3.env };
   for (const name3 of REPOSITORY_VARIABLES2) delete env[name3];
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const child = spawn13("git", args2, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const stdout = [];
     const stderr = [];
@@ -70311,7 +70395,7 @@ function gitCall(cwd, args2, call3) {
       settled3 = true;
       clearTimeout(timer);
       signal4?.removeEventListener("abort", stop2);
-      resolve72(answer4);
+      resolve73(answer4);
     };
     const kill = (why2) => {
       child.kill("SIGKILL");
@@ -71360,13 +71444,13 @@ async function Module2(moduleArg = {}) {
       }
       readAsync = /* @__PURE__ */ __name(async (url) => {
         if (isFileURI(url)) {
-          return new Promise((resolve72, reject) => {
+          return new Promise((resolve73, reject) => {
             var xhr = new XMLHttpRequest();
             xhr.open("GET", url, true);
             xhr.responseType = "arraybuffer";
             xhr.onload = () => {
               if (xhr.status == 200 || xhr.status == 0 && xhr.response) {
-                resolve72(xhr.response);
+                resolve73(xhr.response);
                 return;
               }
               reject(xhr.status);
@@ -71562,9 +71646,9 @@ async function Module2(moduleArg = {}) {
     __name(receiveInstantiationResult, "receiveInstantiationResult");
     var info2 = getWasmImports();
     if (Module["instantiateWasm"]) {
-      return new Promise((resolve72, reject) => {
+      return new Promise((resolve73, reject) => {
         Module["instantiateWasm"](info2, (mod, inst) => {
-          resolve72(receiveInstance(mod, inst));
+          resolve73(receiveInstance(mod, inst));
         });
       });
     }
@@ -72897,8 +72981,8 @@ async function Module2(moduleArg = {}) {
   if (runtimeInitialized) {
     moduleRtn = Module;
   } else {
-    moduleRtn = new Promise((resolve72, reject) => {
-      readyPromiseResolve = resolve72;
+    moduleRtn = new Promise((resolve73, reject) => {
+      readyPromiseResolve = resolve73;
       readyPromiseReject = reject;
     });
   }
@@ -76136,7 +76220,7 @@ var init_edit_select = __esm({
 // src/core/presence/lock-events.ts
 import { randomBytes as randomBytes8 } from "node:crypto";
 import { mkdirSync as mkdirSync31, renameSync as renameSync10, rmSync as rmSync30, unlinkSync as unlinkSync3, writeFileSync as writeFileSync24 } from "node:fs";
-import { dirname as dirname66 } from "node:path";
+import { dirname as dirname67 } from "node:path";
 import { DatabaseSync as DatabaseSync12 } from "node:sqlite";
 function markStart(lockFile2, lock2) {
   const own2 = { pid: process.pid, startTime: startTimeOf(process.pid) };
@@ -76157,7 +76241,7 @@ function clearStartMark(lockFile2) {
   removeMark(spawnMarkFor(lockFile2));
 }
 function writeStopFile(lockFile2, mark) {
-  mkdirSync31(dirname66(lockFile2), { recursive: true });
+  mkdirSync31(dirname67(lockFile2), { recursive: true });
   const path = stopMarkFor(lockFile2);
   const temp = `${path}.${process.pid}.${randomBytes8(4).toString("hex")}`;
   try {
@@ -76169,7 +76253,7 @@ function writeStopFile(lockFile2, mark) {
   }
 }
 function withStopFileLock(lockFile2, fn, busyTimeoutMs = STOP_LOCK_BUSY_MS) {
-  mkdirSync31(dirname66(lockFile2), { recursive: true });
+  mkdirSync31(dirname67(lockFile2), { recursive: true });
   const db = new DatabaseSync12(stopLockFor(lockFile2));
   try {
     db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
@@ -76510,11 +76594,11 @@ var init_relay = __esm({
         });
         this.#worker.on("error", () => {
         });
-        this.#exit = new Promise((resolve72) => {
+        this.#exit = new Promise((resolve73) => {
           this.#worker?.once("exit", () => {
             this.#exited = true;
             this.#abandon("the daemon's code-store relay ended");
-            resolve72();
+            resolve73();
           });
         });
         this.#worker.unref();
@@ -76571,7 +76655,7 @@ var init_relay = __esm({
         const worker = this.#worker;
         if (worker !== null && !this.#exited) {
           this.#port?.postMessage({ close: true, leaving });
-          const cap2 = (ms2) => new Promise((resolve72) => setTimeout(resolve72, ms2).unref());
+          const cap2 = (ms2) => new Promise((resolve73) => setTimeout(resolve73, ms2).unref());
           await Promise.race([this.#exit, cap2(CLOSE_MS2)]);
           if (!this.#exited) {
             await worker.terminate().catch(() => {
@@ -76606,8 +76690,8 @@ var init_relay = __esm({
           conn,
           epoch
         };
-        return new Promise((resolve72, reject) => {
-          this.#posted.set(n, { epoch, epochNow, resolve: resolve72, reject });
+        return new Promise((resolve73, reject) => {
+          this.#posted.set(n, { epoch, epochNow, resolve: resolve73, reject });
           this.#port?.ref();
           this.#port?.postMessage({ job });
         });
@@ -77577,7 +77661,7 @@ var init_turn = __esm({
 // src/core/daemon/run-groups.ts
 import { createHash as createHash60 } from "node:crypto";
 import { mkdirSync as mkdirSync37, readFileSync as readFileSync89, renameSync as renameSync15, rmSync as rmSync37, writeFileSync as writeFileSync28 } from "node:fs";
-import { dirname as dirname72, join as join170 } from "node:path";
+import { dirname as dirname73, join as join170 } from "node:path";
 function runGroupsFile(commonDir, root) {
   const key5 = createHash60("sha256").update(root).digest("hex").slice(0, 16);
   return join170(storePaths(commonDir).dir, "run-groups", `${key5}.json`);
@@ -77608,7 +77692,7 @@ function writeRuns(file, runs2) {
     rmSync37(file, { force: true });
     return;
   }
-  mkdirSync37(dirname72(file), { recursive: true });
+  mkdirSync37(dirname73(file), { recursive: true });
   const temp = `${file}.${process.pid}`;
   writeFileSync28(temp, `${JSON.stringify({ v: RECORD_VERSION, runs: runs2 })}
 `);
@@ -77679,7 +77763,7 @@ async function stopRuns(runs2, worker = () => false, table = PROC_RUNS) {
   try {
     for (let round2 = 0; round2 < ROUNDS2; round2++) {
       const look = targets2(byToken, table.list(), table, worker);
-      for (const [token2, led] of look.groups) groups2.set(token2, merged2(groups2.get(token2), led));
+      for (const [token2, led2] of look.groups) groups2.set(token2, merged2(groups2.get(token2), led2));
       if (round2 === 0) spared = look.spared;
       const found4 = look.found.filter(({ entry: entry4 }) => !seen2.has(`${entry4.pid}:${entry4.start}`));
       if (found4.length === 0) break;
@@ -77716,8 +77800,8 @@ function targets2(byToken, entries3, table, worker) {
     const run8 = runOf5.get(entry4.pid);
     if (run8 === void 0 || entry4.pgrp !== entry4.pid) continue;
     leaders.set(entry4.pid, run8);
-    const led = { pgid: entry4.pid, start: entry4.start };
-    groups2.set(run8.token, [...groups2.get(run8.token) ?? [], led]);
+    const led2 = { pgid: entry4.pid, start: entry4.start };
+    groups2.set(run8.token, [...groups2.get(run8.token) ?? [], led2]);
   }
   const found4 = [];
   const spared = [];
@@ -77855,8 +77939,8 @@ function withRunGroups(runner, options) {
       } finally {
         options.requests.ran(testFiles3);
         const result = await stop2([run8], workers());
-        const led = result.groups.get(run8.token) ?? [];
-        if (led.length > 0) options.record.saw(run8.token, led);
+        const led2 = result.groups.get(run8.token) ?? [];
+        if (led2.length > 0) options.record.saw(run8.token, led2);
         if (result.spared.length === 0) options.record.remove([run8.token]);
         const note = runStopNote(result);
         if (note !== null) options.note(note);
@@ -78565,11 +78649,11 @@ function until(work, signal4) {
     });
     return Promise.resolve(false);
   }
-  return new Promise((resolve72, reject) => {
-    const onAbort = () => resolve72(false);
+  return new Promise((resolve73, reject) => {
+    const onAbort = () => resolve73(false);
     signal4.addEventListener("abort", onAbort, { once: true });
     work.then(
-      () => resolve72(true),
+      () => resolve73(true),
       (error) => reject(error)
     );
     void work.catch(() => {
@@ -79657,7 +79741,7 @@ async function flushStatsAhead(store, cache2, worktreeId, diff) {
   return { ...diff, updates: diff.updates.filter((update) => changed2.has(path(update))) };
 }
 function nextTurn3() {
-  return new Promise((resolve72) => setImmediate(resolve72));
+  return new Promise((resolve73) => setImmediate(resolve73));
 }
 async function diffBeside(context2, diff, batch, paths) {
   const own2 = new Set(batch.paths.map((candidate2) => candidate2.path));
@@ -81011,21 +81095,21 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     ...live ?? [],
     ...handed.changed
   ]);
-  const reach2 = {
+  const reach3 = {
     recent: new Set(handed.first),
     catchUp: new Set(handed.catchUp),
     direct: /* @__PURE__ */ new Set(),
     catchUpPaths: new Set(handed.catchUpChanged)
   };
-  const { recent, catchUp } = reach2;
+  const { recent, catchUp } = reach3;
   const missed = new Set(misses.map((file) => file.id));
-  for (const paths of unseen) await reachOf(context2, ledger, paths, holds7, missed, bound, reach2);
-  const edited = live === void 0 ? /* @__PURE__ */ new Set() : await reachOf(context2, ledger, live, false, missed, bound, reach2);
+  for (const paths of unseen) await reachOf(context2, ledger, paths, holds7, missed, bound, reach3);
+  const edited = live === void 0 ? /* @__PURE__ */ new Set() : await reachOf(context2, ledger, live, false, missed, bound, reach3);
   const queued = misses.filter((file) => {
     const reached2 = resumesRest2 ? recent.has(file.id) || catchUp.has(file.id) : edited.has(file.id);
     return !lookupOnly2 || handed.pending.has(file.id) || reached2 || heldFails.has(file.id);
   });
-  await enqueueReached(context2, ledger, queued, reach2, changed2, bound);
+  await enqueueReached(context2, ledger, queued, reach3, changed2, bound);
   ledger.queue.takeOver(inheritedOf(context2, ledger, previousKeys));
   restoreReruns(context2, ledger);
   for (const file of unkeyed) ledger.checkpoints.failed(file.ref);
@@ -81058,8 +81142,8 @@ async function walkTouchedLate(context2, refs2, earlier, fromStore, failures, bo
   }
   if (again3.length > 0) await resolveClosures(context2, again3, failures, bound, writes);
 }
-async function enqueueReached(context2, ledger, queued, reach2, changed2, bound) {
-  const { recent, catchUp, direct: direct2, catchUpPaths } = reach2;
+async function enqueueReached(context2, ledger, queued, reach3, changed2, bound) {
+  const { recent, catchUp, direct: direct2, catchUpPaths } = reach3;
   const lateOf3 = (file) => !recent.has(file.id) && catchUp.has(file.id);
   const late = catchUpPaths.size > 0 && queued.some(lateOf3) ? {
     changed: /* @__PURE__ */ new Set([...changed2, ...catchUpPaths]),
@@ -81072,16 +81156,16 @@ async function enqueueReached(context2, ledger, queued, reach2, changed2, bound)
     ledger.enqueue(file, priority, false, recent.has(file.id), inCatchUp);
   }
 }
-async function reachOf(context2, ledger, paths, holds7, missed, bound, reach2) {
+async function reachOf(context2, ledger, paths, holds7, missed, bound, reach3) {
   const large = isCatchUp(context2, ledger, paths);
-  if (large) for (const path of paths) reach2.catchUpPaths.add(path);
+  if (large) for (const path of paths) reach3.catchUpPaths.add(path);
   const recentOf = ledger.recentOf(paths);
   const cut = holds7 || large || ![...recentOf].some((id) => missed.has(id)) ? null : await cutAtStart(context2, ledger, paths, bound);
-  for (const id of cut?.direct ?? []) reach2.direct.add(id);
+  for (const id of cut?.direct ?? []) reach3.direct.add(id);
   const reached2 = new Set(cut?.reached ?? recentOf);
   for (const id of reached2) {
     const kept6 = !large && (cut === null || cut.kept === null || cut.kept.has(id));
-    (kept6 ? reach2.recent : reach2.catchUp).add(id);
+    (kept6 ? reach3.recent : reach3.catchUp).add(id);
   }
   return reached2;
 }
@@ -81326,7 +81410,7 @@ var init_busy_resume = __esm({
        */
       retry(what) {
         this.#waits.waiting(RECORDS, what);
-        const turn = new Promise((resolve72) => this.#records.push(resolve72));
+        const turn = new Promise((resolve73) => this.#records.push(resolve73));
         this.#arm();
         return turn;
       }
@@ -82204,7 +82288,7 @@ var init_workspaces = __esm({
 
 // src/core/scheduler/install.ts
 import { stat as stat6 } from "node:fs/promises";
-import { basename as basename31, join as join176 } from "node:path";
+import { basename as basename32, join as join176 } from "node:path";
 function runtimeGoneNote(dir2) {
   return `Squeal's own files at ${dir2} were removed under its running daemon (an upgrade or a cache cleanup); this daemon starts no tier and exits, and its queued test files stay queued: \`squeal start\` runs them with the installed Squeal`;
 }
@@ -82240,7 +82324,7 @@ async function declaringWorkspaces(root, patterns) {
 async function installedIn(dir2) {
   const found4 = await findInstalledLockfile(dir2, dir2);
   if (found4 === null) return false;
-  const name3 = basename31(found4.path);
+  const name3 = basename32(found4.path);
   if (BUN_LOCKFILES.has(name3)) return isDirectory3(join176(dir2, "node_modules"));
   if (PNP_LOADERS.has(name3)) return exists2(join176(dir2, ".yarn", "install-state.gz"));
   return true;
@@ -82536,8 +82620,8 @@ var init_named_relist = __esm({
         let send = () => {
         };
         if (taken2.length > 0) {
-          const ended2 = new Promise((resolve72) => {
-            send = resolve72;
+          const ended2 = new Promise((resolve73) => {
+            send = resolve73;
           });
           ended2.catch(() => {
           });
@@ -82997,8 +83081,8 @@ var init_slot_records = __esm({
       }
       /** Records the slot whose run ended, `ended` its reads outside the lock. */
       async record(ended2) {
-        const outcome2 = new Promise((resolve72, reject) => {
-          this.#ended.push({ ended: ended2, resolve: resolve72, reject });
+        const outcome2 = new Promise((resolve73, reject) => {
+          this.#ended.push({ ended: ended2, resolve: resolve73, reject });
         });
         ended2.catch(() => {
         });
@@ -83031,11 +83115,11 @@ var init_slot_records = __esm({
       /** The record's wait: `SLOT_GATHER_COMMITS` times the last commit, at least `SLOT_GATHER_MS`. */
       #gather() {
         const gather = Math.max(SLOT_GATHER_MS, SLOT_GATHER_COMMITS * this.#commitMs);
-        return new Promise((resolve72) => {
+        return new Promise((resolve73) => {
           this.#gathered = () => {
             this.#gathering = null;
             this.#gathered = null;
-            resolve72();
+            resolve73();
           };
           this.#wake.after(gather);
         });
@@ -84565,8 +84649,8 @@ var init_dormant_listing = __esm({
       #settle = () => {
       };
       #done = false;
-      #settled = new Promise((resolve72) => {
-        this.#settle = resolve72;
+      #settled = new Promise((resolve73) => {
+        this.#settle = resolve73;
       });
       /** Resolves once the listing was applied, dropped, answered `null`, or never started. */
       settled() {
@@ -84639,8 +84723,8 @@ var init_dormant_listing = __esm({
       async #list(call3, signal4, log) {
         let off = () => {
         };
-        const aborted4 = new Promise((resolve72) => {
-          const on = () => resolve72(null);
+        const aborted4 = new Promise((resolve73) => {
+          const on = () => resolve73(null);
           signal4.addEventListener("abort", on, { once: true });
           off = () => signal4.removeEventListener("abort", on);
         });
@@ -86075,9 +86159,9 @@ var init_runner_work = __esm({
        */
       afterTier(task, operation) {
         if (this.host.closed()) return Promise.reject(new Error("squeal scheduler: closed"));
-        return new Promise((resolve72, reject) => {
+        return new Promise((resolve73, reject) => {
           this.#tasks.push({
-            run: () => this.host.lock.run(task, operation).then(resolve72, reject),
+            run: () => this.host.lock.run(task, operation).then(resolve73, reject),
             cancel: () => reject(new Error("squeal scheduler: closed"))
           });
           this.host.pump();
@@ -86090,13 +86174,13 @@ var init_runner_work = __esm({
        */
       inTurn(task, operation) {
         if (this.host.closed()) return Promise.reject(new Error("squeal scheduler: closed"));
-        return new Promise((resolve72, reject) => {
+        return new Promise((resolve73, reject) => {
           this.#tasks.push({
             run: async () => {
               this.#turns += 1;
               try {
                 if (this.host.closed()) throw new Error(`squeal scheduler: closed before ${operation}`);
-                resolve72(await task());
+                resolve73(await task());
               } catch (error) {
                 reject(error);
               } finally {
@@ -86289,11 +86373,11 @@ function yieldCheck(turn, out2, events = turn.events) {
   let adopt = false;
   let trigger = null;
   for (const event2 of events) {
-    const reach2 = yieldReach(event2, turn.ports.yields);
-    if (reach2.reach === "none") continue;
+    const reach3 = yieldReach(event2, turn.ports.yields);
+    if (reach3.reach === "none") continue;
     check3 = true;
-    if (reach2.reach === "adopt-then-check") adopt = true;
-    else trigger = reach2.trigger ?? trigger;
+    if (reach3.reach === "adopt-then-check") adopt = true;
+    else trigger = reach3.trigger ?? trigger;
   }
   if (check3) out2.decide({ kind: "check-yields", trigger, adopt });
   return void 0;
@@ -87158,14 +87242,14 @@ var init_wakes = __esm({
       async rest() {
         for (; ; ) {
           if (this.#atRest()) {
-            await new Promise((resolve72) => globalThis.setImmediate(resolve72));
+            await new Promise((resolve73) => globalThis.setImmediate(resolve73));
             if (this.#atRest()) {
               const wakes = this.wakes();
               return { next: wakes[0] ?? null, wakes };
             }
             continue;
           }
-          await new Promise((resolve72) => this.#waiters.push(resolve72));
+          await new Promise((resolve73) => this.#waiters.push(resolve73));
         }
       }
       #atRest() {
@@ -87235,7 +87319,7 @@ var init_wakes = __esm({
         this.#disarm = this.#clock.arm(ms2, () => this.#piece.exit(() => this.#run()));
       }
       #poke() {
-        for (const resolve72 of this.#waiters.splice(0)) resolve72();
+        for (const resolve73 of this.#waiters.splice(0)) resolve73();
       }
     };
   }
@@ -89002,8 +89086,8 @@ var init_scheduler2 = __esm({
         if (this.#events.length > 0) return Promise.resolve();
         return this.#wakes.waitFor(
           { for: "event" },
-          new Promise((resolve72) => {
-            this.#wake = resolve72;
+          new Promise((resolve73) => {
+            this.#wake = resolve73;
           })
         );
       }
@@ -89423,9 +89507,9 @@ var init_readdirp = __esm({
       }
       // Synchronous in dirent mode; returns a promise only when stats are needed.
       _formatEntry(dirent, path) {
-        const basename54 = this._isDirent ? dirent.name : dirent;
-        const fullPath = pjoin(path, basename54);
-        const entry4 = { path: fullPath.slice(this._relStart), fullPath, basename: basename54 };
+        const basename55 = this._isDirent ? dirent.name : dirent;
+        const fullPath = pjoin(path, basename55);
+        const entry4 = { path: fullPath.slice(this._relStart), fullPath, basename: basename55 };
         if (this._isDirent) {
           entry4.dirent = dirent;
           return entry4;
@@ -89966,9 +90050,9 @@ var init_handler = __esm({
       _watchWithNodeFs(path, listener) {
         const opts = this.fsw.options;
         const directory = sp.dirname(path);
-        const basename54 = sp.basename(path);
+        const basename55 = sp.basename(path);
         const parent2 = this.fsw._getWatchedDir(directory);
-        parent2.add(basename54);
+        parent2.add(basename55);
         const absolutePath = sp.resolve(path);
         const options = {
           persistent: opts.persistent
@@ -89978,7 +90062,7 @@ var init_handler = __esm({
         let closer;
         if (opts.usePolling) {
           const enableBin = opts.interval !== opts.binaryInterval;
-          options.interval = enableBin && isBinaryPath(basename54) ? opts.binaryInterval : opts.interval;
+          options.interval = enableBin && isBinaryPath(basename55) ? opts.binaryInterval : opts.interval;
           closer = setFsWatchFileListener(path, absolutePath, options, {
             listener,
             rawEmitter: this.fsw._emitRaw
@@ -90000,11 +90084,11 @@ var init_handler = __esm({
         if (this.fsw.closed) {
           return;
         }
-        const dirname106 = sp.dirname(file);
-        const basename54 = sp.basename(file);
-        const parent2 = this.fsw._getWatchedDir(dirname106);
+        const dirname107 = sp.dirname(file);
+        const basename55 = sp.basename(file);
+        const parent2 = this.fsw._getWatchedDir(dirname107);
         let prevStats = stats;
-        if (parent2.has(basename54))
+        if (parent2.has(basename55))
           return;
         const listener = async (path, newStats) => {
           if (!this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5))
@@ -90029,9 +90113,9 @@ var init_handler = __esm({
                 prevStats = newStats2;
               }
             } catch (error) {
-              this.fsw._remove(dirname106, basename54);
+              this.fsw._remove(dirname107, basename55);
             }
-          } else if (parent2.has(basename54)) {
+          } else if (parent2.has(basename55)) {
             const at2 = newStats.atimeMs;
             const mt = newStats.mtimeMs;
             if (!at2 || at2 <= mt || mt !== prevStats.mtimeMs) {
@@ -90126,7 +90210,7 @@ var init_handler = __esm({
             this._addToNodeFs(path, initialAdd, wh, depth + 1);
           }
         }).on(EV.ERROR, this._boundHandleError);
-        return new Promise((resolve72, reject) => {
+        return new Promise((resolve73, reject) => {
           if (!stream)
             return reject();
           stream.once(STR_END, () => {
@@ -90135,7 +90219,7 @@ var init_handler = __esm({
               return;
             }
             const wasThrottled = throttler ? throttler.clear() : false;
-            resolve72(void 0);
+            resolve73(void 0);
             previous.getChildren().filter((item) => {
               return item !== directory && !current2.has(item);
             }).forEach((item) => {
@@ -91001,13 +91085,13 @@ var init_chokidar = __esm({
 
 // src/core/watcher/watch-filter.ts
 import { existsSync as existsSync67 } from "node:fs";
-import { basename as basename34, dirname as dirname75, join as join181 } from "node:path";
+import { basename as basename35, dirname as dirname76, join as join181 } from "node:path";
 function isGitPath(path) {
-  return basename34(path) === ".git" || path.includes("/.git/");
+  return basename35(path) === ".git" || path.includes("/.git/");
 }
 function inNestedRepo(root, path, withoutGit) {
-  const holder = basename34(path) === ".git" ? dirname75(path) : path;
-  for (let dir2 = dirname75(holder); dir2.startsWith(`${root}/`); dir2 = dirname75(dir2)) {
+  const holder = basename35(path) === ".git" ? dirname76(path) : path;
+  for (let dir2 = dirname76(holder); dir2.startsWith(`${root}/`); dir2 = dirname76(dir2)) {
     if (withoutGit.has(dir2)) continue;
     if (existsSync67(join181(dir2, ".git"))) return true;
     withoutGit.add(dir2);
@@ -91062,7 +91146,7 @@ async function open7(spec, filter, listener) {
   watcher.on("error", (error) => {
     listener.onError(error instanceof Error ? error : new Error(String(error)));
   });
-  await new Promise((resolve72) => watcher.once("ready", () => resolve72()));
+  await new Promise((resolve73) => watcher.once("ready", () => resolve73()));
   return watcher;
 }
 var KINDS9, chokidarBackend;
@@ -91127,7 +91211,7 @@ import {
   readdirSync as nodeReaddirSync,
   watch as nodeWatch
 } from "node:fs";
-import { basename as basename35, dirname as dirname76, join as join182 } from "node:path";
+import { basename as basename36, dirname as dirname77, join as join182 } from "node:path";
 function isLimitError(error) {
   const code = error?.code;
   return code === "ENOSPC" || code === "EMFILE";
@@ -91592,7 +91676,7 @@ var init_dir_backend = __esm({
         const isDir2 = entry4.isDirectory();
         if (!initial && (isDir2 || isGitPath(file))) this.filter.clearNested();
         if (!initial) this.hint(file, "add");
-        if (isDir2 && basename35(file) !== ".git") this.enqueue(file, initial, ino);
+        if (isDir2 && basename36(file) !== ".git") this.enqueue(file, initial, ino);
       }
       onFolderEvent(folder, source2, name3) {
         if (this.closed || this.watchers.get(folder)?.w !== source2) return;
@@ -91652,7 +91736,7 @@ var init_dir_backend = __esm({
         return this.watchers.has(path) || this.queue.has(path) || this.refused.has(path);
       }
       onKnownDirectoryEvent(dir2, ino) {
-        if (basename35(dir2) === ".git") return;
+        if (basename36(dir2) === ".git") return;
         const have = this.watchers.get(dir2);
         if (have !== void 0) {
           if (have.ino === ino) return;
@@ -91699,14 +91783,14 @@ var init_dir_backend = __esm({
         if (this.closed) return;
         const wanted = /* @__PURE__ */ new Map();
         for (const file of files7) {
-          const dir2 = dirname76(file);
+          const dir2 = dirname77(file);
           if (isDirWatched(dir2)) continue;
           let names9 = wanted.get(dir2);
           if (names9 === void 0) {
             names9 = /* @__PURE__ */ new Map();
             wanted.set(dir2, names9);
           }
-          names9.set(basename35(file), file);
+          names9.set(basename36(file), file);
         }
         for (const [dir2, entry4] of this.byDir) {
           if (!wanted.has(dir2)) {
@@ -91787,7 +91871,7 @@ var init_dir_backend = __esm({
 
 // src/core/watcher/root-recheck.ts
 import { opendirSync, statSync as statSync51 } from "node:fs";
-import { dirname as dirname77, join as join183 } from "node:path";
+import { dirname as dirname78, join as join183 } from "node:path";
 function nowNs() {
   return BigInt(Date.now()) * 1000000n;
 }
@@ -91818,7 +91902,7 @@ var init_root_recheck = __esm({
       find(named5) {
         const after3 = this.since - RACY_NS;
         this.since = nowNs();
-        const dirs = new Set([...named5].map((path) => dirname77(path)));
+        const dirs = new Set([...named5].map((path) => dirname78(path)));
         const hints = [];
         let stats = ENTRY_BUDGET;
         let reads2 = READ_BUDGET;
@@ -91858,7 +91942,7 @@ var init_root_recheck = __esm({
 
 // src/core/watcher/parcel-backend.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import { basename as basename36, dirname as dirname78, join as join184 } from "node:path";
+import { basename as basename37, dirname as dirname79, join as join184 } from "node:path";
 async function loadOwnParcel() {
   try {
     return (await import("@parcel/watcher")).default;
@@ -91905,9 +91989,9 @@ async function subscribeAll(parcel, spec, listener) {
   const hidden = /* @__PURE__ */ new Map();
   for (const file of spec.extraFiles) {
     if (!withoutExtras.excludes(file)) continue;
-    const parent2 = await realpath5(dirname78(file)).catch(() => dirname78(file));
+    const parent2 = await realpath5(dirname79(file)).catch(() => dirname79(file));
     const files7 = hidden.get(parent2) ?? /* @__PURE__ */ new Map();
-    const real5 = join184(parent2, basename36(file));
+    const real5 = join184(parent2, basename37(file));
     files7.set(real5, [...files7.get(real5) ?? [], file]);
     hidden.set(parent2, files7);
   }
@@ -92065,12 +92149,12 @@ var init_batch_retry = __esm({
       /** Waits `ms`, or until `close`. */
       #pause(ms2) {
         if (ms2 <= 0 || this.#closed) return Promise.resolve();
-        return new Promise((resolve72) => {
+        return new Promise((resolve73) => {
           const timer = setTimeout(() => this.#wake?.(), ms2);
           this.#wake = () => {
             clearTimeout(timer);
             this.#wake = null;
-            resolve72();
+            resolve73();
           };
         });
       }
@@ -92177,7 +92261,7 @@ var init_linked_exclusions = __esm({
 
 // src/core/watcher/linked-watch.ts
 import { lstat as lstat13 } from "node:fs/promises";
-import { basename as basename37, dirname as dirname79, join as join187, relative as relative28 } from "node:path";
+import { basename as basename38, dirname as dirname80, join as join187, relative as relative28 } from "node:path";
 async function newDirs(target, paths) {
   const dirs = [];
   for (const path of paths) {
@@ -92305,10 +92389,10 @@ var init_linked_watch = __esm({
       noted(path, target, hints) {
         let due = false;
         for (const hint of hints) {
-          const name3 = basename37(hint.path);
+          const name3 = basename38(hint.path);
           if (name3 === ".gitignore") target.stale = due = true;
           else if (name3 === ".git" && hint.kind !== "unlink") {
-            if (hint.path !== join187(path, ".git")) target.added.add(dirname79(hint.path));
+            if (hint.path !== join187(path, ".git")) target.added.add(dirname80(hint.path));
             due = true;
           } else if (hint.kind === "add") {
             target.added.add(hint.path);
@@ -92429,7 +92513,7 @@ var init_watch_limit = __esm({
 // src/core/watcher/change-feed.ts
 import { createHash as createHash64 } from "node:crypto";
 import { realpath as realpath6 } from "node:fs/promises";
-import { basename as basename38, join as join188 } from "node:path";
+import { basename as basename39, join as join188 } from "node:path";
 function createChangeFeed(options) {
   return new Feed(options);
 }
@@ -92670,7 +92754,7 @@ var init_change_feed = __esm({
         void this.enqueue(
           async () => {
             const startedAt = this.now();
-            const specChanged = paths.some((p) => SPEC_INPUTS.has(basename38(p)));
+            const specChanged = paths.some((p) => SPEC_INPUTS.has(basename39(p)));
             if (specChanged) this.unlisted.clear();
             let rewatched = specChanged ? await this.rebuildSpec() : false;
             const hinted = await candidatesFromHints(this.context(), paths);
@@ -92932,17 +93016,17 @@ function createDaemonLoop(options) {
   }
 }
 function settler() {
-  let resolve72 = () => {
+  let resolve73 = () => {
   };
   let reject = () => {
   };
   const promise2 = new Promise((yes, no) => {
-    resolve72 = yes;
+    resolve73 = yes;
     reject = no;
   });
   promise2.catch(() => {
   });
-  return { promise: promise2, done: () => resolve72(), fail: (error) => reject(error) };
+  return { promise: promise2, done: () => resolve73(), fail: (error) => reject(error) };
 }
 function passRetry(scheduler, waits2) {
   let before5 = null;
@@ -93727,7 +93811,7 @@ var init_enumerate2 = __esm({
 // src/runners/jest/environment.ts
 import { execFile as execFile10 } from "node:child_process";
 import { existsSync as existsSync68, readdirSync as readdirSync48, readFileSync as readFileSync91, realpathSync as realpathSync33, statSync as statSync52 } from "node:fs";
-import { dirname as dirname80, join as join189, relative as relative29, resolve as resolve51, sep as sep32 } from "node:path";
+import { dirname as dirname81, join as join189, relative as relative29, resolve as resolve52, sep as sep32 } from "node:path";
 function isTransformConfig(path) {
   return TRANSFORM_CONFIG_NAMES.has(path.slice(path.lastIndexOf("/") + 1));
 }
@@ -93740,7 +93824,7 @@ function projectProcessEnv(root, project, install, source2) {
   };
 }
 function jestCwd(root, project) {
-  return project.cwd === void 0 ? dirname80(toAbsolute(root, project.config)) : toAbsolute(root, project.cwd);
+  return project.cwd === void 0 ? dirname81(toAbsolute(root, project.config)) : toAbsolute(root, project.cwd);
 }
 function readJestProject(root, project, install, source2) {
   const env = projectProcessEnv(root, project, install, source2);
@@ -93826,14 +93910,14 @@ function unavailableEnvironment(root, project, note, adapterVersion2, configDeps
 function configFiles2(root, project, read8, env, extraDirs = []) {
   const config = toAbsolute(root, project.config);
   const files7 = [config];
-  const rootDir = read8.ok ? String(read8.project.rootDir) : dirname80(config);
+  const rootDir = read8.ok ? String(read8.project.rootDir) : dirname81(config);
   const dirs = upTo(rootDir, root);
   for (const dir2 of dirs) for (const name3 of BABEL) files7.push(join189(dir2, name3));
   const manifest = dirs.map((dir2) => join189(dir2, "package.json")).find((path) => existsSync68(path));
   if (manifest !== void 0) files7.push(manifest);
   const tsconfig = dirs.flatMap((dir2) => TSCONFIGS2.map((name3) => join189(dir2, name3))).find(existsSync68);
   for (const path of [tsconfig, env.TS_NODE_PROJECT]) {
-    if (path !== void 0) files7.push(...extendsChain(resolve51(jestCwd(root, project), path)));
+    if (path !== void 0) files7.push(...extendsChain(resolve52(jestCwd(root, project), path)));
   }
   files7.push(...read8.configDeps ?? []);
   if (read8.ok) files7.push(...read8.transformConfigs ?? []);
@@ -93884,7 +93968,7 @@ function extendsChain(path) {
     }
     chain.push(at2);
     const base = extendsOf(at2);
-    at2 = base === null ? null : resolve51(dirname80(at2), base.endsWith(".json") ? base : `${base}.json`);
+    at2 = base === null ? null : resolve52(dirname81(at2), base.endsWith(".json") ? base : `${base}.json`);
   }
   return chain;
 }
@@ -93906,7 +93990,7 @@ function packageVersions(root, cwd, read8) {
   for (const value of strings7(read8.project)) {
     const at2 = value.lastIndexOf(`${sep32}node_modules${sep32}`);
     if (at2 <= 0 || !isFile5(value)) continue;
-    for (let dir2 = dirname80(value); dir2.length > at2 && dir2 !== dirname80(dir2); dir2 = dirname80(dir2)) {
+    for (let dir2 = dirname81(value); dir2.length > at2 && dir2 !== dirname81(dir2); dir2 = dirname81(dir2)) {
       const manifest = manifestOf5(dir2);
       if (manifest?.name === void 0) continue;
       versions2[manifest.name] = manifest.version ?? null;
@@ -93931,8 +94015,8 @@ function strings7(value) {
 function upTo(from, root) {
   const dirs = [from];
   if (from !== root && !from.startsWith(root + sep32)) return dirs;
-  for (let dir2 = from; dir2 !== root && dir2 !== dirname80(dir2); ) {
-    dir2 = dirname80(dir2);
+  for (let dir2 = from; dir2 !== root && dir2 !== dirname81(dir2); ) {
+    dir2 = dirname81(dir2);
     dirs.push(dir2);
   }
   return dirs;
@@ -94147,10 +94231,10 @@ const configDeps = (cached) => {
 });
 
 // src/runners/jest/graph/mapper.ts
-import { normalize as normalize9, resolve as resolve52 } from "node:path";
+import { normalize as normalize9, resolve as resolve53 } from "node:path";
 function expandRootDir(value, rootDir) {
   if (!value.startsWith("<rootDir>")) return value;
-  return resolve52(rootDir, normalize9(`./${value.slice("<rootDir>".length)}`));
+  return resolve53(rootDir, normalize9(`./${value.slice("<rootDir>".length)}`));
 }
 function compileModuleNameMapper(mapper, rootDir) {
   const pairs = mapper === void 0 ? [] : Array.isArray(mapper) ? mapper : Object.entries(mapper);
@@ -94216,10 +94300,10 @@ var init_mapper2 = __esm({
 });
 
 // src/runners/jest/graph/snapshots.ts
-import { basename as basename39, dirname as dirname81, join as join190 } from "node:path";
+import { basename as basename40, dirname as dirname82, join as join190 } from "node:path";
 function snapshotPath2(testFile, snapshotResolver) {
   if (typeof snapshotResolver === "string" && snapshotResolver !== "") return null;
-  return join190(dirname81(testFile), "__snapshots__", `${basename39(testFile)}.snap`);
+  return join190(dirname82(testFile), "__snapshots__", `${basename40(testFile)}.snap`);
 }
 var init_snapshots = __esm({
   "src/runners/jest/graph/snapshots.ts"() {
@@ -94229,7 +94313,7 @@ var init_snapshots = __esm({
 
 // src/runners/jest/graph/index.ts
 import { existsSync as existsSync69, realpathSync as realpathSync34 } from "node:fs";
-import { dirname as dirname82, join as join191, sep as sep33 } from "node:path";
+import { dirname as dirname83, join as join191, sep as sep33 } from "node:path";
 async function createJestGraph(options) {
   await parserReady;
   const root = realpathSync34(options.root);
@@ -94322,7 +94406,7 @@ function setupPackages(own2, setup2) {
 }
 function nearestTsconfig(dir2, root) {
   if (dir2 !== root && !dir2.startsWith(root + sep33)) return void 0;
-  for (let at2 = dir2; ; at2 = dirname82(at2)) {
+  for (let at2 = dir2; ; at2 = dirname83(at2)) {
     for (const name3 of TSCONFIGS3) {
       const path = join191(at2, name3);
       if (existsSync69(path)) return path;
@@ -94500,15 +94584,15 @@ var init_warm = __esm({
         closeSync8(out2);
         closeSync8(err2);
         if (this.child.pid !== void 0) lowerProcess(this.child.pid);
-        this.exited = new Promise((resolve72) => {
+        this.exited = new Promise((resolve73) => {
           this.child.once("error", (error) => {
             this.#gone = true;
-            resolve72({ code: null, signal: null, error: error.message });
+            resolve73({ code: null, signal: null, error: error.message });
           });
           this.child.once("exit", (code, signal4) => {
             this.kill("SIGKILL");
             this.#gone = true;
-            resolve72({ code, signal: signal4, error: null });
+            resolve73({ code, signal: signal4, error: null });
           });
         });
         void this.exited.then(
@@ -94561,16 +94645,16 @@ var init_warm = __esm({
       }
       /** The first message `accept` takes; `null` when the worker exits first. */
       reply(accept) {
-        return new Promise((resolve72) => {
+        return new Promise((resolve73) => {
           const onMessage = (message4) => {
             if (!isReply(message4) || !accept(message4)) return;
             this.child.off("message", onMessage);
-            resolve72(message4);
+            resolve73(message4);
           };
           this.child.on("message", onMessage);
           void this.exited.then(() => {
             this.child.off("message", onMessage);
-            resolve72(null);
+            resolve73(null);
           });
         });
       }
@@ -94777,7 +94861,7 @@ var init_version4 = __esm({
 // src/runners/jest/adapter.ts
 import { existsSync as existsSync70, realpathSync as realpathSync35 } from "node:fs";
 import { tmpdir as tmpdir16 } from "node:os";
-import { dirname as dirname83, extname as extname14, join as join193, relative as relative30, sep as sep34 } from "node:path";
+import { dirname as dirname84, extname as extname14, join as join193, relative as relative30, sep as sep34 } from "node:path";
 async function createJestAdapter(project, options) {
   const root = realpathSync35(options.root);
   const paths = new WorktreePaths(root);
@@ -95039,14 +95123,14 @@ function graphOf(root, project, read8, files7) {
   });
 }
 function addDirs(dirs, root, observed3) {
-  for (const o of observed3) for (const path of o.paths) dirs.add(dirname83(toAbsolute(root, path)));
+  for (const o of observed3) for (const path of o.paths) dirs.add(dirname84(toAbsolute(root, path)));
 }
 function graphDirs(root, state) {
   const dirs = /* @__PURE__ */ new Set();
   if (!state.ok) return dirs;
   for (const file of state.files) {
     try {
-      for (const path of state.graph.closure(file).paths) dirs.add(dirname83(toAbsolute(root, path)));
+      for (const path of state.graph.closure(file).paths) dirs.add(dirname84(toAbsolute(root, path)));
     } catch {
     }
   }
@@ -95443,10 +95527,10 @@ var init_node_test_runners = __esm({
 
 // src/runners/pytest/environment/config.ts
 import { statSync as statSync54 } from "node:fs";
-import { dirname as dirname84, join as join195 } from "node:path";
+import { dirname as dirname85, join as join195 } from "node:path";
 function findPytestConfig(root, cwd) {
   let fallback2 = null;
-  for (let dir2 = cwd; ; dir2 = dirname84(dir2)) {
+  for (let dir2 = cwd; ; dir2 = dirname85(dir2)) {
     for (const name3 of NAMES) {
       const path = join195(dir2, name3);
       const text5 = isFile6(path) ? readOptional(path) ?? "" : null;
@@ -95456,7 +95540,7 @@ function findPytestConfig(root, cwd) {
     }
     if (toRelative(root, dir2) === null) break;
   }
-  return fallback2 === null ? null : { path: fallback2, rootdir: dirname84(fallback2), holds: "fallback" };
+  return fallback2 === null ? null : { path: fallback2, rootdir: dirname85(fallback2), holds: "fallback" };
 }
 function holdsPytest(name3, text5) {
   switch (name3) {
@@ -95523,7 +95607,7 @@ var init_config4 = __esm({
 });
 
 // src/runners/pytest/adapter-config.ts
-import { resolve as resolve53 } from "node:path";
+import { resolve as resolve54 } from "node:path";
 function projectSettings(root, project, env) {
   const cwd = projectDir(root, project);
   const config = findPytestConfig(root, cwd);
@@ -95541,7 +95625,7 @@ function projectSettings(root, project, env) {
     rootdir,
     importMode: importMode(tokens),
     // A `paths` value: relative to the config file's directory.
-    pythonpath: value("pythonpath").map((p) => resolve53(rootdir, p)),
+    pythonpath: value("pythonpath").map((p) => resolve54(rootdir, p)),
     names: {
       ...functions.length === 0 ? {} : { pythonFunctions: functions },
       ...classes.length === 0 ? {} : { pythonClasses: classes }
@@ -95609,7 +95693,7 @@ var init_discovery_defaults = __esm({
 
 // src/runners/pytest/adapter-files.ts
 import { existsSync as existsSync71, readdirSync as readdirSync50 } from "node:fs";
-import { basename as basename40, dirname as dirname85, join as join196, relative as relative31, sep as sep35 } from "node:path";
+import { basename as basename41, dirname as dirname86, join as join196, relative as relative31, sep as sep35 } from "node:path";
 function listTestFiles2(root, project, note) {
   const cwd = projectDir(root, project);
   const include = createInputMatcher(project.include);
@@ -95621,7 +95705,7 @@ function listTestFiles2(root, project, note) {
   const env = environmentDir(root, project);
   const listed17 = (path) => {
     const fromCwd = slashes6(relative31(cwd, path));
-    return include(fromCwd) && !exclude(fromCwd) && (!isDependencyPath(slashes6(relative31(cwd, dirname85(path)))) || optedIn(fromCwd));
+    return include(fromCwd) && !exclude(fromCwd) && (!isDependencyPath(slashes6(relative31(cwd, dirname86(path)))) || optedIn(fromCwd));
   };
   const canWalk = (path) => !never2(path, env) && (!isDependencyPath(slashes6(relative31(cwd, path))) || optedRoots.some(
     (base) => path === base || path.startsWith(`${base}${sep35}`) || base.startsWith(`${path}${sep35}`)
@@ -95660,11 +95744,11 @@ function recursionSettings(root, cwd) {
   };
 }
 function never2(path, env) {
-  const name3 = basename40(path);
+  const name3 = basename41(path);
   return name3 === ".git" || name3 === "__pycache__" || path === env || existsSync71(join196(path, "pyvenv.cfg"));
 }
 function holds4(dir2, canWalk, isTest) {
-  const name3 = basename40(dir2);
+  const name3 = basename41(dir2);
   if (name3.startsWith(".") || name3 === "node_modules") return false;
   return entries(dir2).some((entry4) => {
     const path = join196(dir2, entry4.name);
@@ -95685,7 +95769,7 @@ function skippedNote(dirs) {
   return `its norecursedirs skips ${dirs.length} director${dirs.length === 1 ? "y" : "ies"} holding test files, which neither pytest nor Squeal runs until norecursedirs allows them: ${named5}${more2}`;
 }
 function fnmatchEx(pattern2, path) {
-  if (!pattern2.includes("/")) return fnmatch(pattern2).test(basename40(path));
+  if (!pattern2.includes("/")) return fnmatch(pattern2).test(basename41(path));
   return fnmatch(pattern2.startsWith("/") ? pattern2 : `*/${pattern2}`).test(slashes6(path));
 }
 function fnmatch(pattern2) {
@@ -95759,12 +95843,12 @@ var init_adapter_files2 = __esm({
 
 // src/runners/pytest/adapter-environment.ts
 import { existsSync as existsSync72 } from "node:fs";
-import { join as join197, relative as relative32, resolve as resolve54, sep as sep36 } from "node:path";
+import { join as join197, relative as relative32, resolve as resolve55, sep as sep36 } from "node:path";
 function environmentDir(root, project) {
   const discovery = discoverEnvironment(root, project);
   if (discovery.kind === "found") return discovery.env;
   const cwd = projectDir(root, project);
-  return project.python === void 0 ? join197(cwd, ".venv") : resolve54(cwd, project.python);
+  return project.python === void 0 ? join197(cwd, ".venv") : resolve55(cwd, project.python);
 }
 async function admit2(project, read8, fingerprint, clock = REAL_CLOCK) {
   const end2 = clock.now() + SETTLE_LIMIT_MS;
@@ -96075,7 +96159,7 @@ var init_fingerprint3 = __esm({
 
 // src/runners/pytest/environment/states.ts
 import { lstatSync as lstatSync16, readdirSync as readdirSync51, realpathSync as realpathSync37 } from "node:fs";
-import { dirname as dirname86, join as join199, resolve as resolve55 } from "node:path";
+import { dirname as dirname87, join as join199, resolve as resolve56 } from "node:path";
 import { fileURLToPath as fileURLToPath26 } from "node:url";
 function environmentState(root, project) {
   const discovery = discoverEnvironment(root, project);
@@ -96152,9 +96236,9 @@ function buildStageEmpty(site, distInfo, dir2) {
   }
 }
 function insideGitCheckout(dir2) {
-  for (let at2 = dir2; ; at2 = dirname86(at2)) {
+  for (let at2 = dir2; ; at2 = dirname87(at2)) {
     if (lstatSync16(join199(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
-    if (dirname86(at2) === at2) return false;
+    if (dirname87(at2) === at2) return false;
   }
 }
 function recordedPths(record2) {
@@ -96167,7 +96251,7 @@ function pthAddsNoCode(site, pth) {
   for (const raw of text5.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (line === "" || line.startsWith("#")) continue;
-    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync16(resolve55(site, line)).isDirectory() && codeFree(realOr2(resolve55(site, line)));
+    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync16(resolve56(site, line)).isDirectory() && codeFree(realOr2(resolve56(site, line)));
     if (!adds) return false;
   }
   return true;
@@ -96501,7 +96585,7 @@ var init_entry_points = __esm({
 
 // src/runners/pytest/environment/import-roots.ts
 import { existsSync as existsSync73 } from "node:fs";
-import { join as join203, resolve as resolve56 } from "node:path";
+import { join as join203, resolve as resolve57 } from "node:path";
 function importRoots(env) {
   const cfg = readPyvenvCfg(env);
   const site = sitePackagesDir(env);
@@ -96537,7 +96621,7 @@ function readPthLines(site, name3) {
       if (module2 !== void 0) imports2.push(module2);
       continue;
     }
-    paths.push(resolve56(site, line.trimEnd()));
+    paths.push(resolve57(site, line.trimEnd()));
   }
   return { paths, imports: imports2 };
 }
@@ -96893,7 +96977,7 @@ var init_parse3 = __esm({
 
 // src/runners/pytest/graph/modules.ts
 import { readFileSync as readFileSync93 } from "node:fs";
-import { basename as basename41, dirname as dirname87, join as join204 } from "node:path";
+import { basename as basename42, dirname as dirname88, join as join204 } from "node:path";
 function sameNode2(a, b) {
   if (a === null || b === null) return a === b;
   return sameSet3(a.deps, b.deps) && sameSet3(a.plugins, b.plugins) && sameSet3(a.candidates, b.candidates) && a.incomplete.join("\n") === b.incomplete.join("\n");
@@ -96974,7 +97058,7 @@ var init_modules3 = __esm({
         const parsed5 = this.parse(path);
         if (parsed5 === null) return null;
         const name3 = this.moduleName(path);
-        const isPackage2 = basename41(path) === "__init__.py";
+        const isPackage2 = basename42(path) === "__init__.py";
         const parts3 = name3.split(".");
         const pkg = isPackage2 ? parts3 : parts3.slice(0, -1);
         const deps = /* @__PURE__ */ new Set();
@@ -96983,10 +97067,10 @@ var init_modules3 = __esm({
           for (const file of r.files) into.add(file);
           for (const c of r.candidates) candidates2.add(c);
         };
-        let dir2 = isPackage2 ? dirname87(dirname87(path)) : dirname87(path);
+        let dir2 = isPackage2 ? dirname88(dirname88(path)) : dirname88(path);
         for (let k = 0; k < parts3.length - 1; k++) {
           deps.add(join204(dir2, "__init__.py"));
-          dir2 = dirname87(dir2);
+          dir2 = dirname88(dir2);
         }
         const incomplete2 = [];
         const where3 = (line) => `${this.rel(path)}:${line}`;
@@ -97015,24 +97099,24 @@ var init_modules3 = __esm({
       }
       /** pytest's module name under `prepend`: the path below the first directory upward without `__init__.py`. */
       moduleName(path) {
-        const dir2 = dirname87(path);
+        const dir2 = dirname88(path);
         let parent2 = this.names.get(dir2);
         if (parent2 === void 0) {
           parent2 = this.isFile(join204(dir2, "__init__.py")) ? this.packageName(dir2) : "";
           this.names.set(dir2, parent2);
         }
-        const stem = basename41(path, ".py");
+        const stem = basename42(path, ".py");
         if (stem === "__init__") return parent2;
         return parent2 === "" ? stem : `${parent2}.${stem}`;
       }
       packageName(dir2) {
-        const up = dirname87(dir2);
+        const up = dirname88(dir2);
         let parent2 = this.names.get(up);
         if (parent2 === void 0) {
           parent2 = this.isFile(join204(up, "__init__.py")) ? this.packageName(up) : "";
           this.names.set(up, parent2);
         }
-        return parent2 === "" ? basename41(dir2) : `${parent2}.${basename41(dir2)}`;
+        return parent2 === "" ? basename42(dir2) : `${parent2}.${basename42(dir2)}`;
       }
       isFile(path) {
         return this.parses.has(path) || this.resolver.isFile(path);
@@ -97043,7 +97127,7 @@ var init_modules3 = __esm({
 
 // src/runners/pytest/graph/resolver.ts
 import { statSync as statSync57 } from "node:fs";
-import { dirname as dirname88, join as join205, sep as sep37 } from "node:path";
+import { dirname as dirname89, join as join205, sep as sep37 } from "node:path";
 function namespace(portions) {
   return { origin: null, sub: portions };
 }
@@ -97154,7 +97238,7 @@ var init_resolver2 = __esm({
             return { origin: join205(mapped.path, "__init__.py"), sub: [mapped.path] };
           }
           const isInit = mapped.path.endsWith(`${sep37}__init__.py`);
-          return { origin: mapped.path, sub: isInit ? [dirname88(mapped.path)] : null };
+          return { origin: mapped.path, sub: isInit ? [dirname89(mapped.path)] : null };
         }
         return null;
       }
@@ -97186,7 +97270,7 @@ var init_resolver2 = __esm({
        * outside the worktree, the stdlib or site-packages, does not end the scan.
        */
       absent(locations, last, won) {
-        const at2 = won?.origin != null && this.inside(won.origin) ? dirname88(won.origin) : null;
+        const at2 = won?.origin != null && this.inside(won.origin) ? dirname89(won.origin) : null;
         const found4 = [];
         for (const location2 of locations) {
           if (at2 !== null && (at2 === location2 || at2 === join205(location2, last))) break;
@@ -97216,7 +97300,7 @@ var init_resolver2 = __esm({
 
 // src/runners/pytest/graph/derive-roots.ts
 import { readdirSync as readdirSync52, statSync as statSync58 } from "node:fs";
-import { join as join206, relative as relative33, resolve as resolve57, sep as sep38 } from "node:path";
+import { join as join206, relative as relative33, resolve as resolve58, sep as sep38 } from "node:path";
 function deriveRoots(root) {
   const entries3 = [];
   const mapped = [];
@@ -97238,7 +97322,7 @@ function deriveRoots(root) {
         if (isPackage(member2.project)) installed3.set(member2.dir, member2.project);
         walk7(member2.dir, member2.project);
       } else if (typeof source2?.path === "string" && source2.editable === true) {
-        const path = resolve57(dir2, source2.path);
+        const path = resolve58(dir2, source2.path);
         const inside2 = path.startsWith(root + sep38);
         const project2 = inside2 ? readPyproject(path, notes) : null;
         if (project2 !== null) installed3.set(path, project2);
@@ -97321,7 +97405,7 @@ function hatchling(dir2, project, name3, sink2) {
     }
     return;
   }
-  for (const parent2 of new Set(exposed.map((p) => resolve57(p, "..")))) {
+  for (const parent2 of new Set(exposed.map((p) => resolve58(p, "..")))) {
     sink2.entry(`_editable_impl_${n}.pth`, parent2);
   }
 }
@@ -97463,7 +97547,7 @@ var init_stdlib_names = __esm({
 
 // src/runners/pytest/graph/search-path.ts
 import { existsSync as existsSync74 } from "node:fs";
-import { dirname as dirname89, join as join207 } from "node:path";
+import { dirname as dirname90, join as join207 } from "node:path";
 function searchPath(inputs2) {
   const cfg = inputs2.env === null ? null : readPyvenvCfg(inputs2.env);
   const env = inputs2.env !== null && cfg !== null ? inputs2.env : null;
@@ -97508,8 +97592,8 @@ function searchPath(inputs2) {
   return { locations, mapped, source: env === null ? "derived" : "environment", notes };
 }
 function basedir(file) {
-  let at2 = dirname89(file);
-  while (existsSync74(join207(at2, "__init__.py"))) at2 = dirname89(at2);
+  let at2 = dirname90(file);
+  while (existsSync74(join207(at2, "__init__.py"))) at2 = dirname90(at2);
   return at2;
 }
 function pin(inputs2) {
@@ -97539,7 +97623,7 @@ var init_search_path = __esm({
 
 // src/runners/pytest/graph/graph.ts
 import { existsSync as existsSync75 } from "node:fs";
-import { basename as basename42, dirname as dirname90, join as join208, relative as relative34, sep as sep39 } from "node:path";
+import { basename as basename43, dirname as dirname91, join as join208, relative as relative34, sep as sep39 } from "node:path";
 var STRUCTURAL, Graph2;
 var init_graph5 = __esm({
   "src/runners/pytest/graph/graph.ts"() {
@@ -97587,7 +97671,7 @@ var init_graph5 = __esm({
       }
       invalidate(paths) {
         const structural2 = paths.some(
-          ({ path, kind }) => (kind === "add" || kind === "delete") && /\.py$/.test(path) || STRUCTURAL.test(basename42(path)) || this.abs(path) === this.settings.configFile
+          ({ path, kind }) => (kind === "add" || kind === "delete") && /\.py$/.test(path) || STRUCTURAL.test(basename43(path)) || this.abs(path) === this.settings.configFile
         );
         if (structural2) {
           const dropped = paths.filter((p) => p.kind !== "add").map((p) => this.abs(p.path));
@@ -97640,8 +97724,8 @@ var init_graph5 = __esm({
         const transitive = /* @__PURE__ */ new Set();
         for (const path of changed2.map((p) => this.abs(p))) {
           if (index.closures.has(path)) direct2.add(path);
-          if (basename42(path) === "conftest.py") {
-            const under6 = dirname90(path) + sep39;
+          if (basename43(path) === "conftest.py") {
+            const under6 = dirname91(path) + sep39;
             for (const file of this.testFiles) if (file.startsWith(under6)) direct2.add(file);
           }
           for (const file of index.holdersOf(path)) {
@@ -97672,11 +97756,11 @@ var init_graph5 = __esm({
       conftests(file) {
         const dirs = [];
         const top2 = this.settings.rootdir;
-        let at2 = dirname90(file);
+        let at2 = dirname91(file);
         for (; ; ) {
           dirs.unshift(at2);
           if (at2 === top2 || !at2.startsWith(top2 + sep39)) break;
-          at2 = dirname90(at2);
+          at2 = dirname91(at2);
         }
         return dirs.map((d) => join208(d, "conftest.py")).filter((c) => c !== file && existsSync75(c));
       }
@@ -97699,13 +97783,13 @@ var init_graph5 = __esm({
 
 // src/runners/pytest/graph/index.ts
 import { realpathSync as realpathSync40 } from "node:fs";
-import { resolve as resolve58 } from "node:path";
+import { resolve as resolve59 } from "node:path";
 async function createPytestGraph(options) {
   await pythonParserReady();
   const root = realpathSync40(options.root);
   const cwd = realpathSync40(options.cwd);
   const real5 = (path) => {
-    const absolute = resolve58(cwd, path);
+    const absolute = resolve59(cwd, path);
     try {
       return realpathSync40(absolute);
     } catch {
@@ -98281,12 +98365,12 @@ var init_dormant_listing2 = __esm({
     };
     REAL_CLOCK2 = {
       now: () => Date.now(),
-      sleep: (ms2, signal4) => new Promise((resolve72) => {
-        if (signal4.aborted) return resolve72();
+      sleep: (ms2, signal4) => new Promise((resolve73) => {
+        if (signal4.aborted) return resolve73();
         const done = () => {
           clearTimeout(timer);
           signal4.removeEventListener("abort", done);
-          resolve72();
+          resolve73();
         };
         const timer = setTimeout(done, ms2);
         signal4.addEventListener("abort", done, { once: true });
@@ -99177,8 +99261,8 @@ async function execTreeOver(channel2, options) {
       });
       channel2.endInput();
       let timer;
-      const bound = new Promise((resolve72) => {
-        timer = setTimeout(resolve72, closeMs);
+      const bound = new Promise((resolve73) => {
+        timer = setTimeout(resolve73, closeMs);
       });
       await Promise.race([channel2.ended, bound]);
       clearTimeout(timer);
@@ -99568,12 +99652,12 @@ function cancelledFirst(promise2, cancel2) {
   );
   if (cancel2 === void 0) return settled3;
   if (cancel2.aborted) return Promise.resolve(true);
-  return new Promise((resolve72) => {
-    const aborted4 = () => resolve72(true);
+  return new Promise((resolve73) => {
+    const aborted4 = () => resolve73(true);
     cancel2.addEventListener("abort", aborted4, { once: true });
     void settled3.then((value) => {
       cancel2.removeEventListener("abort", aborted4);
-      resolve72(value);
+      resolve73(value);
     });
   });
 }
@@ -99595,7 +99679,7 @@ var init_admission2 = __esm({
 
 // src/core/runner-host/remote/blob-cache.ts
 import { lstat as lstat14, readdir as readdir12, readFile as readFile19, readlink as readlink4 } from "node:fs/promises";
-import { basename as basename43, join as join210, sep as sep40 } from "node:path";
+import { basename as basename44, join as join210, sep as sep40 } from "node:path";
 function createBlobCache(root, now = Date.now) {
   const entries3 = /* @__PURE__ */ new Map();
   const blobOf4 = async (path) => {
@@ -99778,7 +99862,7 @@ function touchesInstalled(path) {
   if (path === "patches" || path.startsWith("patches/")) return true;
   if (path === ".yarn/patches" || path.startsWith(".yarn/patches/")) return true;
   if (path === ".rush" || path.startsWith(".rush/")) return true;
-  return LOCKFILES4.includes(basename43(path));
+  return LOCKFILES4.includes(basename44(path));
 }
 function createInstalledFingerprintCache(root, now = Date.now) {
   let cached = null;
@@ -100786,9 +100870,9 @@ function withRemoteLane(options) {
     if (wait && state.kind === "asleep" && state.going) {
       if (await cancelledFirst(sleepEnd, cancel2)) return CANCELLED2;
     }
-    return reach2(wait, cancel2);
+    return reach3(wait, cancel2);
   };
-  const reach2 = async (wait, cancel2) => {
+  const reach3 = async (wait, cancel2) => {
     if (state.kind === "down" && now() >= state.retryAt) connect3();
     if (state.kind === "asleep" && !state.going) connect3();
     if (state.kind === "connecting" && wait) {
@@ -101165,7 +101249,7 @@ function withRemoteLane(options) {
     if (state.kind === "down" || state.kind === "asleep" && !state.going) connect3();
     const signals = [cancelOf(run8), options.exitSignal].filter((signal4) => signal4 !== void 0);
     const cancel2 = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
-    const host = await reach2(true, cancel2);
+    const host = await reach3(true, cancel2);
     if (host === CANCELLED2 || host === null) return lost;
     return remoteRun(host, testFiles3, run8);
   };
@@ -101282,7 +101366,7 @@ function withRemoteLane(options) {
         return ready2(true, cancelOf(run8));
       }
       if (commands2?.provisional === true) {
-        return reach2(false);
+        return reach3(false);
       }
       return null;
     },
@@ -101391,8 +101475,8 @@ function withRemoteLane(options) {
       standing4 = null;
       let asleep = () => {
       };
-      sleepEnd = new Promise((resolve72) => {
-        asleep = resolve72;
+      sleepEnd = new Promise((resolve73) => {
+        asleep = resolve73;
       });
       try {
         await host?.adapter.close().catch(() => {
@@ -101638,7 +101722,7 @@ async function releaseEvictedAtExit(evicted, options, ms2 = EXIT_EVICT_MS) {
   const bound = new AbortController();
   const open9 = new Set(evicted.map((record2) => record2.id));
   let timer;
-  const deadline = new Promise((resolve72) => {
+  const deadline = new Promise((resolve73) => {
     timer = setTimeout(() => {
       bound.abort(new Error(`not released within ${ms2 / 1e3} s of the daemon's exit`));
       for (const id of open9) {
@@ -101646,7 +101730,7 @@ async function releaseEvictedAtExit(evicted, options, ms2 = EXIT_EVICT_MS) {
           `remote machine ${id} not released within ${ms2 / 1e3} s of the daemon's exit, left deleting for the next prune`
         );
       }
-      resolve72();
+      resolve73();
     }, ms2);
   });
   const each = evicted.map(
@@ -102032,16 +102116,16 @@ function shareMachine(options) {
     });
     return run8;
   };
-  const leaseFree = (signal4) => new Promise((resolve72) => {
-    if (leased === 0 || exited2() || signal4?.aborted === true) return resolve72();
-    quiet.push(resolve72);
-    signal4?.addEventListener("abort", () => resolve72(), { once: true });
+  const leaseFree = (signal4) => new Promise((resolve73) => {
+    if (leased === 0 || exited2() || signal4?.aborted === true) return resolve73();
+    quiet.push(resolve73);
+    signal4?.addEventListener("abort", () => resolve73(), { once: true });
   });
   const asWriter = async (write5, signal4) => {
     let open9 = () => {
     };
-    gitWriting = new Promise((resolve72) => {
-      open9 = resolve72;
+    gitWriting = new Promise((resolve73) => {
+      open9 = resolve73;
     });
     try {
       await leaseFree(signal4);
@@ -102146,7 +102230,7 @@ function shareMachine(options) {
     exiting.abort();
     const waiting2 = quiet;
     quiet = [];
-    for (const resolve72 of waiting2) resolve72();
+    for (const resolve73 of waiting2) resolve73();
   };
   const releaseOnce = async () => {
     released = true;
@@ -102265,7 +102349,7 @@ function shareMachine(options) {
         if (leased > 0) return;
         const waiting2 = quiet;
         quiet = [];
-        for (const resolve72 of waiting2) resolve72();
+        for (const resolve73 of waiting2) resolve73();
       };
     },
     checkDisk,
@@ -103452,12 +103536,12 @@ function assembleRunners(host, parts3 = {}) {
   let vitestSlot = null;
   let runnerSlot = null;
   const releaseCapMs = parts3.failedStartReleaseCapMs ?? FAILED_START_RELEASE_CAP_MS;
-  const capFailedStartRelease = (release3) => new Promise((resolve72, reject) => {
+  const capFailedStartRelease = (release3) => new Promise((resolve73, reject) => {
     let timer = setTimeout(() => {
       timer = null;
       remoteSilenced = true;
       host.log(FAILED_START_RELEASE_CAP_LINE);
-      resolve72();
+      resolve73();
     }, releaseCapMs);
     const clear = () => {
       if (timer !== null) {
@@ -103468,7 +103552,7 @@ function assembleRunners(host, parts3 = {}) {
     release3.then(
       () => {
         clear();
-        if (!remoteSilenced) resolve72();
+        if (!remoteSilenced) resolve73();
       },
       (error) => {
         clear();
@@ -103659,12 +103743,12 @@ var init_pace = __esm({
        */
       wait(signal4) {
         const delay5 = Math.max(0, this.#notBefore - this.#now());
-        return new Promise((resolve72) => {
-          if (signal4?.aborted) return resolve72();
+        return new Promise((resolve73) => {
+          if (signal4?.aborted) return resolve73();
           const end2 = () => {
             clearTimeout(timer);
             signal4?.removeEventListener("abort", end2);
-            resolve72();
+            resolve73();
           };
           const timer = setTimeout(end2, delay5);
           signal4?.addEventListener("abort", end2, { once: true });
@@ -104601,11 +104685,11 @@ function createCoverageWriter(options) {
   };
   const idle2 = () => {
     if (quiet()) return Promise.resolve();
-    settled3 ??= new Promise((resolve72) => {
+    settled3 ??= new Promise((resolve73) => {
       settle4 = () => {
         settle4 = null;
         settled3 = null;
-        resolve72();
+        resolve73();
       };
     });
     return settled3;
@@ -104623,8 +104707,8 @@ function createCoverageWriter(options) {
     due = true;
     if (queue.length > 0 || ready2.length > 0) start2();
     let timer;
-    const bound = new Promise((resolve72) => {
-      timer = setTimeout(resolve72, drainMs);
+    const bound = new Promise((resolve73) => {
+      timer = setTimeout(resolve73, drainMs);
     });
     await Promise.race([idle2(), bound]);
     clearTimeout(timer);
@@ -106599,9 +106683,9 @@ var init_install2 = __esm({
 
 // src/core/lint/provider/oxlint/configs.ts
 import { existsSync as existsSync78, readdirSync as readdirSync53, readFileSync as readFileSync95 } from "node:fs";
-import { basename as basename44, dirname as dirname91, join as join215, posix as posix24, relative as relative35, sep as sep41 } from "node:path";
+import { basename as basename45, dirname as dirname92, join as join215, posix as posix24, relative as relative35, sep as sep41 } from "node:path";
 function isOxlintConfigInput(path) {
-  const name3 = basename44(path);
+  const name3 = basename45(path);
   return CONFIG_NAMES3.includes(name3) || ROOT_INPUTS.includes(path);
 }
 function configIn(root, dir2) {
@@ -106756,11 +106840,11 @@ function chainOf(root, file, folders) {
   }
 }
 function configAbove(root) {
-  for (let dir2 = dirname91(root); ; dir2 = dirname91(dir2)) {
+  for (let dir2 = dirname92(root); ; dir2 = dirname92(dir2)) {
     for (const name3 of CONFIG_NAMES3) {
       if (existsSync78(join215(dir2, name3))) return toRelative2(relative35(root, join215(dir2, name3)));
     }
-    if (dirname91(dir2) === dir2) return null;
+    if (dirname92(dir2) === dir2) return null;
   }
 }
 function toRelative2(path) {
@@ -106783,15 +106867,15 @@ var init_configs = __esm({
 });
 
 // src/core/lint/pass/refresh.ts
-import { basename as basename45, extname as extname17 } from "node:path";
+import { basename as basename46, extname as extname17 } from "node:path";
 function isFlatConfig(path) {
-  return /^eslint\.config\.[cm]?[jt]s$/.test(basename45(path));
+  return /^eslint\.config\.[cm]?[jt]s$/.test(basename46(path));
 }
 function isConfigOf(tool) {
   return tool === "oxlint" ? isOxlintConfigInput : isFlatConfig;
 }
 function isInstall(path) {
-  return TRACKED_LOCKFILES.has(basename45(path)) || isInstalledLockfile(path);
+  return TRACKED_LOCKFILES.has(basename46(path)) || isInstalledLockfile(path);
 }
 function refreshLevel(changed2, declaration, closure) {
   const config = new Set(declaration.configFiles);
@@ -106806,7 +106890,7 @@ function refreshLevel(changed2, declaration, closure) {
   return level;
 }
 function mayTurnOn(path, tool = "eslint") {
-  return isConfigOf(tool)(path) || basename45(path) === "package.json" || isInstall(path);
+  return isConfigOf(tool)(path) || basename46(path) === "package.json" || isInstall(path);
 }
 function refreshOf(paths, seen2, snapshot3) {
   if (seen2.renew.length > 0) return "thread";
@@ -108040,7 +108124,7 @@ var init_shared_store = __esm({
 import {
   readdirSync as readdirSync54,
   readFileSync as readFileSync96,
-  readlinkSync as readlinkSync7,
+  readlinkSync as readlinkSync8,
   statSync as statSync60
 } from "node:fs";
 import { join as join218 } from "node:path";
@@ -108059,13 +108143,13 @@ function folderEntries(path) {
     return null;
   }
   return entries3.map((e) => {
-    if (e.isSymbolicLink()) return `l ${e.name} ${linkOf(join218(path, e.name))}`;
+    if (e.isSymbolicLink()) return `l ${e.name} ${linkOf2(join218(path, e.name))}`;
     return `${e.isDirectory() ? "d" : "f"} ${e.name}`;
   }).sort().join("\n");
 }
-function linkOf(path) {
+function linkOf2(path) {
   try {
-    return readlinkSync7(path);
+    return readlinkSync8(path);
   } catch {
     return "";
   }
@@ -108469,9 +108553,9 @@ var init_look_again = __esm({
 // src/core/shared/served.ts
 import { createHash as createHash71 } from "node:crypto";
 function importIdHere(store, worktreeId, fileHash) {
-  return ownId(fileHash, environmentsOf(store, worktreeId));
+  return ownId(fileHash, environmentsOf2(store, worktreeId));
 }
-function environmentsOf(store, worktreeId) {
+function environmentsOf2(store, worktreeId) {
   return JSON.stringify(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e.hash]));
 }
 function ownId(fileHash, environments3) {
@@ -108644,10 +108728,10 @@ function createSharedReader(options) {
 }
 function untilAborted(wait, signal4) {
   if (signal4.aborted) return Promise.resolve();
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const done = () => {
       signal4.removeEventListener("abort", done);
-      resolve72();
+      resolve73();
     };
     signal4.addEventListener("abort", done, { once: true });
     void wait.then(done);
@@ -108873,14 +108957,14 @@ var init_reader = __esm({
         const imports2 = exportImports(this.o.store);
         const commits = new Set(imports2.map((i3) => i3.header.commit));
         const nearestHeld = candidates2.findIndex((c) => commits.has(c));
-        const reach2 = nearestHeld === -1 ? candidates2.length : nearestHeld;
+        const reach3 = nearestHeld === -1 ? candidates2.length : nearestHeld;
         const refused = readSquealMismatch(this.o.store, this.o.worktreeId);
-        if (refused !== null && !candidates2.slice(0, reach2).includes(refused.commit)) {
+        if (refused !== null && !candidates2.slice(0, reach3).includes(refused.commit)) {
           writeSquealMismatch(this.o.store, this.o.worktreeId, null);
         }
         const held4 = nearestHeld === -1 ? null : candidates2[nearestHeld];
         const taken2 = held4 !== null && await this.#rekey.fromHeld(held4, imports2);
-        const last = held4 === null || taken2 ? reach2 : nearestHeld + 1;
+        const last = held4 === null || taken2 ? reach3 : nearestHeld + 1;
         const tried = candidates2.slice(0, look.again ? Math.min(last, 1) : last);
         if (tried.length > 0) await this.#fromRemote(look, upstream, tried);
       }
@@ -116893,7 +116977,7 @@ function storeView(store, root, view) {
 }
 
 // src/cli/ci.ts
-import { resolve as resolve42 } from "node:path";
+import { resolve as resolve43 } from "node:path";
 import { performance as performance5 } from "node:perf_hooks";
 
 // src/core/ci/certify.ts
@@ -116965,7 +117049,7 @@ import { constants as constants10 } from "node:os";
 var FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP"];
 function runCommand2(command, cwd, env) {
   const [program, ...args2] = command;
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     let started2 = false;
     let settled3 = false;
     const child = spawn11(program, args2, { cwd, env, stdio: "inherit" });
@@ -116975,7 +117059,7 @@ function runCommand2(command, cwd, env) {
       if (settled3) return;
       settled3 = true;
       for (const signal4 of FORWARDED) process.off(signal4, forward3);
-      resolve72(result);
+      resolve73(result);
     };
     child.once("spawn", () => {
       started2 = true;
@@ -117346,7 +117430,7 @@ function hashInChild(relaunch, work, clock, stop2) {
     child.kill("SIGKILL");
     release3();
   };
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     let settled3 = false;
     const settle4 = (end2, result = false) => {
       if (settled3 || stop2.aborted) return;
@@ -117361,7 +117445,7 @@ function hashInChild(relaunch, work, clock, stop2) {
     child.on("message", (message4) => {
       if ("begin" in message4) clock.begin(message4.begin);
       else if ("hashed" in message4) clock.hashed(message4.hashed);
-      else if ("result" in message4) settle4(() => resolve72(message4.result), true);
+      else if ("result" in message4) settle4(() => resolve73(message4.result), true);
       else fail3(new Error(message4.error));
     });
     child.on("error", fail3);
@@ -117401,14 +117485,14 @@ function serveEnd() {
       pending += count4;
     }
   };
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     process.once("message", (work) => {
       const done = (result) => {
         flush();
         process.off("disconnect", gone6);
         send({ result }, () => {
           process.disconnect();
-          resolve72(0);
+          resolve73(0);
         });
       };
       const failed7 = (error) => {
@@ -117523,7 +117607,7 @@ function limited(limit, work) {
       lastDone = performance3.now();
     }
   };
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     let timer;
     const check3 = () => {
       const left = allowed() - (performance3.now() - start2);
@@ -117534,14 +117618,14 @@ function limited(limit, work) {
       clock.over = true;
       const seconds8 = (allowed() / 1e3).toFixed(1);
       const progress2 = begun === 0 ? "before it listed the paths" : `${done} of ${total} paths`;
-      resolve72(`${GAVE_UP}passed its limit of ${seconds8} s (${progress2})`);
+      resolve73(`${GAVE_UP}passed its limit of ${seconds8} s (${progress2})`);
       stop2.abort();
     };
     timer = setTimeout(check3, limit.floorMs);
     work(clock, stop2.signal).then(
       (value) => {
         clearTimeout(timer);
-        resolve72(value);
+        resolve73(value);
       },
       (error) => {
         clearTimeout(timer);
@@ -118152,10 +118236,10 @@ function aloneEnv(options, addition, temp, evidence) {
 }
 
 // src/runners/vitest/ci-record.ts
-import { existsSync as existsSync42, mkdirSync as mkdirSync23, mkdtempSync as mkdtempSync5, rmSync as rmSync17, writeFileSync as writeFileSync15 } from "node:fs";
+import { existsSync as existsSync42, mkdirSync as mkdirSync23, mkdtempSync as mkdtempSync5, rmSync as rmSync17, writeFileSync as writeFileSync16 } from "node:fs";
 import { createRequire as createRequire2 } from "node:module";
 import { tmpdir as tmpdir8 } from "node:os";
-import { join as join102, sep as sep18 } from "node:path";
+import { join as join103, sep as sep19 } from "node:path";
 import { fileURLToPath as fileURLToPath17 } from "node:url";
 init_read();
 init_runtime();
@@ -118163,7 +118247,7 @@ init_recorders();
 
 // src/runners/vitest/ci-runs.ts
 import { readdirSync as readdirSync29, readFileSync as readFileSync59 } from "node:fs";
-import { join as join101 } from "node:path";
+import { join as join102 } from "node:path";
 init_compare();
 init_environment();
 init_environment_descriptor();
@@ -118310,7 +118394,7 @@ function readRawRuns(dir2) {
     const pid = name3.slice(0, -".json".length);
     let value;
     try {
-      value = JSON.parse(readFileSync59(join101(dir2, name3), "utf8"), revive);
+      value = JSON.parse(readFileSync59(join102(dir2, name3), "utf8"), revive);
     } catch (error) {
       notes.push(`Vitest process ${pid}: its run file is not JSON (${String(error)}); no part`);
       continue;
@@ -118491,7 +118575,7 @@ var withoutNestedRun2 = (env) => {
 };
 function vitestResolves(root) {
   try {
-    createRequire2(join102(root, "package.json")).resolve("vitest/package.json");
+    createRequire2(join103(root, "package.json")).resolve("vitest/package.json");
     return true;
   } catch {
     return false;
@@ -118509,10 +118593,10 @@ function startRecording(options) {
   const hook = ciHook();
   if (hook === null) return "this Squeal has no vitest-ci.cjs (dist/ci/)";
   const recorder = options.observe ? observeRecorder() : null;
-  const temp = mkdtempSync5(join102(options.tempDir ?? tmpdir8(), "squeal-ci-"));
-  const raw = join102(temp, "raw");
-  const observed3 = join102(temp, "observe");
-  const evidence = join102(temp, "evidence");
+  const temp = mkdtempSync5(join103(options.tempDir ?? tmpdir8(), "squeal-ci-"));
+  const raw = join103(temp, "raw");
+  const observed3 = join103(temp, "observe");
+  const evidence = join103(temp, "evidence");
   for (const dir2 of [raw, observed3, evidence]) mkdirSync23(dir2);
   const { env: commandVariables, skip } = commandEnv(options, hook, recorder, temp, observed3);
   const root = options.paths.root;
@@ -118523,7 +118607,7 @@ function startRecording(options) {
     raw,
     variables: [...options.allowlist],
     evidence: { out: evidence, root, skip, format: options.objectFormat },
-    coverage: coverageSettings(options, join102(temp, "coverage"))
+    coverage: coverageSettings(options, join103(temp, "coverage"))
   });
   const select3 = options.select ?? null;
   const env = withoutNestedRun2(
@@ -118552,8 +118636,8 @@ function startRecording(options) {
   };
 }
 function selectFile(slice, temp) {
-  const file = join102(temp, "select.json");
-  writeFileSync15(file, JSON.stringify(slice), { mode: 384 });
+  const file = join103(temp, "select.json");
+  writeFileSync16(file, JSON.stringify(slice), { mode: 384 });
   return file;
 }
 function coverageSettings(options, dir2) {
@@ -118571,7 +118655,7 @@ function commandEnv(options, hook, recorder, temp, observed3) {
   const withHook = own2 === "" ? hookOption : `${hookOption} ${own2}`;
   const root = options.paths.root;
   const system = tmpdir8();
-  const skip = `${root}${sep18}`.startsWith(`${system}${sep18}`) ? [temp] : [system, temp];
+  const skip = `${root}${sep19}`.startsWith(`${system}${sep19}`) ? [temp] : [system, temp];
   const also = (options.also?.hooks ?? []).map((file) => recorderOption(file, own2));
   const withAlso = (value) => also.length === 0 ? value : value.replace(hookOption, `${hookOption} ${also.join(" ")}`);
   if (recorder === null) {
@@ -118590,7 +118674,7 @@ function commandEnv(options, hook, recorder, temp, observed3) {
 // src/cli/ci-export.ts
 import { mkdirSync as mkdirSync26, mkdtempSync as mkdtempSync8, rmSync as rmSync20, writeFileSync as writeFileSync20 } from "node:fs";
 import { tmpdir as tmpdir11 } from "node:os";
-import { dirname as dirname61, join as join129, resolve as resolve36 } from "node:path";
+import { dirname as dirname62, join as join129, resolve as resolve37 } from "node:path";
 
 // src/core/ci/cost.ts
 function costOf(parts3) {
@@ -120062,7 +120146,7 @@ function parseExport(args2) {
 
 // src/cli/ci-export-carry.ts
 import { readFileSync as readFileSync66 } from "node:fs";
-import { resolve as resolve32 } from "node:path";
+import { resolve as resolve33 } from "node:path";
 
 // src/core/ci/export-carry.ts
 init_compare();
@@ -120314,7 +120398,7 @@ init_git3();
 init_refs();
 init_transfer_bundle();
 import { readFileSync as readFileSync65, statSync as statSync37 } from "node:fs";
-import { resolve as resolve31 } from "node:path";
+import { resolve as resolve32 } from "node:path";
 
 // src/core/ci/select-types.ts
 init_json();
@@ -120402,7 +120486,7 @@ async function discover(ctx) {
   return loadRef(ctx, refOf3(prefix, commit), remote, remoteRefs.get(commit) ?? null);
 }
 async function loadGiven(ctx, spec) {
-  const file = resolve31(ctx.options.cwd, spec);
+  const file = resolve32(ctx.options.cwd, spec);
   let isFile9 = false;
   try {
     isFile9 = statSync37(file).isFile();
@@ -120832,7 +120916,7 @@ function readSelectManifest(text5) {
 init_transfer_bundle();
 function planOf(args2, cwd) {
   if (args2.select === null) return null;
-  const file = resolve32(cwd, args2.select);
+  const file = resolve33(cwd, args2.select);
   let text5;
   try {
     text5 = readFileSync66(file, "utf8");
@@ -120928,7 +121012,7 @@ init_head();
 init_git_layout();
 init_key_format();
 import { writeFileSync as writeFileSync19 } from "node:fs";
-import { resolve as resolve35 } from "node:path";
+import { resolve as resolve36 } from "node:path";
 init_transfer_bundle();
 
 // src/core/delivery/daemon-writer.ts
@@ -121344,7 +121428,7 @@ init_connection();
 // src/core/store/lock-holders.ts
 init_proc();
 import { existsSync as existsSync53 } from "node:fs";
-import { basename as basename25 } from "node:path";
+import { basename as basename26 } from "node:path";
 var WRITE_LOCK_BYTE = 120;
 var COMMAND_CHARS3 = 160;
 var NO_COMMAND = "command unknown";
@@ -121406,7 +121490,7 @@ function named3(source2, entries3, waiting2) {
 }
 function shortCommand(args2) {
   const words = args2.map(
-    (arg, at2) => arg.startsWith("/") && (at2 === 0 || /\.[cm]?[jt]s$/.test(arg)) ? basename25(arg) : arg
+    (arg, at2) => arg.startsWith("/") && (at2 === 0 || /\.[cm]?[jt]s$/.test(arg)) ? basename26(arg) : arg
   );
   const line = words.join(" ").replace(/\s+/g, " ").trim();
   if (line === "") return NO_COMMAND;
@@ -121513,7 +121597,7 @@ function fileEndId(end2) {
 
 // src/cli/named-listing.ts
 import { statSync as statSync38 } from "node:fs";
-import { isAbsolute as isAbsolute32, join as join125, relative as relative20, resolve as resolve33, sep as sep28 } from "node:path";
+import { isAbsolute as isAbsolute33, join as join125, relative as relative20, resolve as resolve34, sep as sep28 } from "node:path";
 init_install_wait();
 init_refined();
 init_remote_status();
@@ -121925,9 +122009,9 @@ function newPaths(store, worktreeId, root, unmatched2) {
   return { revision: store.revisions.latest(worktreeId)?.number ?? 0, paths };
 }
 function insideRoot3(root, path) {
-  if (isAbsolute32(path) || path.split(/[\\/]/).includes("..")) return false;
-  const rel2 = relative20(root, resolve33(root, path));
-  return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep28}`) && !isAbsolute32(rel2);
+  if (isAbsolute33(path) || path.split(/[\\/]/).includes("..")) return false;
+  const rel2 = relative20(root, resolve34(root, path));
+  return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep28}`) && !isAbsolute33(rel2);
 }
 function unlistedHolds(unlisted4, synced) {
   if (unlisted4 === void 0) return false;
@@ -123230,7 +123314,7 @@ function signal2(spec) {
 init_version();
 
 // src/core/daemon/write-protocol.ts
-import { isAbsolute as isAbsolute33 } from "node:path";
+import { isAbsolute as isAbsolute34 } from "node:path";
 var TYPES2 = /* @__PURE__ */ new Set(["lease", "release", "write", "write-status", "write-cancel"]);
 function isWriteRequest(request) {
   return TYPES2.has(request.type);
@@ -123306,7 +123390,7 @@ function parseImport(request) {
   const { worktreeId, storeSchema, file, fileHash, dryRun } = request;
   if (!isText3(worktreeId)) return '"worktreeId" must be a non-empty string';
   if (!Number.isInteger(storeSchema)) return '"storeSchema" must be an integer';
-  if (!isText3(file) || !isAbsolute33(file)) return '"file" must be an absolute path';
+  if (!isText3(file) || !isAbsolute34(file)) return '"file" must be an absolute path';
   if (typeof fileHash !== "string" || !/^[0-9a-f]{64}$/.test(fileHash)) {
     return '"fileHash" must be a SHA-256 in hex';
   }
@@ -124434,7 +124518,7 @@ function buildReading(store, worktreeId, states, keys, header2, files7, fixed, l
 
 // src/cli/named-selection.ts
 import { realpathSync as realpathSync26, statSync as statSync40 } from "node:fs";
-import { isAbsolute as isAbsolute34, relative as relative21, resolve as resolve34, sep as sep29 } from "node:path";
+import { isAbsolute as isAbsolute35, relative as relative21, resolve as resolve35, sep as sep29 } from "node:path";
 init_policy2();
 init_reverse_index();
 
@@ -124895,7 +124979,7 @@ function unmatchedOf(root, cwd, path, rel2, rows) {
     base: baseOf(root, cwd),
     ...starts.length > 0 ? { startsWith: [...new Set(starts)] } : {}
   };
-  if (rows === null || isAbsolute34(path) || own2.base === "") return own2;
+  if (rows === null || isAbsolute35(path) || own2.base === "") return own2;
   const fromRoot3 = worktreePath(root, root, path);
   const listed17 = fromRoot3 !== null && rows.some((row2) => row2.testFile.path === fromRoot3);
   return listed17 ? { ...own2, fromRoot: fromRoot3 } : own2;
@@ -124903,8 +124987,8 @@ function unmatchedOf(root, cwd, path, rel2, rows) {
 function worktreePath(root, cwd, path) {
   for (const base of [cwd, realOrNull(cwd)]) {
     if (base === null) continue;
-    const rel2 = relative21(root, resolve34(base, path));
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute34(rel2);
+    const rel2 = relative21(root, resolve35(base, path));
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute35(rel2);
     if (rel2 !== "" && !outside2) return rel2.split(sep29).join("/");
   }
   return null;
@@ -124912,9 +124996,9 @@ function worktreePath(root, cwd, path) {
 function folderPath(root, cwd, path) {
   for (const base of [cwd, realOrNull(cwd)]) {
     if (base === null) continue;
-    const at2 = resolve34(base, path);
+    const at2 = resolve35(base, path);
     const rel2 = relative21(root, at2);
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute34(rel2);
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute35(rel2);
     if (!outside2 && isFolder2(at2)) return rel2.split(sep29).join("/");
   }
   return null;
@@ -124928,7 +125012,7 @@ function isFolder2(path) {
 }
 function existsAt(root, rel2) {
   try {
-    statSync40(resolve34(root, rel2));
+    statSync40(resolve35(root, rel2));
     return true;
   } catch {
     return false;
@@ -124939,7 +125023,7 @@ function baseOf(root, cwd) {
     if (base === null) continue;
     const rel2 = relative21(root, base);
     if (rel2 === "") return "";
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute34(rel2);
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute35(rel2);
     if (!outside2) return rel2.split(sep29).join("/");
   }
   return cwd;
@@ -127526,7 +127610,7 @@ ${USAGE}`);
       return 1;
     }
     const commit8 = header2.commit === null ? "unborn" : header2.commit.slice(0, 8);
-    const file = resolve35(io.cwd ?? process.cwd(), out2 ?? `squeal-results-${commit8}.json.gz`);
+    const file = resolve36(io.cwd ?? process.cwd(), out2 ?? `squeal-results-${commit8}.json.gz`);
     writeFileSync19(file, encodeBundle(bundle));
     io.stdout(`${countsText(counts, file)}
 `);
@@ -127624,7 +127708,7 @@ ${EXPORT_USAGE}`);
   const policy = readPolicy(root);
   const header2 = await headerOf2(root, parts3, parsed5, io);
   const commit8 = header2.commit === null ? "unborn" : header2.commit.slice(0, 8);
-  const file = resolve36(cwd, parsed5.out ?? `squeal-results-${commit8}.json.gz`);
+  const file = resolve37(cwd, parsed5.out ?? `squeal-results-${commit8}.json.gz`);
   const finish2 = (exported2) => finishExport(exported2, { args: parsed5, root, cwd, parts: parts3, plan: plan2, file, io, say });
   if (none3) return finish2(emptyExport(header2));
   const temp = mkdtempSync8(join129(tempDir, "squeal-ci-export-"));
@@ -127688,7 +127772,7 @@ function plannedParts(args2, cwd, io, say) {
 function suppliedParts(paths, cwd, io, say) {
   const parts3 = [];
   for (const path of paths) {
-    const read8 = readPartsIn([resolve36(cwd, path)]);
+    const read8 = readPartsIn([resolve37(cwd, path)]);
     if (typeof read8 === "string" && read8.startsWith("no part (")) continue;
     const found4 = typeof read8 === "string" ? partsOrExit([path], cwd, io, say) : read8;
     if (typeof found4 === "number") return found4;
@@ -127711,7 +127795,7 @@ async function finishExport(exported2, ctx) {
   return write4(staged.exported, ctx.file, io, true);
 }
 function partsOrExit(paths, cwd, io, say) {
-  const parts3 = readPartsIn(paths.map((path) => resolve36(cwd, path)));
+  const parts3 = readPartsIn(paths.map((path) => resolve37(cwd, path)));
   if (typeof parts3 !== "string") return parts3;
   if (parts3.startsWith("no part (")) return fail(say, parts3);
   io.stderr(`squeal ci export: ${parts3}
@@ -127733,7 +127817,7 @@ function write4(exported2, file, io, carry) {
 `);
     return 1;
   }
-  mkdirSync26(dirname61(file), { recursive: true });
+  mkdirSync26(dirname62(file), { recursive: true });
   writeFileSync20(file, encodeBundle(exported2.bundle));
   io.stdout(`${countsText2(exported2.counts, file)}
 `);
@@ -128044,7 +128128,7 @@ init_git3();
 init_refs();
 init_transfer_bundle();
 import { readFileSync as readFileSync69, statSync as statSync41 } from "node:fs";
-import { resolve as resolve37 } from "node:path";
+import { resolve as resolve38 } from "node:path";
 var GIT_TIMEOUT_MS = 6e4;
 async function git2(root, args2) {
   return gitCall(root, args2, { timeoutMs: GIT_TIMEOUT_MS });
@@ -128131,7 +128215,7 @@ async function exportOfRef(root, ref3) {
   return bundle;
 }
 async function loadExport(root, cwd, spec) {
-  const file = resolve37(cwd, spec);
+  const file = resolve38(cwd, spec);
   let isFile9 = false;
   try {
     isFile9 = statSync41(file).isFile();
@@ -128339,7 +128423,7 @@ function parseProof(args2) {
 
 // src/cli/ci-publish.ts
 import { readFileSync as readFileSync71 } from "node:fs";
-import { resolve as resolve39 } from "node:path";
+import { resolve as resolve40 } from "node:path";
 
 // src/core/ci/publish.ts
 init_git3();
@@ -128392,7 +128476,7 @@ init_git3();
 init_refs();
 import { mkdtempSync as mkdtempSync9, readFileSync as readFileSync70, rmSync as rmSync21 } from "node:fs";
 import { tmpdir as tmpdir12 } from "node:os";
-import { isAbsolute as isAbsolute35, join as join130, resolve as resolve38 } from "node:path";
+import { isAbsolute as isAbsolute36, join as join130, resolve as resolve39 } from "node:path";
 var SCRATCH_REMOTE = "squeal";
 var DATED = "refs/dated";
 var LOCAL_TIMEOUT_MS4 = 3e4;
@@ -128513,7 +128597,7 @@ function processConfig() {
 }
 function remoteUrl(root, url) {
   const local3 = !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]+:/.test(url);
-  return local3 && !isAbsolute35(url) ? resolve38(root, url) : url;
+  return local3 && !isAbsolute36(url) ? resolve39(root, url) : url;
 }
 function offersFilter(trace) {
   let text5;
@@ -128689,7 +128773,7 @@ ${PUBLISH_USAGE}`);
     say(`${cwd} is not inside a git worktree; published nothing`);
     return 1;
   }
-  const file = resolve39(cwd, parsed5.file);
+  const file = resolve40(cwd, parsed5.file);
   let bytes2;
   try {
     bytes2 = readFileSync71(file);
@@ -128760,7 +128844,7 @@ function publishedText(published, keep) {
 
 // src/cli/ci-record-args.ts
 import { readFileSync as readFileSync72 } from "node:fs";
-import { resolve as resolve40 } from "node:path";
+import { resolve as resolve41 } from "node:path";
 var RECORD_USAGE = "usage: squeal ci record [--out <dir>] [--shard <i>/<n>] [--select <manifest> [--project <name>]...] -- <command> [args...]\n";
 var VALUED3 = ["--out", "--select", "--shard", "--project"];
 function parseRecord2(args2) {
@@ -128819,7 +128903,7 @@ function manifestFor(args2, cwd) {
   if (args2.select === null) return { plan: null };
   let read8;
   try {
-    read8 = readSelectManifest(readFileSync72(resolve40(cwd, args2.select), "utf8"));
+    read8 = readSelectManifest(readFileSync72(resolve41(cwd, args2.select), "utf8"));
   } catch (error) {
     read8 = `it does not read (${error instanceof Error ? error.message : String(error)})`;
   }
@@ -128844,7 +128928,7 @@ function labelShard(own2, label3) {
 
 // src/cli/ci-select.ts
 import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync27, writeFileSync as writeFileSync21 } from "node:fs";
-import { dirname as dirname62, resolve as resolve41 } from "node:path";
+import { dirname as dirname63, resolve as resolve42 } from "node:path";
 
 // src/core/ci/select.ts
 init_compare();
@@ -129143,14 +129227,14 @@ function newProjects(exports) {
     for (const [runner, globs4] of Object.entries(discovery)) {
       if (found4.has(runner)) continue;
       const hit = comparison.addedPaths.find(
-        (path) => runner === "vitest" && /^vitest\.(?:config|workspace)\./.test(basename26(path)) || discovered(globs4, path, cwds.get(runner) ?? /* @__PURE__ */ new Set())
+        (path) => runner === "vitest" && /^vitest\.(?:config|workspace)\./.test(basename27(path)) || discovered(globs4, path, cwds.get(runner) ?? /* @__PURE__ */ new Set())
       );
       if (hit !== void 0) found4.set(runner, `new-project: ${hit}`);
     }
   }
   return found4;
 }
-var basename26 = (path) => path.slice(path.lastIndexOf("/") + 1);
+var basename27 = (path) => path.slice(path.lastIndexOf("/") + 1);
 function discovered(globs4, path, known4) {
   const candidates2 = [path];
   for (let i3 = path.indexOf("/"); i3 !== -1; i3 = path.indexOf("/", i3 + 1)) {
@@ -129495,8 +129579,8 @@ ${SELECT_USAGE}`);
   if (parsed5.githubOutput) writeOutputs(plan2, env, say);
   if (parsed5.out === null) io.stdout(text5);
   else {
-    const file = resolve41(cwd, parsed5.out);
-    mkdirSync27(dirname62(file), { recursive: true });
+    const file = resolve42(cwd, parsed5.out);
+    mkdirSync27(dirname63(file), { recursive: true });
     writeFileSync21(file, text5);
   }
   const selected2 = plan2.projects.reduce((n, p) => n + p.selected.length, 0);
@@ -129662,7 +129746,7 @@ async function record(args2, plan2, io, deps) {
       for (const note of [...endNotes, ...notes]) say(note);
       if (bodies2.length > 0) {
         if (typeof endpoints === "string") say(`no endpoint hashes: ${endpoints}`);
-        const out2 = resolve42(cwd, args2.out ?? DEFAULT_PARTS_DIR);
+        const out2 = resolve43(cwd, args2.out ?? DEFAULT_PARTS_DIR);
         const ends = typeof endpoints === "string" ? null : endpoints;
         say(
           await writeParts(bodies2, out2, root, env, io, { recorded: recorded2, endpoints: ends, commandEnd })
@@ -129796,7 +129880,7 @@ function exitOf(result, say) {
 // src/cli/code.ts
 init_checks();
 init_policy2();
-import { relative as relative23, resolve as resolve45 } from "node:path";
+import { relative as relative23, resolve as resolve46 } from "node:path";
 import { setTimeout as sleep14 } from "node:timers/promises";
 init_git_layout();
 init_heartbeat();
@@ -130052,7 +130136,7 @@ function coverageLines(c, changed2, command, told2) {
 }
 
 // src/cli/code-gate.ts
-import { relative as relative22, resolve as resolve44 } from "node:path";
+import { relative as relative22, resolve as resolve45 } from "node:path";
 init_count();
 init_record();
 
@@ -131584,7 +131668,7 @@ function runCommand3(command, options) {
   }
   const started2 = performance.now();
   const [file = "", ...args2] = command;
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const child = spawn14(file, args2, {
       cwd: options.cwd,
       env: options.env,
@@ -131656,8 +131740,8 @@ function runCommand3(command, options) {
         durationMs: durationMs2,
         ...cancelled2 === null ? {} : { cancelled: cancelled2 }
       };
-      if (cancelling2 === null) resolve72(ended2);
-      else void cancelling2.then(() => resolve72(ended2));
+      if (cancelling2 === null) resolve73(ended2);
+      else void cancelling2.then(() => resolve73(ended2));
     };
     child.once("error", (e) => {
       error = e.message;
@@ -131818,16 +131902,16 @@ var SlotPool2 = class {
       this.#free -= 1;
       return Promise.resolve(this.#release());
     }
-    return new Promise((resolve72) => {
+    return new Promise((resolve73) => {
       const waiter = {
         grant: (release3) => {
           signal4.removeEventListener("abort", onAbort);
-          resolve72(release3);
+          resolve73(release3);
         }
       };
       const onAbort = () => {
         this.#waiting.splice(this.#waiting.indexOf(waiter), 1);
-        resolve72(null);
+        resolve73(null);
       };
       signal4.addEventListener("abort", onAbort, { once: true });
       this.#waiting.push(waiter);
@@ -133887,15 +133971,15 @@ var EarlyWrites = class {
   }
   /** Resolves `true` once a pause of `ms` ended, `false` when `stop` ended it first. */
   #paused(ms2) {
-    return new Promise((resolve72) => {
+    return new Promise((resolve73) => {
       const cancel2 = this.#pause(ms2, () => {
         this.#cancel = null;
-        resolve72(true);
+        resolve73(true);
       });
       this.#cancel = () => {
         this.#cancel = null;
         cancel2();
-        resolve72(false);
+        resolve73(false);
       };
     });
   }
@@ -135016,12 +135100,12 @@ function parseGateArgs(args2) {
 
 // src/cli/code-gate-exceptions.ts
 import { readFile as readFile11 } from "node:fs/promises";
-import { resolve as resolve43 } from "node:path";
+import { resolve as resolve44 } from "node:path";
 async function exceptionsOf(cwd, file) {
   if (file === void 0) return void 0;
   let text5;
   try {
-    text5 = await readFile11(resolve43(cwd, file), "utf8");
+    text5 = await readFile11(resolve44(cwd, file), "utf8");
   } catch (error) {
     const reason3 = error.code ?? error.message;
     return { error: `--exceptions ${file}: cannot be read: ${reason3}` };
@@ -135366,25 +135450,25 @@ function frameSize(bytes2) {
   return /^\d+$/.test(head2) ? end2 + 1 + Number(head2) : null;
 }
 function ended(child) {
-  return new Promise((resolve72) => {
-    child.once("error", (error) => resolve72({ code: null, signal: null, error }));
-    child.once("exit", (code, signal4) => resolve72({ code, signal: signal4 }));
+  return new Promise((resolve73) => {
+    child.once("error", (error) => resolve73({ code: null, signal: null, error }));
+    child.once("exit", (code, signal4) => resolve73({ code, signal: signal4 }));
   });
 }
 async function readAll2(pipe, exited2) {
   const chunks2 = [];
   let read8 = 0;
   let size = null;
-  const end2 = new Promise((resolve72) => {
+  const end2 = new Promise((resolve73) => {
     pipe.on("data", (chunk) => {
       chunks2.push(chunk);
       read8 += chunk.length;
       size ??= frameSize(Buffer.concat(chunks2));
-      if (size !== null && read8 >= size) resolve72();
+      if (size !== null && read8 >= size) resolve73();
     });
-    pipe.once("end", resolve72);
-    pipe.once("close", resolve72);
-    pipe.once("error", () => resolve72());
+    pipe.once("end", resolve73);
+    pipe.once("close", resolve73);
+    pipe.once("error", () => resolve73());
   });
   const cut = new AbortController();
   const drained = exited2.then(() => delay2(DRAIN_MS2, void 0, { signal: cut.signal }));
@@ -135815,7 +135899,7 @@ function baseWords(stderr, teardowns) {
 var isGate = (args2) => args2.some((a) => a === "--base" || a.startsWith("--base="));
 var EXIT = { pass: 0, violations: 1, incomplete: 3 };
 function underRoot(root, cwd, paths) {
-  const relatives = paths.map((p) => relative22(root, resolve44(cwd, p)));
+  const relatives = paths.map((p) => relative22(root, resolve45(cwd, p)));
   const outside2 = relatives.findIndex((p) => p === ".." || p.startsWith("../"));
   return outside2 < 0 ? relatives : { outside: paths[outside2] };
 }
@@ -135866,7 +135950,7 @@ Usage: ${CODE_GATE_USAGE}
   if ("outside" in tests2) return fail3(`"${tests2.outside}" is outside the worktree ${root}`, true);
   const exceptions = await exceptionsOf(cwd, parsed5.exceptions);
   if (exceptions !== void 0 && "error" in exceptions) return fail3(exceptions.error);
-  const parts3 = readPartsIn((parsed5.parts ?? []).map((dir2) => resolve44(cwd, dir2)));
+  const parts3 = readPartsIn((parsed5.parts ?? []).map((dir2) => resolve45(cwd, dir2)));
   if (typeof parts3 === "string") return fail3(parts3);
   const teardowns = new TeardownWarnings();
   const ask2 = {
@@ -136155,7 +136239,7 @@ function coverageChecksOf(root) {
 }
 function answer({ store, root, commonDir }, request) {
   const { cwd, positional } = request;
-  const paths = positional.length === 0 ? null : positional.map((p) => relative23(root, resolve45(cwd, p)));
+  const paths = positional.length === 0 ? null : positional.map((p) => relative23(root, resolve46(cwd, p)));
   const outside2 = paths?.find((p) => p.startsWith(".."));
   if (outside2 !== void 0) return { message: `"${outside2}" is outside the worktree ${root}` };
   const id = worktreeIdFor(root);
@@ -136258,7 +136342,7 @@ function print(read8, json3, io, notice = null) {
 // src/cli/codex/runtime.ts
 import { readdirSync as readdirSync38 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { isAbsolute as isAbsolute36, join as join146, resolve as resolve46 } from "node:path";
+import { isAbsolute as isAbsolute37, join as join146, resolve as resolve47 } from "node:path";
 
 // src/harness/codex/adapter/store.ts
 import { readFileSync as readFileSync77, rmSync as rmSync26 } from "node:fs";
@@ -136832,20 +136916,20 @@ import {
   rmSync as rmSync27,
   writeSync as writeSync3
 } from "node:fs";
-import { dirname as dirname63, join as join144 } from "node:path";
+import { dirname as dirname64, join as join144 } from "node:path";
 var DIRECTORY_MODE = 493;
 function writeFiles(root, files7) {
   const made = /* @__PURE__ */ new Set();
   const ensureDir = (dir2) => {
     if (dir2 === root || made.has(dir2)) return;
-    ensureDir(dirname63(dir2));
+    ensureDir(dirname64(dir2));
     mkdirSync29(dir2, { mode: DIRECTORY_MODE });
     chmodSync4(dir2, DIRECTORY_MODE);
     made.add(dir2);
   };
   for (const file of files7) {
     const full = join144(root, file.path);
-    ensureDir(dirname63(full));
+    ensureDir(dirname64(full));
     const fd = openSync5(full, "wx", file.mode);
     try {
       writeSync3(fd, file.bytes);
@@ -136911,13 +136995,13 @@ function deadlineOf(timeoutMs, caller) {
 }
 function race(promise2, signal4) {
   if (signal4.aborted) return Promise.reject(signal4.reason);
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     const onAbort = () => reject(signal4.reason);
     signal4.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal4.removeEventListener("abort", onAbort);
-        resolve72(value);
+        resolve73(value);
       },
       (error) => {
         signal4.removeEventListener("abort", onAbort);
@@ -137063,7 +137147,7 @@ async function prepareRuntimeUpdate(options) {
 
 // src/harness/codex/runtime-update/lock.ts
 import { mkdirSync as mkdirSync30, readFileSync as readFileSync80, rmSync as rmSync28 } from "node:fs";
-import { dirname as dirname64 } from "node:path";
+import { dirname as dirname65 } from "node:path";
 import { DatabaseSync as DatabaseSync11 } from "node:sqlite";
 var STALE_LOCK_MS2 = 10 * 6e4;
 var POLL_MS = 100;
@@ -137074,12 +137158,12 @@ async function acquireLock(data2, options = {}) {
     const attempt2 = tryLock2(data2, now);
     const remaining = until2 - performance.now();
     if ("lock" in attempt2 || remaining <= 0) return attempt2;
-    await new Promise((resolve72) => setTimeout(resolve72, Math.min(POLL_MS, remaining)));
+    await new Promise((resolve73) => setTimeout(resolve73, Math.min(POLL_MS, remaining)));
   }
 }
 function tryLock2(data2, now) {
   const path = lockFile(data2);
-  mkdirSync30(dirname64(path), { recursive: true });
+  mkdirSync30(dirname65(path), { recursive: true });
   const db = new DatabaseSync11(`${path}.sqlite`);
   try {
     db.exec("PRAGMA busy_timeout = 0");
@@ -137289,10 +137373,10 @@ var CODEX_RUNTIME_USAGE = `usage: squeal codex-runtime ensure --plugin-root <abs
        squeal codex-runtime status --plugin-root <absolute> [--data <absolute>] [--json]
 `;
 var FOREGROUND_LOCK_WAIT_MS = 3e4;
-var codexHome = (env) => resolve46(env.CODEX_HOME || join146(env.HOME || homedir7(), ".codex"));
+var codexHome = (env) => resolve47(env.CODEX_HOME || join146(env.HOME || homedir7(), ".codex"));
 function codexRuntimeData(env) {
   const data2 = env.PLUGIN_DATA ?? "";
-  if (data2 !== "" && isAbsolute36(data2)) return data2;
+  if (data2 !== "" && isAbsolute37(data2)) return data2;
   return join146(codexHome(env), "plugins", "data", `${PLUGIN_NAME}-${MARKETPLACE_NAME}`);
 }
 function codexAdapterRoot(env) {
@@ -137329,7 +137413,7 @@ function parse9(args2) {
   if (pluginRoot === void 0) return `${action} needs --plugin-root <absolute>`;
   for (const flag3 of ["--plugin-root", "--data"]) {
     const value = values2.get(flag3);
-    if (value !== void 0 && !isAbsolute36(value))
+    if (value !== void 0 && !isAbsolute37(value))
       return `${flag3} takes an absolute path, not "${value}"`;
   }
   const tag = values2.get("--tag") ?? null;
@@ -137774,7 +137858,7 @@ function compareVersions(a, b) {
 // src/cli/codex/launcher.ts
 init_version();
 import { existsSync as existsSync59, readFileSync as readFileSync82 } from "node:fs";
-import { dirname as dirname65, join as join149 } from "node:path";
+import { dirname as dirname66, join as join149 } from "node:path";
 import { fileURLToPath as fileURLToPath23 } from "node:url";
 
 // src/cli/codex/hash.ts
@@ -137863,12 +137947,12 @@ function codexHome2(env) {
   return env.CODEX_HOME !== void 0 && env.CODEX_HOME !== "" ? env.CODEX_HOME : join149(env.HOME ?? "", ".codex");
 }
 function findCodexPlugin(module2 = new URL(import.meta.url), env = process.env) {
-  let dir2 = dirname65(fileURLToPath23(module2));
+  let dir2 = dirname66(fileURLToPath23(module2));
   for (; ; ) {
     if (isFixedPlugin(dir2)) return dir2;
     const nested = join149(dir2, "plugins", "codex");
     if (isFixedPlugin(nested)) return nested;
-    const parent2 = dirname65(dir2);
+    const parent2 = dirname66(dir2);
     if (parent2 === dir2) break;
     dir2 = parent2;
   }
@@ -138051,16 +138135,16 @@ async function openAppServer(root, env, timeoutMs) {
 }
 function terminalAsk() {
   if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) return null;
-  return (question) => new Promise((resolve72) => {
+  return (question) => new Promise((resolve73) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     let answered2 = false;
     rl.on("close", () => {
-      if (!answered2) resolve72("");
+      if (!answered2) resolve73("");
     });
     rl.question(question, (answer4) => {
       answered2 = true;
       rl.close();
-      resolve72(answer4);
+      resolve73(answer4);
     });
   });
 }
@@ -138105,7 +138189,7 @@ var AppServer = class {
     });
     this.failed.catch(() => {
     });
-    this.exited = new Promise((resolve72) => this.child.on("close", () => resolve72()));
+    this.exited = new Promise((resolve73) => this.child.on("close", () => resolve73()));
     this.child.on("error", (error) => {
       fail3(
         new AppServerError(
@@ -138170,7 +138254,7 @@ var AppServer = class {
     const id = this.nextId++;
     let timer;
     const answered2 = new Promise(
-      (resolve72) => this.pending.set(id, resolve72)
+      (resolve73) => this.pending.set(id, resolve73)
     );
     const silent2 = new Promise((_, reject) => {
       timer = setTimeout(
@@ -138312,7 +138396,7 @@ init_git_layout();
 init_notes();
 init_events4();
 import { randomUUID as randomUUID20 } from "node:crypto";
-import { dirname as dirname92 } from "node:path";
+import { dirname as dirname93 } from "node:path";
 import { setTimeout as sleep22 } from "node:timers/promises";
 import { fileURLToPath as fileURLToPath27 } from "node:url";
 init_lock_events();
@@ -138437,12 +138521,12 @@ init_errors();
 init_git();
 init_git_layout();
 import { lstatSync as lstatSync13, readdirSync as readdirSync41, readFileSync as readFileSync85, realpathSync as realpathSync28, rmdirSync, rmSync as rmSync32 } from "node:fs";
-import { basename as basename28, dirname as dirname69, isAbsolute as isAbsolute39, join as join156, resolve as resolve48 } from "node:path";
+import { basename as basename29, dirname as dirname70, isAbsolute as isAbsolute40, join as join156, resolve as resolve49 } from "node:path";
 
 // src/core/checkout/checkout.ts
 import { randomBytes as randomBytes9 } from "node:crypto";
 import { constants as constants14, copyFileSync as copyFileSync4, mkdirSync as mkdirSync32, rmSync as rmSync31, unlinkSync as unlinkSync4 } from "node:fs";
-import { isAbsolute as isAbsolute37, join as join154, normalize as normalize7, sep as sep30 } from "node:path";
+import { isAbsolute as isAbsolute38, join as join154, normalize as normalize7, sep as sep30 } from "node:path";
 import { setTimeout as sleep16 } from "node:timers/promises";
 init_lock();
 init_git();
@@ -138452,11 +138536,11 @@ init_git_layout();
 import {
   readdirSync as readdirSync40,
   readFileSync as readFileSync83,
-  readlinkSync as readlinkSync6,
+  readlinkSync as readlinkSync7,
   realpathSync as realpathSync27,
   statSync as statSync43
 } from "node:fs";
-import { basename as basename27, dirname as dirname67, extname as extname11, join as join152, resolve as resolve47 } from "node:path";
+import { basename as basename28, dirname as dirname68, extname as extname11, join as join152, resolve as resolve48 } from "node:path";
 import { setTimeout as sleep15 } from "node:timers/promises";
 var LEFT_GRACE_MS = 2e3;
 var KILL_WAIT_MS = 500;
@@ -138503,7 +138587,7 @@ function realFolder(folder) {
   try {
     return realpathSync27(folder);
   } catch {
-    return resolve47(folder);
+    return resolve48(folder);
   }
 }
 function cwdUnder(folder, cwd) {
@@ -138596,7 +138680,7 @@ function cwdOf2(proc, pid) {
   let text5;
   let own2;
   try {
-    text5 = readlinkSync6(link2);
+    text5 = readlinkSync7(link2);
     own2 = statSync43(link2, { bigint: true });
   } catch {
     return null;
@@ -138612,16 +138696,16 @@ var INTERPRETERS = /^(node|nodejs|bun|deno|python[\d.]*|ruby|perl|sh|bash|dash|z
 var LAUNCHERS = /* @__PURE__ */ new Set(["index", "cli", "main", "bin", "dist", "src", "lib", "build", ".bin"]);
 function nameOf3(proc, pid, argv) {
   const first3 = (argv[0] ?? "").split(" -")[0] ?? "";
-  const command = basename27(first3) || (read7(proc, `${pid}/comm`) ?? "").trim() || `pid ${pid}`;
+  const command = basename28(first3) || (read7(proc, `${pid}/comm`) ?? "").trim() || `pid ${pid}`;
   if (!INTERPRETERS.test(command)) return command;
   const at2 = scriptAt(argv);
   const script2 = argv[at2];
   if (at2 < 0 || script2 === void 0) return command;
   let path = script2;
-  let name3 = basename27(path, extname11(path));
-  while (LAUNCHERS.has(name3) && dirname67(path) !== path) {
-    path = dirname67(path);
-    name3 = basename27(path);
+  let name3 = basename28(path, extname11(path));
+  while (LAUNCHERS.has(name3) && dirname68(path) !== path) {
+    path = dirname68(path);
+    name3 = basename28(path);
   }
   const word2 = argv[at2 + 1];
   return word2 !== void 0 && /^[a-z][a-z0-9-]*$/.test(word2) ? `${name3} ${word2}` : name3;
@@ -138788,7 +138872,7 @@ async function addCheckout(options) {
 function copyIntoCheckout(checkout, from, files7) {
   for (const file of files7) {
     const relative48 = normalize7(file);
-    if (isAbsolute37(relative48) || relative48 === ".." || relative48.startsWith(`..${sep30}`))
+    if (isAbsolute38(relative48) || relative48 === ".." || relative48.startsWith(`..${sep30}`))
       throw new Error(`squeal: ${file} is not a path inside the tree`);
     const parts3 = relative48.split(sep30).filter((part2) => part2 !== "" && part2 !== ".");
     const name3 = parts3.pop();
@@ -138879,13 +138963,13 @@ init_git_layout();
 import { execFile as execFile9 } from "node:child_process";
 import { statSync as statSync44 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { dirname as dirname68, isAbsolute as isAbsolute38, join as join155 } from "node:path";
+import { dirname as dirname69, isAbsolute as isAbsolute39, join as join155 } from "node:path";
 function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
   return join155(cacheHome(env, platform), "squeal", "checkouts");
 }
 function cacheHome(env, platform) {
   const xdg = env.XDG_CACHE_HOME;
-  if (xdg !== void 0 && xdg !== "" && isAbsolute38(xdg)) return xdg;
+  if (xdg !== void 0 && xdg !== "" && isAbsolute39(xdg)) return xdg;
   const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir8();
   return platform === "darwin" ? join155(home, "Library", "Caches") : join155(home, ".cache");
 }
@@ -138915,7 +138999,7 @@ function deviceOf(path) {
       return statSync44(current2).dev;
     } catch (error) {
       if (!isMissing(error)) return null;
-      const parent2 = dirname68(current2);
+      const parent2 = dirname69(current2);
       if (parent2 === current2) return null;
       current2 = parent2;
     }
@@ -138925,10 +139009,10 @@ var PACKAGE_STORE_TIMEOUT_MS = 1e4;
 function packageStore(root, command, timeoutMs = PACKAGE_STORE_TIMEOUT_MS) {
   if (!command.startsWith("pnpm ") || timeoutMs <= 0) return Promise.resolve(null);
   const timeout = Math.ceil(timeoutMs);
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     execFile9("pnpm", ["store", "path"], { cwd: root, timeout }, (error, stdout) => {
       const path = stdout.trim();
-      resolve72(error === null && isAbsolute38(path) ? path : null);
+      resolve73(error === null && isAbsolute39(path) ? path : null);
     });
   });
 }
@@ -138945,29 +139029,29 @@ function commitIdentity(tree) {
   }
 }
 function identityOf3(given3) {
-  if (basename28(given3) !== "tree" || lstatOrNull(given3)?.isDirectory() !== true) return null;
+  if (basename29(given3) !== "tree" || lstatOrNull(given3)?.isDirectory() !== true) return null;
   const tree = realpathSync28(given3);
-  const folder = dirname69(tree);
+  const folder = dirname70(tree);
   const marker2 = readMarker(folder);
   if (marker2?.fingerprint === void 0) return null;
   const { commonDir, commit, fingerprint } = marker2;
-  if (basename28(folder) !== commitFolderName(commit, fingerprint)) return null;
-  if (!isCheckoutLocation(dirname69(folder), commonDir)) return null;
+  if (basename29(folder) !== commitFolderName(commit, fingerprint)) return null;
+  if (!isCheckoutLocation(dirname70(folder), commonDir)) return null;
   if (!isSqueals(tree, commonDir)) return null;
   return { tree, folder, marker: { ...marker2, fingerprint } };
 }
 function isCheckoutLocation(dir2, commonDir) {
-  return dir2 === gitCheckoutsDir(commonDir) || basename28(dir2) === worktreeIdOfRealPath(commonDir);
+  return dir2 === gitCheckoutsDir(commonDir) || basename29(dir2) === worktreeIdOfRealPath(commonDir);
 }
 function isSqueals(tree, commonDir) {
   const dotGit2 = join156(tree, ".git");
   if (lstatOrNull(dotGit2)?.isFile() !== true) return false;
   const line = /^gitdir: (.+)$/m.exec(readFileSync85(dotGit2, "utf8"))?.[1]?.trim();
   if (line === void 0) return false;
-  const admin = realpathSync28(isAbsolute39(line) ? line : resolve48(tree, line));
-  if (dirname69(admin) !== join156(commonDir, "worktrees")) return false;
+  const admin = realpathSync28(isAbsolute40(line) ? line : resolve49(tree, line));
+  if (dirname70(admin) !== join156(commonDir, "worktrees")) return false;
   const back = readFileSync85(join156(admin, "gitdir"), "utf8").trim();
-  if (realpathSync28(isAbsolute39(back) ? back : resolve48(admin, back)) !== realpathSync28(dotGit2))
+  if (realpathSync28(isAbsolute40(back) ? back : resolve49(admin, back)) !== realpathSync28(dotGit2))
     return false;
   return readFileSync85(join156(admin, "locked"), "utf8").trim() === "squeal";
 }
@@ -139035,8 +139119,8 @@ function isMarker2(name3) {
 }
 function treelessCommitFolder(folder, marker2) {
   if (marker2.fingerprint === void 0) return null;
-  if (basename28(folder) !== commitFolderName(marker2.commit, marker2.fingerprint)) return null;
-  if (!isCheckoutLocation(dirname69(folder), marker2.commonDir)) return null;
+  if (basename29(folder) !== commitFolderName(marker2.commit, marker2.fingerprint)) return null;
+  if (!isCheckoutLocation(dirname70(folder), marker2.commonDir)) return null;
   const tree = treePath(folder);
   return pathState(tree) === "removed" ? { tree, folder, marker: marker2 } : null;
 }
@@ -139123,7 +139207,7 @@ async function installCheckout(tree, options) {
   const [program = "npm", ...args2] = command.split(" ");
   const started2 = performance.now();
   const ms2 = () => Math.round(performance.now() - started2);
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     let log = "";
     const keep = (chunk) => {
       log = (log + chunk.toString("utf8")).slice(-LOG_CHARS);
@@ -139145,16 +139229,16 @@ async function installCheckout(tree, options) {
     child.stderr.on("data", keep);
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve72({ ok: false, command, ms: ms2(), reason: error.message, log });
+      resolve73({ ok: false, command, ms: ms2(), reason: error.message, log });
     });
     child.on("close", (code, signal4) => {
       clearTimeout(timer);
       if (code === 0 && !timedOut2) {
-        resolve72({ ok: true, command, ms: ms2() });
+        resolve73({ ok: true, command, ms: ms2() });
         return;
       }
       const reason3 = timedOut2 ? `timed out after ${options.timeoutMs} ms` : code !== null ? `exit ${code}` : `signal ${signal4}`;
-      resolve72({ ok: false, command, ms: ms2(), reason: reason3, log });
+      resolve73({ ok: false, command, ms: ms2(), reason: reason3, log });
     });
   });
 }
@@ -140077,7 +140161,7 @@ function refusals(chosen, needs) {
 // src/core/daemon/commit-listings.ts
 init_observed();
 import { readdirSync as readdirSync44, realpathSync as realpathSync30 } from "node:fs";
-import { dirname as dirname70, isAbsolute as isAbsolute40, join as join165, relative as relative24, sep as sep31 } from "node:path";
+import { dirname as dirname71, isAbsolute as isAbsolute41, join as join165, relative as relative24, sep as sep31 } from "node:path";
 function listingsHeld(root, blobs) {
   let tracked;
   let top2;
@@ -140088,7 +140172,7 @@ function listingsHeld(root, blobs) {
     const at2 = top2 === null ? null : walk4(top2, directory);
     if (top2 === null || at2 === null) return false;
     const inside2 = relative24(top2, at2);
-    if (inside2.startsWith("..") || isAbsolute40(inside2)) return false;
+    if (inside2.startsWith("..") || isAbsolute41(inside2)) return false;
     tracked ??= namesOf(blobs);
     const names9 = tracked.get(inside2.split(sep31).join("/"));
     if (names9 === void 0) return false;
@@ -140105,7 +140189,7 @@ function walk4(top2, directory) {
   let at2 = top2;
   for (const name3 of directory.split("/")) {
     if (name3 === "" || name3 === ".") continue;
-    const next = name3 === ".." ? dirname70(at2) : real4(join165(at2, name3));
+    const next = name3 === ".." ? dirname71(at2) : real4(join165(at2, name3));
     if (next === null) return null;
     at2 = next;
   }
@@ -140150,8 +140234,8 @@ var CommitStart = class {
   constructor(ports) {
     this.ports = ports;
     const { store, worktreeId } = ports;
-    this.#started = new Promise((resolve72) => {
-      this.#settle = resolve72;
+    this.#started = new Promise((resolve73) => {
+      this.#settle = resolve73;
     });
     this.asks = new AtAsks({
       setup: () => this.#setup,
@@ -140773,10 +140857,10 @@ init_run_group();
 import { randomBytes as randomBytes10 } from "node:crypto";
 import { chmodSync as chmodSync5, mkdirSync as mkdirSync34, renameSync as renameSync13, rmSync as rmSync34, statSync as statSync45 } from "node:fs";
 import { createServer } from "node:net";
-import { basename as basename29, dirname as dirname71, join as join166 } from "node:path";
+import { basename as basename30, dirname as dirname72, join as join166 } from "node:path";
 var IDLE_CONNECTION_MS = 2e3;
 async function createDaemonServer(socketPath, handle2) {
-  mkdirSync34(dirname71(socketPath), { recursive: true, mode: 448 });
+  mkdirSync34(dirname72(socketPath), { recursive: true, mode: 448 });
   const connections2 = /* @__PURE__ */ new Set();
   const server = createServer((socket) => {
     connections2.add(socket);
@@ -140788,9 +140872,9 @@ async function createDaemonServer(socketPath, handle2) {
   return {
     socketPath,
     close() {
-      closing2 ??= new Promise((resolve72) => {
+      closing2 ??= new Promise((resolve73) => {
         if (stillBound(socketPath, bound)) rmSync34(socketPath, { force: true });
-        server.close(() => resolve72());
+        server.close(() => resolve73());
         for (const socket of connections2) socket.destroy();
       });
       return closing2;
@@ -140800,14 +140884,14 @@ async function createDaemonServer(socketPath, handle2) {
 async function bindAt(server, socketPath) {
   const name3 = `.${randomBytes10(8).toString("hex")}`.slice(
     0,
-    Math.max(2, basename29(socketPath).length)
+    Math.max(2, basename30(socketPath).length)
   );
-  const staging = join166(dirname71(socketPath), name3);
-  await new Promise((resolve72, reject) => {
+  const staging = join166(dirname72(socketPath), name3);
+  await new Promise((resolve73, reject) => {
     server.once("error", reject);
     server.listen(staging, () => {
       server.off("error", reject);
-      resolve72();
+      resolve73();
     });
   });
   try {
@@ -140816,7 +140900,7 @@ async function bindAt(server, socketPath) {
     renameSync13(staging, socketPath);
     return { dev, ino };
   } catch (error) {
-    await new Promise((resolve72) => server.close(() => resolve72()));
+    await new Promise((resolve73) => server.close(() => resolve73()));
     throw error;
   }
 }
@@ -140935,12 +141019,12 @@ async function inWorker(worker, identity5, events) {
   let listening2 = false;
   let closing2 = false;
   let closed = null;
-  const listen = new Promise((resolve72, reject) => {
+  const listen = new Promise((resolve73, reject) => {
     worker.on("message", (message4) => {
       switch (message4.type) {
         case "listening":
           listening2 = true;
-          resolve72();
+          resolve73();
           return;
         case "failed":
           reject(new Error(message4.error));
@@ -140976,8 +141060,8 @@ async function inWorker(worker, identity5, events) {
     async close() {
       if (closing2) return;
       closing2 = true;
-      await new Promise((resolve72) => {
-        closed = resolve72;
+      await new Promise((resolve73) => {
+        closed = resolve73;
         post({ type: "close" });
       });
       await worker.terminate();
@@ -141171,13 +141255,13 @@ function runFullCheck(database, label3, nice = TEST_NICE) {
     stdio: ["ignore", "pipe", "ignore"]
   });
   if (child.pid !== void 0) lowerProcess(child.pid, nice);
-  const done = new Promise((resolve72) => {
+  const done = new Promise((resolve73) => {
     let out2 = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => {
       out2 += chunk;
     });
-    child.on("error", (error) => resolve72({ unrun: error.message }));
-    child.on("close", (code, signal4) => resolve72(outcomeOf4(out2, code, signal4)));
+    child.on("error", (error) => resolve73({ unrun: error.message }));
+    child.on("close", (code, signal4) => resolve73(outcomeOf4(out2, code, signal4)));
   });
   return { pid: child.pid, done, stop: () => void child.kill() };
 }
@@ -142260,7 +142344,7 @@ init_events4();
 
 // src/core/store/long-write.ts
 init_connection();
-import { basename as basename30 } from "node:path";
+import { basename as basename31 } from "node:path";
 var LONG_WRITE_MS = 250;
 var sink = null;
 function logLongWrites(to) {
@@ -142280,7 +142364,7 @@ function startWrite(db) {
     const ms2 = performance.now() - at2;
     if (sink === null || ms2 <= LONG_WRITE_MS) return;
     sink({
-      database: basename30(fileOf7(db)),
+      database: basename31(fileOf7(db)),
       operation: operationOf(new Error().stack ?? ""),
       ms: Math.round(ms2),
       rows: totalChanges(db) - changes
@@ -142372,7 +142456,7 @@ init_write_turns();
 import { setTimeout as delay4 } from "node:timers/promises";
 var PRUNING = "pruning";
 var unrefDelay = (ms2) => delay4(ms2, void 0, { ref: false });
-var nextTurn2 = () => new Promise((resolve72) => setImmediate(resolve72));
+var nextTurn2 = () => new Promise((resolve73) => setImmediate(resolve73));
 var SlicedPrune = class {
   #running = false;
   #stopped = false;
@@ -142939,7 +143023,7 @@ var WriteWaitStats = class {
 };
 
 // src/core/daemon/daemon.ts
-var RUNTIME_DIR = dirname92(fileURLToPath27(import.meta.url));
+var RUNTIME_DIR = dirname93(fileURLToPath27(import.meta.url));
 var CANCEL_GRACE_MS = 2e3;
 var WRITE_WAIT_REPORT_MS = 6e4;
 async function startDaemon(options) {
@@ -143127,8 +143211,8 @@ var Daemon = class {
   #registered = false;
   #resolveExit = () => {
   };
-  #exited = new Promise((resolve72) => {
-    this.#resolveExit = resolve72;
+  #exited = new Promise((resolve73) => {
+    this.#resolveExit = resolve73;
   });
   /** The pool's numbers: the options' when a caller set them, else the user's config (task 001-377). */
   #poolCapacity() {
@@ -144482,9 +144566,9 @@ var LintThread = class {
     if (this.failed !== null) return Promise.reject(new ThreadFailure(this.failed));
     if (this.pending !== null) return Promise.reject(new Error("a lint call is in hand"));
     const id = ++this.calls;
-    return new Promise((resolve72, reject) => {
+    return new Promise((resolve73, reject) => {
       const timer = this.guard(guardMs);
-      this.pending = { id, guardMs, startMs, timer, resolve: resolve72, reject };
+      this.pending = { id, guardMs, startMs, timer, resolve: resolve73, reject };
       this.worker.postMessage({ ...message4, id });
     });
   }
@@ -144969,7 +145053,7 @@ function utf16Column(line, byteColumn) {
 // src/core/lint/provider/oxlint/spawn.ts
 import { spawn as spawn20 } from "node:child_process";
 function runInGroup(command, args2, options) {
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const child = spawn20(command, args2, {
       cwd: options.cwd,
       env: options.env,
@@ -144999,7 +145083,7 @@ function runInGroup(command, args2, options) {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort2);
       killGroup(pid);
-      resolve72({
+      resolve73({
         code,
         signal: signal4,
         stdout: Buffer.concat(stdout).toString("utf8"),
@@ -145257,7 +145341,7 @@ function printedConfig(stdout) {
 
 // src/core/lint/provider/oxlint/discover.ts
 import { existsSync as existsSync82, readFileSync as readFileSync100, realpathSync as realpathSync43 } from "node:fs";
-import { dirname as dirname93, join as join223 } from "node:path";
+import { dirname as dirname94, join as join223 } from "node:path";
 var MIN_VERSION = [1, 65];
 function discoverOxlint(root) {
   const manifest = findManifest(root);
@@ -145270,15 +145354,15 @@ function discoverOxlint(root) {
   }
   const version2 = typeof parsed5.version === "string" ? parsed5.version : "";
   if (!atLeast(version2, MIN_VERSION)) return { off: "oxlint 1.65 or later is needed" };
-  const packageDir = realpathSync43(dirname93(manifest));
+  const packageDir = realpathSync43(dirname94(manifest));
   const bin = binOf2(parsed5.bin);
   return { version: version2, packageDir, bin: join223(packageDir, bin) };
 }
 function findManifest(root) {
-  for (let dir2 = root; ; dir2 = dirname93(dir2)) {
+  for (let dir2 = root; ; dir2 = dirname94(dir2)) {
     const manifest = join223(dir2, "node_modules", "oxlint", "package.json");
     if (existsSync82(manifest)) return manifest;
-    if (dirname93(dir2) === dir2) return null;
+    if (dirname94(dir2) === dir2) return null;
   }
 }
 function binOf2(bin) {
@@ -145952,7 +146036,7 @@ import { spawn as spawn21 } from "node:child_process";
 import { constants as constants17 } from "node:os";
 var FORWARDED3 = ["SIGINT", "SIGTERM", "SIGHUP"];
 function runChild(program, args2, options, spawned, forward3) {
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     let started2 = false;
     let settled3 = false;
     const child = spawn21(program, args2, options);
@@ -145962,7 +146046,7 @@ function runChild(program, args2, options, spawned, forward3) {
       if (settled3) return;
       settled3 = true;
       for (const signal4 of FORWARDED3) process.off(signal4, pass2);
-      resolve72(result);
+      resolve73(result);
     };
     child.once("spawn", () => {
       started2 = true;
@@ -146061,7 +146145,7 @@ init_paths2();
 init_load();
 init_text2();
 import { realpathSync as realpathSync44 } from "node:fs";
-import { relative as relative37, resolve as resolve59 } from "node:path";
+import { relative as relative37, resolve as resolve60 } from "node:path";
 init_text();
 init_common();
 init_open3();
@@ -146081,7 +146165,7 @@ function failurePaths(cwd, paths) {
 function worktreePath2(root, cwd, path) {
   for (const base of [cwd, realOrNull2(cwd)]) {
     if (base === null) continue;
-    const absolute = resolve59(base, path);
+    const absolute = resolve60(base, path);
     if (relative37(root, absolute) === "") return ".";
     const rel2 = toRelative(root, absolute);
     if (rel2 !== null) return rel2;
@@ -146732,12 +146816,12 @@ function aborted3(signal4) {
   return signal4?.aborted === true;
 }
 function sleep25(ms2, signal4) {
-  return new Promise((resolve72) => {
+  return new Promise((resolve73) => {
     const timer = setTimeout(done, ms2);
     function done() {
       clearTimeout(timer);
       signal4?.removeEventListener("abort", done);
-      resolve72();
+      resolve73();
     }
     signal4?.addEventListener("abort", done, { once: true });
   });
@@ -147058,7 +147142,7 @@ function holdLines2({ cleared, kept: kept6 }, namespace2) {
 // src/cli/import.ts
 import { createHash as createHash75 } from "node:crypto";
 import { readFileSync as readFileSync102 } from "node:fs";
-import { resolve as resolve60 } from "node:path";
+import { resolve as resolve61 } from "node:path";
 init_policy2();
 init_git_layout();
 init_import_environment();
@@ -147111,7 +147195,7 @@ async function importCommand(args2, io, internal = {}) {
 ${USAGE7}`);
     return 2;
   }
-  const file = resolve60(io.cwd ?? process.cwd(), parsed5.file);
+  const file = resolve61(io.cwd ?? process.cwd(), parsed5.file);
   let bytes2;
   try {
     bytes2 = readFileSync102(file);
@@ -147314,7 +147398,7 @@ function initAntigravity(io) {
 init_policy2();
 init_git_layout();
 init_glob();
-import { isAbsolute as isAbsolute42, join as join238, normalize as normalize11 } from "node:path";
+import { isAbsolute as isAbsolute43, join as join238, normalize as normalize11 } from "node:path";
 
 // src/cli/setup/block.ts
 init_git();
@@ -147322,12 +147406,12 @@ import {
   existsSync as existsSync86,
   lstatSync as lstatSync17,
   readFileSync as readFileSync103,
-  readlinkSync as readlinkSync8,
+  readlinkSync as readlinkSync9,
   realpathSync as realpathSync45,
   rmSync as rmSync44,
   writeFileSync as writeFileSync31
 } from "node:fs";
-import { basename as basename46, dirname as dirname94, join as join229, relative as relative38 } from "node:path";
+import { basename as basename47, dirname as dirname95, join as join229, relative as relative38 } from "node:path";
 var BLOCK_VERSION = 1;
 var BEGIN = /^<!-- squeal:begin v(\d+)\b.*-->\s*$/;
 var END3 = /^<!-- squeal:end -->\s*$/;
@@ -147435,9 +147519,9 @@ function claudeReadsAgents(root) {
     (file) => /(^|\s)@(\.\/)?AGENTS\.md\b/m.test(readOrNull2(join229(root, file)) ?? "")
   );
   if (imports2) return true;
-  for (let dir2 = root; ; dir2 = dirname94(dir2)) {
+  for (let dir2 = root; ; dir2 = dirname95(dir2)) {
     if (CLAUDE_FILES.some((file) => existsSync86(join229(dir2, file)))) return false;
-    if (dirname94(dir2) === dir2) return true;
+    if (dirname95(dir2) === dir2) return true;
   }
 }
 function resolved(root, path) {
@@ -147447,8 +147531,8 @@ function resolved(root, path) {
   } catch {
     const link2 = lstatSync17(absolute, { throwIfNoEntry: false });
     if (link2?.isSymbolicLink() !== true)
-      return join229(realpathSync45(dirname94(absolute)), basename46(absolute));
-    return join229(realpathSync45(dirname94(absolute)), readlinkSync8(absolute));
+      return join229(realpathSync45(dirname95(absolute)), basename47(absolute));
+    return join229(realpathSync45(dirname95(absolute)), readlinkSync9(absolute));
   }
 }
 function realName(root, real5, fallback2) {
@@ -147476,7 +147560,7 @@ var BLOCK_FILE_NAMES = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"];
 async function unfindableBlock(root, path) {
   const names9 = BLOCK_FILE_NAMES.join(", ").replace(/, (?=[^,]*$)/, " or ");
   const reason3 = `squeal remove could not find a block in "${path}"`;
-  if (!BLOCK_FILE_NAMES.includes(basename46(path))) return `--block takes ${names9}; ${reason3}`;
+  if (!BLOCK_FILE_NAMES.includes(basename47(path))) return `--block takes ${names9}; ${reason3}`;
   if (ROOT_FILES.includes(path)) return null;
   const ignored2 = await runGit(root, ["check-ignore", "--", path], { okCodes: [0, 1] }).catch(
     () => ""
@@ -147900,7 +147984,7 @@ init_policy2();
 init_compare();
 init_json();
 import { readFileSync as readFileSync107, writeFileSync as writeFileSync34 } from "node:fs";
-import { dirname as dirname95, join as join232 } from "node:path";
+import { dirname as dirname96, join as join232 } from "node:path";
 
 // src/cli/jest-seed.ts
 init_compare();
@@ -148209,7 +148293,7 @@ function writeJestSeed(root, plan2) {
   ];
 }
 function dirOf2(file) {
-  const dir2 = dirname95(file);
+  const dir2 = dirname96(file);
   return dir2 === "." ? "" : dir2;
 }
 
@@ -148238,7 +148322,7 @@ init_glob();
 init_open3();
 import { execFile as execFile12 } from "node:child_process";
 import { existsSync as existsSync88, readFileSync as readFileSync108, realpathSync as realpathSync46 } from "node:fs";
-import { dirname as dirname96, join as join233, posix as posix28, relative as relative40, sep as sep44 } from "node:path";
+import { dirname as dirname97, join as join233, posix as posix28, relative as relative40, sep as sep44 } from "node:path";
 async function readRepoFacts(root) {
   const tracked = splitNul(await runGit(root, ["ls-files", "-z"]));
   const manifests = [];
@@ -148342,7 +148426,7 @@ var VITEST_LIST_TIMEOUT_MS = 15e3;
 async function vitestListing(root, policy) {
   const bin = vitestBin(root);
   if (bin === null) return null;
-  const out2 = await new Promise((resolve72) => {
+  const out2 = await new Promise((resolve73) => {
     execFile12(
       bin,
       ["list", "--filesOnly", "--json"],
@@ -148352,7 +148436,7 @@ async function vitestListing(root, policy) {
         maxBuffer: 64 * 1024 * 1024,
         env: listEnv()
       },
-      (error, stdout) => resolve72(error === null ? stdout : null)
+      (error, stdout) => resolve73(error === null ? stdout : null)
     ).stdin?.end();
   });
   const entries3 = out2 === null ? null : listedEntries(out2);
@@ -148393,10 +148477,10 @@ function listEnv() {
   return env;
 }
 function vitestBin(root) {
-  for (let dir2 = root; ; dir2 = dirname96(dir2)) {
+  for (let dir2 = root; ; dir2 = dirname97(dir2)) {
     const bin = join233(dir2, "node_modules", ".bin", "vitest");
     if (existsSync88(bin)) return bin;
-    if (dirname96(dir2) === dir2) return null;
+    if (dirname97(dir2) === dir2) return null;
   }
 }
 function listedEntries(text5) {
@@ -149520,7 +149604,7 @@ async function checkChoices(root, choices, env) {
   }
   if (choices.block !== null && choices.block !== "none") {
     const path = choices.block;
-    if (isAbsolute42(path) || normalize11(path).startsWith("..")) {
+    if (isAbsolute43(path) || normalize11(path).startsWith("..")) {
       return `--block takes a file inside the worktree, not "${path}"`;
     }
     const unfindable = await unfindableBlock(root, path);
@@ -149814,7 +149898,7 @@ function readSettings(path) {
 }
 
 // src/cli/lint.ts
-import { relative as relative41, resolve as resolve61 } from "node:path";
+import { relative as relative41, resolve as resolve62 } from "node:path";
 init_git_layout();
 init_source2();
 init_open3();
@@ -149987,7 +150071,7 @@ var LINT_USAGE = "squeal lint [<path>...] [--changed] [--json]";
 var OPTIONS2 = ["--json", "--changed"];
 function answer3({ store, root, commonDir }, positional, changed2, io) {
   const cwd = io.cwd ?? process.cwd();
-  const paths = positional.length === 0 ? null : positional.map((p) => relative41(root, resolve61(cwd, p)));
+  const paths = positional.length === 0 ? null : positional.map((p) => relative41(root, resolve62(cwd, p)));
   const outside2 = paths?.find((p) => p.startsWith(".."));
   if (outside2 !== void 0) return { message: `"${outside2}" is outside the worktree ${root}` };
   const source2 = lintStoreSource(commonDir, root);
@@ -150063,25 +150147,25 @@ init_git_layout();
 init_reverse_index();
 
 // src/core/proof/conditions.ts
-import { isAbsolute as isAbsolute43, relative as relative42, resolve as resolve62, sep as sep45 } from "node:path";
+import { isAbsolute as isAbsolute44, relative as relative42, resolve as resolve63, sep as sep45 } from "node:path";
 var NO_CONDITIONS = { env: [], without: [], keep: [] };
 function hasConditions(conditions) {
   return conditions.env.length > 0 || conditions.without.length > 0;
 }
 function under5(from, to) {
   const rel2 = relative42(from, to);
-  if (rel2 === ".." || rel2.startsWith(`..${sep45}`) || isAbsolute43(rel2)) return null;
+  if (rel2 === ".." || rel2.startsWith(`..${sep45}`) || isAbsolute44(rel2)) return null;
   return rel2.split(sep45).join("/");
 }
 function placeWithout(given3, cwd, root, home) {
-  const path = resolve62(cwd, given3);
+  const path = resolve63(cwd, given3);
   const inRepo = under5(root, path);
   if (inRepo !== null) {
     if (inRepo === "" || inRepo === ".git" || inRepo.startsWith(".git/"))
       return { usage: `--without ${given3}: the repository and its .git cannot be hidden` };
     return { given: given3, where: "repository", path: inRepo };
   }
-  const inHome = home === void 0 || home === "" ? null : under5(resolve62(home), path);
+  const inHome = home === void 0 || home === "" ? null : under5(resolve63(home), path);
   if (inHome !== null) return { given: given3, where: "home", path: inHome };
   return {
     usage: `--without ${given3}: only a path in the repository or under HOME can be hidden`
@@ -150364,7 +150448,7 @@ init_version();
 // src/cli/stop.ts
 init_ensure();
 import { realpathSync as realpathSync49 } from "node:fs";
-import { resolve as resolve63 } from "node:path";
+import { resolve as resolve64 } from "node:path";
 import { setTimeout as sleep30 } from "node:timers/promises";
 
 // src/core/daemon/leftovers.ts
@@ -150584,7 +150668,7 @@ async function gone4(daemon, ms2) {
 
 // src/cli/stop-removed.ts
 import { realpathSync as realpathSync47 } from "node:fs";
-import { basename as basename47, dirname as dirname97, join as join241 } from "node:path";
+import { basename as basename48, dirname as dirname98, join as join241 } from "node:path";
 import { setTimeout as sleep29 } from "node:timers/promises";
 init_paths4();
 init_terminate();
@@ -150715,8 +150799,8 @@ function formerRoot(named5) {
   const below2 = [];
   let at2 = named5;
   while (lstatOrNull(at2) === null) {
-    below2.unshift(basename47(at2));
-    at2 = dirname97(at2);
+    below2.unshift(basename48(at2));
+    at2 = dirname98(at2);
   }
   const ancestor = realpathSync47(at2);
   return { root: join241(ancestor, ...below2), ancestor };
@@ -150802,7 +150886,7 @@ init_marks();
 init_stored();
 init_git_head();
 init_paths();
-import { dirname as dirname98, join as join242 } from "node:path";
+import { dirname as dirname99, join as join242 } from "node:path";
 var TREE_PRINT_TIMEOUT_MS = 1e3;
 async function treePrint(root, timeoutMs) {
   const options = timeoutMs === void 0 ? {} : { timeoutMs };
@@ -150996,7 +151080,7 @@ function stopArgs(args2, io) {
     return 2;
   }
   const untilStart = rest2.length < args2.length;
-  const named5 = rest2[0] === void 0 ? null : resolve63(io.cwd ?? process.cwd(), rest2[0]);
+  const named5 = rest2[0] === void 0 ? null : resolve64(io.cwd ?? process.cwd(), rest2[0]);
   if (named5 !== null && lstatOrNull(named5) === null) {
     if (!untilStart) return { removed: named5 };
     io.stderr(
@@ -155005,7 +155089,7 @@ init_reverse_index();
 
 // src/core/proof/own-home.ts
 import { constants as constants18, copyFileSync as copyFileSync5, lstatSync as lstatSync18, mkdirSync as mkdirSync40, readdirSync as readdirSync56 } from "node:fs";
-import { isAbsolute as isAbsolute44, join as join246, relative as relative43, resolve as resolve64, sep as sep46 } from "node:path";
+import { isAbsolute as isAbsolute45, join as join246, relative as relative43, resolve as resolve65, sep as sep46 } from "node:path";
 var OutOfBudget = class extends Error {
   constructor() {
     super("the budget ended while the kept paths were copied into the own HOME");
@@ -155018,8 +155102,8 @@ function within2(path, folder) {
 function placeKeep(given3, cwd, home, hidden, deadline) {
   const problem = (why2) => ({ usage: `--home-keep ${given3}: ${why2}` });
   if (home === void 0 || home === "") return problem("HOME is not set");
-  const rel2 = relative43(resolve64(home), resolve64(cwd, given3));
-  if (rel2 === ".." || rel2.startsWith(`..${sep46}`) || isAbsolute44(rel2))
+  const rel2 = relative43(resolve65(home), resolve65(cwd, given3));
+  if (rel2 === ".." || rel2.startsWith(`..${sep46}`) || isAbsolute45(rel2))
     return problem("only a path under HOME can be kept");
   const path = rel2.split(sep46).join("/");
   const hiding = hidden.find((h) => within2(path, h));
@@ -156031,7 +156115,7 @@ init_git();
 
 // src/cli/status-at.ts
 import { existsSync as existsSync102, realpathSync as realpathSync50 } from "node:fs";
-import { isAbsolute as isAbsolute45, relative as relative44, resolve as resolve65, sep as sep47 } from "node:path";
+import { isAbsolute as isAbsolute46, relative as relative44, resolve as resolve66, sep as sep47 } from "node:path";
 init_version();
 init_git_layout();
 
@@ -156226,8 +156310,8 @@ async function queueBoth(input, side) {
   const owner2 = randomUUID23();
   let selected2 = () => {
   };
-  const later = new Promise((resolve72) => {
-    selected2 = resolve72;
+  const later = new Promise((resolve73) => {
+    selected2 = resolve73;
   });
   const atFiles = /* @__PURE__ */ new Map();
   const queue = {
@@ -157478,7 +157562,7 @@ async function locate2(args2, io) {
   return { root, commonDir, commit, paths };
 }
 function worktreeOf(io) {
-  const given3 = resolve65(io.cwd ?? process.cwd());
+  const given3 = resolve66(io.cwd ?? process.cwd());
   const cwd = existsSync102(given3) ? realpathSync50(given3) : given3;
   const root = findWorktreeRoot(cwd);
   const commonDir = root === null ? null : resolveCommonDir(root);
@@ -157536,8 +157620,8 @@ async function statusAtCommand(args2, io, options = {}) {
   return side.at.failure === null && unmatched2.length === 0 ? exitCode(report4.files) : 3;
 }
 function inRoot(root, cwd, path) {
-  const rel2 = relative44(root, resolve65(cwd, path));
-  if (rel2 === ".." || rel2.startsWith(`..${sep47}`) || isAbsolute45(rel2)) return null;
+  const rel2 = relative44(root, resolve66(cwd, path));
+  if (rel2 === ".." || rel2.startsWith(`..${sep47}`) || isAbsolute46(rel2)) return null;
   return rel2.split(sep47).join("/");
 }
 
@@ -157925,7 +158009,7 @@ import {
   writeFileSync as writeFileSync39
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
-import { dirname as dirname99, join as join252, relative as relative45 } from "node:path";
+import { dirname as dirname100, join as join252, relative as relative45 } from "node:path";
 init_reverse_index();
 init_tree2();
 async function sideKeys(options) {
@@ -158020,7 +158104,7 @@ async function testSource(root, tests2, paths) {
       maxBuffer: MAX_BLOB_BYTES,
       timeout: LS_TREE_TIMEOUT_MS
     });
-    mkdirSync41(dirname99(join252(from, path)), { recursive: true });
+    mkdirSync41(dirname100(join252(from, path)), { recursive: true });
     writeFileSync39(join252(from, path), bytes2);
     written2.push(path);
     if (entry4.mode === "100755") chmodSync6(join252(from, path), 493);
@@ -158300,7 +158384,7 @@ init_paths4();
 init_user_config();
 init_git_layout();
 import { homedir as homedir10 } from "node:os";
-import { isAbsolute as isAbsolute47, resolve as resolve66 } from "node:path";
+import { isAbsolute as isAbsolute48, resolve as resolve67 } from "node:path";
 import { setTimeout as sleep32 } from "node:timers/promises";
 
 // src/core/ps/containers.ts
@@ -158334,12 +158418,12 @@ function containerBlock(containers) {
   return lines;
 }
 function dockerPs(args2) {
-  return new Promise((resolve72, reject) => {
+  return new Promise((resolve73, reject) => {
     execFile13(
       "docker",
       args2,
       { timeout: PS_MS, encoding: "utf8" },
-      (error, stdout) => error === null ? resolve72(stdout) : reject(error)
+      (error, stdout) => error === null ? resolve73(stdout) : reject(error)
     );
   });
 }
@@ -158347,7 +158431,7 @@ function dockerPs(args2) {
 // src/core/ps/darwin.ts
 init_source();
 import { availableParallelism as availableParallelism10, cpus, loadavg as loadavg4, totalmem as totalmem3, uptime } from "node:os";
-import { basename as basename48 } from "node:path";
+import { basename as basename49 } from "node:path";
 var CLOCK_TICKS = 100;
 var PS2 = [
   "-u",
@@ -158465,7 +158549,7 @@ var DarwinSource = class {
       row: {
         pid: Number(pid),
         ppid: Number(ppid),
-        comm: basename48(args2?.[0] ?? ""),
+        comm: basename49(args2?.[0] ?? ""),
         state: null,
         startTicks: Math.round((start2 - (this.#boot ?? 0)) * CLOCK_TICKS / 1e3),
         cpuTicks,
@@ -158530,7 +158614,7 @@ function cpuTime2(cpus3) {
 
 // src/core/ps/flags.ts
 import { existsSync as existsSync107 } from "node:fs";
-import { dirname as dirname100, join as join259 } from "node:path";
+import { dirname as dirname101, join as join259 } from "node:path";
 
 // src/core/daemon/codex-runtime-version.ts
 import { existsSync as existsSync104 } from "node:fs";
@@ -158566,7 +158650,7 @@ init_heartbeat();
 init_stored();
 init_paths();
 import { readFileSync as readFileSync113, statSync as statSync63 } from "node:fs";
-import { isAbsolute as isAbsolute46, join as join256 } from "node:path";
+import { isAbsolute as isAbsolute47, join as join256 } from "node:path";
 
 // src/core/ps/reads.ts
 init_slot();
@@ -158704,7 +158788,7 @@ function daemonVerbAt(args2) {
 function found3(source2, row2, args2, at2, locks) {
   const script2 = args2[at2 - 1] ?? "";
   const given3 = args2[at2 + 1];
-  const root = given3 !== void 0 && isAbsolute46(given3) ? given3 : null;
+  const root = given3 !== void 0 && isAbsolute47(given3) ? given3 : null;
   const fromFd = lockFd(source2.fds(row2.pid));
   const lock2 = fromFd ?? (root === null ? null : lockOfRoot(root));
   const commonDir = lock2?.commonDir ?? null;
@@ -159716,7 +159800,7 @@ function olderOf(c, d, work) {
 function installedOf(d) {
   const antigravity = antigravityInstalled(d.script);
   if (antigravity !== null)
-    return { newest: antigravity.version, where: dirname100(antigravity.manifest) };
+    return { newest: antigravity.version, where: dirname101(antigravity.manifest) };
   const { plugins, marketplace } = d;
   if (plugins === null || marketplace === null) return null;
   const newest2 = d.harness === "claude" ? claudeLoaded(plugins, marketplace, d.root)?.version ?? null : codexRuntimeVersion(plugins, marketplace);
@@ -160203,7 +160287,7 @@ function clip(text5, width) {
 }
 
 // src/core/ps/checkouts.ts
-import { basename as basename49, dirname as dirname101 } from "node:path";
+import { basename as basename50, dirname as dirname102 } from "node:path";
 init_text();
 function readCheckouts(places, repo) {
   const cacheRoot = places.checkoutsRoot ?? cacheCheckoutsRoot({ HOME: places.home, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME });
@@ -160232,7 +160316,7 @@ function deadFlag(listed17, marker2) {
     return { flag: "dead-checkout", reason: reason3, command: removal(marker2.commonDir, listed17) };
   if (commitIdentity(listed17.tree) === null)
     return { flag: "dead-checkout", reason: `${reason3}; ${IDENTITY_FAILED}`, command: null };
-  const repo = basename49(marker2.commonDir) === ".git" ? dirname101(marker2.commonDir) : listed17.tree;
+  const repo = basename50(marker2.commonDir) === ".git" ? dirname102(marker2.commonDir) : listed17.tree;
   const command = `cd ${shellWord(repo)} && squeal stop --at ${marker2.commit}`;
   return { flag: "dead-checkout", reason: reason3, command };
 }
@@ -160476,7 +160560,7 @@ init_compare();
 init_machines_store();
 init_provider();
 init_paths();
-import { basename as basename50 } from "node:path";
+import { basename as basename51 } from "node:path";
 init_measure();
 
 // src/core/ps/shape.ts
@@ -160779,7 +160863,7 @@ function worktreeIdsOf2(commonDir) {
   return new Set(locks.flatMap((n) => lockFileWorktreeId(n) ?? []));
 }
 function socketIdOf(path) {
-  return socketWorktreeId(basename50(path)) ?? "";
+  return socketWorktreeId(basename51(path)) ?? "";
 }
 function ofKept(what, kept6) {
   const pid = /^(?:daemon|process) (\d+)\b/.exec(what)?.[1];
@@ -160942,7 +161026,7 @@ ${USAGE8}`);
   const cwd = io.cwd ?? process.cwd();
   const commonDir = commonDirOf3(cwd);
   if (parsed5.repo && commonDir === null) {
-    io.stderr(`squeal ps --repo: ${resolve66(cwd)} is not inside a git repository
+    io.stderr(`squeal ps --repo: ${resolve67(cwd)} is not inside a git repository
 
 ${USAGE8}`);
     return 2;
@@ -160993,7 +161077,7 @@ function locksCommand(parsed5, io, at2) {
     );
     return 3;
   }
-  const cwd = resolve66(io.cwd ?? process.cwd());
+  const cwd = resolve67(io.cwd ?? process.cwd());
   try {
     const locks = readLocks(
       at2.source,
@@ -161013,7 +161097,7 @@ function locksCommand(parsed5, io, at2) {
 }
 function commonDirOf3(cwd) {
   try {
-    const root = findWorktreeRoot(resolve66(cwd));
+    const root = findWorktreeRoot(resolve67(cwd));
     return root === null ? null : resolveCommonDir(root);
   } catch {
     return null;
@@ -161025,7 +161109,7 @@ function placesOf(env, commonDir, options) {
     uid: options.uid ?? currentUid(),
     home: env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir10(),
     userConfig: userConfigPath(env),
-    runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute47(xdg) ? xdg : null,
+    runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute48(xdg) ? xdg : null,
     tempDir: options.tempDir ?? "/tmp",
     commonDir,
     // Spec 026 D12.2 (row 026-20): names a remote runner host's machine.
@@ -161749,8 +161833,8 @@ function cuttableEdited(model, index) {
   }
   return paths;
 }
-var touches2 = (froms, reach2) => {
-  for (const from of froms) if (reach2.has(from)) return true;
+var touches2 = (froms, reach3) => {
+  for (const from of froms) if (reach3.has(from)) return true;
   return false;
 };
 function droppedPaths(model, index, cut) {
@@ -162441,7 +162525,7 @@ init_open3();
 
 // src/cli/reach-args.ts
 init_check_groups();
-import { isAbsolute as isAbsolute48, relative as relative47, resolve as resolve67, sep as sep49 } from "node:path";
+import { isAbsolute as isAbsolute49, relative as relative47, resolve as resolve68, sep as sep49 } from "node:path";
 var IMPACT_USAGE = "squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]";
 var COUNTS = { "--limit": 1, "--offset": 0 };
 var LISTS2 = ["--cut", "--without-input", "--group"];
@@ -162504,8 +162588,8 @@ function parseImpactArgs(args2) {
   };
 }
 function worktreePath3(root, cwd, path) {
-  const rel2 = relative47(root, resolve67(cwd, path));
-  if (rel2 === ".." || rel2.startsWith(`..${sep49}`) || isAbsolute48(rel2)) return null;
+  const rel2 = relative47(root, resolve68(cwd, path));
+  if (rel2 === ".." || rel2.startsWith(`..${sep49}`) || isAbsolute49(rel2)) return null;
   return rel2.split(sep49).join("/");
 }
 function cutSpecOf(args2, where3, known4) {
@@ -162816,8 +162900,8 @@ function head(report4, command) {
   ];
 }
 function fileLines5(file, at2, edits) {
-  const reach2 = `${plural(file.testFiles, "test file")}, ${secs(file.seconds)}, ${pct2(file.share)} of the suite`;
-  const first3 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach2}` : `  ${at2}. ${file.path}: one edit re-runs ${reach2}`;
+  const reach3 = `${plural(file.testFiles, "test file")}, ${secs(file.seconds)}, ${pct2(file.share)} of the suite`;
+  const first3 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach3}` : `  ${at2}. ${file.path}: one edit re-runs ${reach3}`;
   return [
     first3,
     `     routes: ${mechanismText(file.mechanisms, file.exclusive)}; coverage: ${coverageText(file.coverage)}`
@@ -162953,7 +163037,7 @@ init_prune_unused2();
 init_settings();
 init_slot_lease();
 import { existsSync as existsSync111, realpathSync as realpathSync51 } from "node:fs";
-import { resolve as resolve68, sep as sep50 } from "node:path";
+import { resolve as resolve69, sep as sep50 } from "node:path";
 
 // src/cli/remote-list.ts
 init_ensure();
@@ -163135,7 +163219,7 @@ function recordsOf2(machines, path) {
 async function sleep33(io, env, worktree, deps) {
   const read8 = machinesOf(io, env);
   if (read8 === null) return FAILED2;
-  const asked = resolve68(io.cwd ?? process.cwd(), worktree ?? ".");
+  const asked = resolve69(io.cwd ?? process.cwd(), worktree ?? ".");
   const path = existsSync111(asked) ? realpathSync51(asked) : asked;
   const records = recordsOf2(read8.machines, path);
   if (records.length === 0) {
@@ -163189,7 +163273,7 @@ async function daemonSleep(root, deps) {
   while (answer4?.ok === true && answer4.type === "remote-sleep") {
     if (answer4.settled) return answer4.outcome ?? answer4.error ?? "the daemon's sleep failed";
     if (performance.now() > deadline) break;
-    await new Promise((resolve72) => setTimeout(resolve72, deps.pollMs ?? 100));
+    await new Promise((resolve73) => setTimeout(resolve73, deps.pollMs ?? 100));
     answer4 = await ask2(root, { type: "remote-sleep-status", requestId: answer4.requestId });
   }
   return answer4 === null ? `the daemon of ${root} ended during the sleep` : `the daemon of ${root} did not finish the sleep`;
@@ -163337,7 +163421,7 @@ init_open();
 init_paths();
 init_paths5();
 import { existsSync as existsSync112, lstatSync as lstatSync21, readdirSync as readdirSync58, readFileSync as readFileSync115, rmSync as rmSync49 } from "node:fs";
-import { basename as basename51, dirname as dirname102, join as join263 } from "node:path";
+import { basename as basename52, dirname as dirname103, join as join263 } from "node:path";
 import { setTimeout as sleep34 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
 var PARTIAL_EXIT = 3;
@@ -163526,14 +163610,14 @@ function tempDirs(commonDir, worktrees) {
   const dirs = [];
   for (const { root } of worktrees) {
     const scratch = daemonScratch(commonDir, root, uid);
-    const key5 = basename51(scratch.tempDir);
+    const key5 = basename52(scratch.tempDir);
     if (isPrivate(scratch.userDir, uid)) {
-      const tmp = dirname102(scratch.tempDir);
+      const tmp = dirname103(scratch.tempDir);
       dirs.push(...entries2(tmp).filter((path) => isOwnDir(path, uid, `${scratch.tempDir}.old-`)));
       if (existsSync112(scratch.tempDir)) dirs.push(scratch.tempDir);
     }
     const fallback2 = `${userTmpDir(uid)}-${key5}-`;
-    dirs.push(...entries2(dirname102(fallback2)).filter((path) => isOwnDir(path, uid, fallback2)));
+    dirs.push(...entries2(dirname103(fallback2)).filter((path) => isOwnDir(path, uid, fallback2)));
   }
   return dirs;
 }
@@ -163567,7 +163651,7 @@ init_paths2();
 init_load();
 init_records();
 init_text2();
-import { isAbsolute as isAbsolute49, resolve as resolve69 } from "node:path";
+import { isAbsolute as isAbsolute50, resolve as resolve70 } from "node:path";
 init_fingerprint();
 init_remote_status();
 init_text();
@@ -163669,7 +163753,7 @@ function parse15(args2) {
   return { kind: "ask", reason: reason3, paths };
 }
 function inWorktree(root, cwd, path) {
-  return toRelative(root, isAbsolute49(path) ? path : resolve69(cwd, path));
+  return toRelative(root, isAbsolute50(path) ? path : resolve70(cwd, path));
 }
 function busyLine(not, shown4, { busyMs }) {
   return refuse2(
@@ -164157,7 +164241,7 @@ function joinedText(joined3) {
 init_low_priority();
 init_version();
 import { mkdirSync as mkdirSync43, readdirSync as readdirSync60, realpathSync as realpathSync52, statSync as statSync67 } from "node:fs";
-import { resolve as resolve70 } from "node:path";
+import { resolve as resolve71 } from "node:path";
 
 // src/core/runner-host/host.ts
 init_runtime2();
@@ -164185,7 +164269,7 @@ import {
   symlink,
   writeFile as writeFile5
 } from "node:fs/promises";
-import { basename as basename53, dirname as dirname104, join as join266 } from "node:path";
+import { basename as basename54, dirname as dirname105, join as join266 } from "node:path";
 
 // src/core/runner-host/remote/tree-git.ts
 init_tree_wire();
@@ -164217,19 +164301,19 @@ async function materializeFromGit(root, entries3, writeEntry) {
       const text5 = `${blobs.slice(i3, i3 + CHUNK3).join("\n")}
 `;
       if (!child.stdin.write(text5)) {
-        await new Promise((resolve72) => child.stdin.once("drain", resolve72));
+        await new Promise((resolve73) => child.stdin.once("drain", resolve73));
       }
     }
     child.stdin.end();
   })();
-  await new Promise((resolve72) => {
+  await new Promise((resolve73) => {
     let buf = Buffer.alloc(0);
     let pending = null;
     let processing = false;
     let ended2 = false;
     let failed7 = false;
     const finish2 = () => {
-      if (!processing && (ended2 || failed7)) resolve72();
+      if (!processing && (ended2 || failed7)) resolve73();
     };
     const drain = async () => {
       if (processing) return;
@@ -164320,7 +164404,7 @@ async function locked3(lock2, work) {
 `;
   while (!acquire3(lock2, owner2)) {
     if (takeOverStale2(lock2)) continue;
-    await new Promise((resolve72) => setTimeout(resolve72, LOCK_RETRY_MS2));
+    await new Promise((resolve73) => setTimeout(resolve73, LOCK_RETRY_MS2));
   }
   try {
     return await work();
@@ -164415,17 +164499,17 @@ function hostRuns(name3) {
 import { randomBytes as randomBytes12 } from "node:crypto";
 import { readFileSync as readFileSync117 } from "node:fs";
 import { mkdir as mkdir6, readdir as readdir13, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
-import { basename as basename52, dirname as dirname103, join as join265 } from "node:path";
+import { basename as basename53, dirname as dirname104, join as join265 } from "node:path";
 var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
 async function handOver(root, owner2, given3, live, settle4 = async () => {
 }) {
   return locked3(
-    join265(dirname103(root), "owner.lock"),
+    join265(dirname104(root), "owner.lock"),
     () => handOverInTurn(root, owner2, given3, live, settle4)
   );
 }
 async function handOverInTurn(root, owner2, given3, live, settle4) {
-  const state = dirname103(root);
+  const state = dirname104(root);
   const at2 = join265(state, "owner.json");
   const before5 = readRecord3(at2);
   if (before5 !== null && before5.worktreeId !== "" && before5.worktreeId === owner2.worktreeId) {
@@ -164467,8 +164551,8 @@ async function handOverInTurn(root, owner2, given3, live, settle4) {
   return { switched, cleaned: false, deleted, hold: { worktreeId: owner2.worktreeId, mark } };
 }
 async function markDirty(root, hold) {
-  const at2 = join265(dirname103(root), "owner.json");
-  return locked3(join265(dirname103(root), "owner.lock"), async () => {
+  const at2 = join265(dirname104(root), "owner.json");
+  return locked3(join265(dirname104(root), "owner.lock"), async () => {
     if (!holds6(root, hold)) return false;
     await writeRecord(at2, { worktreeId: hold.worktreeId, mark: hold.mark, dirty: true });
     return true;
@@ -164476,8 +164560,8 @@ async function markDirty(root, hold) {
 }
 async function sweepDirty(root, hold, given3, settle4 = async () => {
 }) {
-  const at2 = join265(dirname103(root), "owner.json");
-  return locked3(join265(dirname103(root), "owner.lock"), async () => {
+  const at2 = join265(dirname104(root), "owner.json");
+  return locked3(join265(dirname104(root), "owner.lock"), async () => {
     if (!holds6(root, hold)) return null;
     const keep = typeof given3 === "function" ? given3() : given3;
     const deleted = await removeLeftovers(root, keep, "same");
@@ -164488,7 +164572,7 @@ async function sweepDirty(root, hold, given3, settle4 = async () => {
 }
 async function removeLeftovers(root, given3, owner2) {
   const deleted = await sweep2(root, given3);
-  const tmp = join265(dirname103(root), "tmp");
+  const tmp = join265(dirname104(root), "tmp");
   if (owner2 === "another") {
     await empty2(
       tmp,
@@ -164505,7 +164589,7 @@ async function removeLeftovers(root, given3, owner2) {
   return deleted;
 }
 function holds6(root, hold) {
-  const record2 = readRecord3(join265(dirname103(root), "owner.json"));
+  const record2 = readRecord3(join265(dirname104(root), "owner.json"));
   return record2 !== null && record2.worktreeId !== "" && record2.worktreeId === hold.worktreeId && record2.mark !== null && record2.mark === hold.mark;
 }
 function readOwner2(at2) {
@@ -164578,8 +164662,8 @@ async function empty2(dir2, kept6, live) {
   await mkdir6(dir2, { recursive: true });
 }
 async function removeOtherTrees(state) {
-  const trees = dirname103(state);
-  const own2 = basename52(state);
+  const trees = dirname104(state);
+  const own2 = basename53(state);
   for (const name3 of await readdir13(trees).catch(() => [])) {
     if (name3 !== own2) await rm7(join265(trees, name3), { recursive: true, force: true });
   }
@@ -164588,7 +164672,7 @@ async function removeOtherTrees(state) {
 // src/core/runner-host/remote/tree-host.ts
 init_tree_wire();
 function treeTakenError(root) {
-  const current2 = readOwner2(join266(dirname104(root), "owner.json"));
+  const current2 = readOwner2(join266(dirname105(root), "owner.json"));
   return new HostEnds(
     `runner host: its tree was handed to another worktree since it attached (owner.json names ${current2 ?? "a hand-over in progress"})`
   );
@@ -164606,7 +164690,7 @@ function gitSettings(root) {
   }
 }
 function createTreeHost(root, output, env = process.env, tools2) {
-  const state = dirname104(root);
+  const state = dirname105(root);
   const recordPath = join266(state, "files.json");
   const installedPath = join266(state, "installed.json");
   const files7 = readJson6(recordPath) ?? {};
@@ -164634,9 +164718,9 @@ function createTreeHost(root, output, env = process.env, tools2) {
     if (!insideRoot2(path))
       throw new Error(`runner host: the path ${JSON.stringify(path)} leaves the root`);
     const at2 = join266(root, path);
-    await mkdir7(dirname104(at2), { recursive: true });
+    await mkdir7(dirname105(at2), { recursive: true });
     const realRoot = await realpath7(root);
-    const parent2 = await realpath7(dirname104(at2));
+    const parent2 = await realpath7(dirname105(at2));
     if (parent2 !== realRoot && !parent2.startsWith(`${realRoot}/`)) {
       throw new Error(`runner host: the path ${path} leads outside the root through a link`);
     }
@@ -164661,7 +164745,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     await rm8(at2, { force: true, recursive: true });
     if (file.mode === "link") await symlink(bytes2.toString("utf8"), at2);
     else {
-      const next = part2(join266(dirname104(at2), `.${basename53(at2)}`));
+      const next = part2(join266(dirname105(at2), `.${basename54(at2)}`));
       await writeFile5(next, bytes2);
       await chmod(next, file.mode === "x" ? 493 : 420);
       await rename6(next, at2);
@@ -164742,7 +164826,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     },
     async setup(path) {
       requireHeld();
-      const marks2 = join266(dirname104(dirname104(state)), "setup");
+      const marks2 = join266(dirname105(dirname105(state)), "setup");
       return runSetup({ root, path, marks: marks2, env, output, locked: locked3 });
     },
     async runDir(runId) {
@@ -164882,8 +164966,8 @@ async function serveRunnerHost(options) {
   const forced2 = /* @__PURE__ */ new Map();
   let finish2 = () => {
   };
-  const finished = new Promise((resolve72) => {
-    finish2 = resolve72;
+  const finished = new Promise((resolve73) => {
+    finish2 = resolve73;
   });
   let ending4 = false;
   const kept6 = options.tree === void 0 ? null : remoteCoverage(ownPath(coverageProvider()), hostLog);
@@ -164918,8 +165002,8 @@ async function serveRunnerHost(options) {
       options.admission?.close();
       const closing2 = closeAdapter();
       let timer;
-      const bound = new Promise((resolve72) => {
-        timer = setTimeout(resolve72, options.closeMs ?? CLOSE_MS3);
+      const bound = new Promise((resolve73) => {
+        timer = setTimeout(resolve73, options.closeMs ?? CLOSE_MS3);
       });
       await Promise.race([closing2, bound]);
       clearTimeout(timer);
@@ -165031,9 +165115,9 @@ async function serveRunnerHost(options) {
         send({ ev: "fileEnded", run: id, testFile });
       },
       ...beforeForce === true ? {
-        beforeForce: (env) => new Promise((resolve72) => {
-          if (ending4) return resolve72();
-          forced2.set(id, resolve72);
+        beforeForce: (env) => new Promise((resolve73) => {
+          if (ending4) return resolve73();
+          forced2.set(id, resolve73);
           send({ ev: "beforeForce", run: id, env });
         })
       } : {}
@@ -165471,7 +165555,7 @@ async function runnerHostCommand(args2, io, options = {}) {
   probeIdleIo();
   let root;
   try {
-    const given3 = resolve70(io.cwd ?? process.cwd(), parsed5.root);
+    const given3 = resolve71(io.cwd ?? process.cwd(), parsed5.root);
     if (parsed5.tree) mkdirSync43(given3, { recursive: true });
     root = realpathSync52(given3);
   } catch (error) {
@@ -165582,7 +165666,7 @@ init_policy_containers2();
 init_git_layout();
 init_consent();
 import { mkdirSync as mkdirSync44, readFileSync as readFileSync119, realpathSync as realpathSync53, writeFileSync as writeFileSync42 } from "node:fs";
-import { dirname as dirname105 } from "node:path";
+import { dirname as dirname106 } from "node:path";
 
 // src/cli/setup/containers.ts
 init_json();
@@ -165625,7 +165709,7 @@ function allowContainers(root, given3, io) {
     return fail3(1, `cannot read ${settings.path}: ${reasonOf8(error)}; fix it by hand`);
   }
   try {
-    mkdirSync44(dirname105(settings.path), { recursive: true });
+    mkdirSync44(dirname106(settings.path), { recursive: true });
     writeFileSync42(settings.path, text5);
   } catch (error) {
     return fail3(1, `cannot write ${settings.path}: ${reasonOf8(error)}`);
@@ -165849,7 +165933,7 @@ async function reportProgress(root, id, io, running5) {
   const isSlow = slowFiles(policy, projectsOf(policy, "node-test"));
   let last = "";
   while (running5()) {
-    await new Promise((resolve72) => setTimeout(resolve72, PROGRESS_POLL_MS));
+    await new Promise((resolve73) => setTimeout(resolve73, PROGRESS_POLL_MS));
     if (!running5()) return;
     const line = withStatusStore(root, {}, ({ store }) => {
       const open9 = readCheckpointProgress(store, id);
@@ -166581,7 +166665,7 @@ init_log_file();
 init_arena_cap();
 init_paths5();
 import { realpathSync as realpathSync54 } from "node:fs";
-import { isAbsolute as isAbsolute50 } from "node:path";
+import { isAbsolute as isAbsolute51 } from "node:path";
 
 // src/core/store-process/server.ts
 init_open2();
@@ -166868,8 +166952,8 @@ function inWorker2(commonDir, script2, log) {
   let dead = null;
   let readied = () => {
   };
-  const ready2 = new Promise((resolve72) => {
-    readied = resolve72;
+  const ready2 = new Promise((resolve73) => {
+    readied = resolve73;
   });
   const fail3 = (error) => {
     dead ??= error;
@@ -166895,20 +166979,20 @@ function inWorker2(commonDir, script2, log) {
   worker.on("exit", (code) => fail3(new Error(`the store writer exited with code ${code}`)));
   return {
     ready: ready2,
-    run: (job) => new Promise((resolve72, reject) => {
+    run: (job) => new Promise((resolve73, reject) => {
       if (dead !== null) {
         reject(dead);
         return;
       }
       const id = ids++;
-      waiting2.set(id, { resolve: resolve72, reject });
+      waiting2.set(id, { resolve: resolve73, reject });
       worker.postMessage({ id, job });
     }),
     close: async () => {
       worker.postMessage({ close: true });
-      await new Promise((resolve72) => {
-        if (dead !== null) resolve72();
-        else worker.once("exit", () => resolve72());
+      await new Promise((resolve73) => {
+        if (dead !== null) resolve73();
+        else worker.once("exit", () => resolve73());
       });
     }
   };
@@ -166940,10 +167024,10 @@ async function startStoreProcess(options) {
   let pumping = false;
   let endWith = () => {
   };
-  const ended2 = new Promise((resolve72) => {
-    endWith = resolve72;
+  const ended2 = new Promise((resolve73) => {
+    endWith = resolve73;
   });
-  const requestWrite = (_batch, request) => new Promise((resolve72, reject) => {
+  const requestWrite = (_batch, request) => new Promise((resolve73, reject) => {
     if (phase === "stopping") reject(new Error("the store process is stopping"));
     else if (request.seq === void 0)
       reject(new Error("a store process writes numbered batches only"));
@@ -166954,7 +167038,7 @@ async function startStoreProcess(options) {
         queuedAt: now(),
         startedAt: null,
         busyMs: 0,
-        resolve: resolve72,
+        resolve: resolve73,
         reject
       });
       batches2.queued(request.worktreeId, request.seq, queued);
@@ -167077,7 +167161,7 @@ async function startStoreProcess(options) {
       phase = "stopping";
       clearInterval(timer);
       clearInterval(report4);
-      while (pumping) await new Promise((resolve72) => setTimeout(resolve72, 5));
+      while (pumping) await new Promise((resolve73) => setTimeout(resolve73, 5));
       for (const { kind, worktreeId, item } of queue.drainQueued()) {
         stats.record(kind, false, now() - item.queuedAt, item.busyMs);
         batches2.ended(worktreeId, item.request.seq, false);
@@ -167162,7 +167246,7 @@ var USAGE14 = "usage: squeal store-process <common dir> --store code\n";
 async function storeProcessCommand(args2, io) {
   dropArenaCap();
   const [dir2, flag3, file] = args2;
-  if (dir2 === void 0 || !isAbsolute50(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
+  if (dir2 === void 0 || !isAbsolute51(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
     io.stderr(USAGE14);
     return 2;
   }
@@ -167299,7 +167383,7 @@ function codexLauncherDir(env) {
 // src/cli/update-packages.ts
 init_json();
 import { readFileSync as readFileSync120 } from "node:fs";
-import { join as join270, resolve as resolve71 } from "node:path";
+import { join as join270, resolve as resolve72 } from "node:path";
 function packagesHome(harness, env) {
   return join270(env.XDG_DATA_HOME || join270(env.HOME ?? "", ".local", "share"), "squeal", harness);
 }
@@ -167319,8 +167403,8 @@ function piPackage(env) {
   for (const entry4 of Array.isArray(packages) ? packages : []) {
     const source2 = isRecord(entry4) ? entry4.source : entry4;
     if (typeof source2 !== "string" || /^(npm|git|https?|ssh):/.test(source2)) continue;
-    const dir2 = resolve71(agent, source2);
-    if (resolve71(dir2, "..") !== resolve71(packagesHome("pi", env))) continue;
+    const dir2 = resolve72(agent, source2);
+    if (resolve72(dir2, "..") !== resolve72(packagesHome("pi", env))) continue;
     try {
       const manifest = JSON.parse(readFileSync120(join270(dir2, "package.json"), "utf8"));
       if (isRecord(manifest) && typeof manifest.version === "string")

@@ -204,6 +204,7 @@ impl Delta {
             }
             .map_err(|_| bad(&key))?;
             let mut grew = BTreeSet::new();
+            let whole = self.additions.get(&(Recursive, project.clone()));
             for (name, additions) in adds {
                 let paths = entries.entry(name.clone()).or_default();
                 let file = TestFileRef::new(project, name);
@@ -214,7 +215,8 @@ impl Delta {
                     paths.retain(|p| !forgotten.paths.contains(p));
                     grew.insert(name.as_str());
                 }
-                added.record(*family, project, name, paths, additions);
+                let whole = whole.and_then(|w| w.get(name)).map_or(&[][..], |w| w);
+                added.record(*family, project, name, paths, additions, whole);
                 let old = paths.len();
                 paths.extend_from_slice(additions);
                 sort_utf16(paths);
@@ -329,6 +331,18 @@ impl Report {
                 }
             }
             _ => unreachable!(),
+        }
+    }
+
+    /// The store had this folder (`marker`) before. Only for a test file that
+    /// is in the report: all below the folder is new for it.
+    pub(super) fn named_before(&mut self, project: &str, name: &str, path: &str) {
+        let file = self.files.get_mut(&(project.to_owned(), name.to_owned()));
+        if let (Some(file), Some(dir)) = (file, directory(path))
+            && file.recursive.iter().any(|d| d == dir)
+            && !file.directories.iter().any(|d| d == dir)
+        {
+            file.directories.push(dir.to_owned());
         }
     }
 

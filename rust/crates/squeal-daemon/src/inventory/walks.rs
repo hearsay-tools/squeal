@@ -67,6 +67,8 @@ fn unpacked_same(stored: &[u8], packed: &Packed) -> bool {
 
 #[cfg(test)]
 thread_local! {
+    /// Stored walks that this thread looked up.
+    pub(super) static READ: Cell<usize> = const { Cell::new(0) };
     /// Walks that this thread unpacked to compare them.
     pub(super) static UNPACKED: Cell<usize> = const { Cell::new(0) };
     /// Off: as before 032-1307, for the comparison of both.
@@ -146,6 +148,8 @@ impl<'a> Writer<'a> {
     ) -> Result<bool> {
         let mut matches = None;
         if !self.fresh {
+            #[cfg(test)]
+            READ.set(READ.get() + 1);
             let mut rows = self.prior.query([&file.project, &file.path, key])?;
             if let Some(r) = rows.next()? {
                 matches = Some(

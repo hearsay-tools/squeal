@@ -96,6 +96,95 @@ describe("vitest adapter: observed runtime inputs", SLOW, () => {
     expect(report.observed?.[0]?.paths).toContain("data/input.txt");
   });
 
+  // Row 032-1329: Vitest copies modules into `<temporary folder>/<random>`. Nobody asks for that
+  // name again. What is beside it is the test's, also in the same temporary folder.
+  it.each([
+    ["forks", true],
+    ["threads", true],
+    ["forks", false],
+  ])(
+    "under %s, leaves out Vitest's own folder when the config puts the temporary one into the project (a workspace: %s)",
+    async (pool, workspace) => {
+      const saved = process.env.TMPDIR;
+      onTestFinished(() => {
+        if (saved === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = saved;
+      });
+      const test = { name: pool, pool, include: ["test/*.test.ts"] };
+      const files = {
+        ".tmp/fixed/f": "x",
+        // As an earlier Vitest would have named its own.
+        ".tmp/V1StGXR8_Z5jdHi6B-myT/ssr/f": "y",
+        "vitest.config.ts": `process.env.TMPDIR = import.meta.dirname + "/.tmp";
+export default ${JSON.stringify({ test: workspace ? { projects: [{ test }] } : test })};`,
+        "src/a.ts": "export const a = 1;",
+        "test/temp.test.ts": `import { readdirSync, readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { a } from "../src/a.js";
+const temp = import.meta.dirname + "/../.tmp";
+it("reads what is its own", () => {
+  expect(readFileSync(temp + "/fixed/f", "utf8")).toBe("x");
+  expect(readFileSync(temp + "/V1StGXR8_Z5jdHi6B-myT/ssr/f", "utf8")).toBe("y");
+  expect(readdirSync(temp).length + a).toBeGreaterThan(1);
+});`,
+      };
+      const fx = await openFixture("observed", files, observing);
+      const report = await fx.adapter.run([ref("test/temp.test.ts", pool)], fx.runOptions());
+      expect(report.results.map((r) => [r.outcome, r.errors])).toEqual([["pass", []]]);
+      const seen = report.observed?.[0];
+      expect(seen?.paths.filter((path) => path.startsWith(".tmp"))).toEqual([
+        ".tmp/V1StGXR8_Z5jdHi6B-myT/ssr/f",
+        ".tmp/fixed/f",
+      ]);
+      expect(seen?.directories).toEqual([".tmp"]);
+      // The environment hash has nothing of the made-up name.
+      const [observed] = await fx.adapter.environment();
+      const off = await openFixture("observed", files);
+      const [plain] = await off.adapter.environment();
+      expect(observed?.resolvedConfig).toBe(plain?.resolvedConfig);
+    },
+  );
+
+  // What a setup puts beside Vitest's copies is the test's: here a link to what an edit changes.
+  it("keeps what is in Vitest's own folder and is no copy of a module", async () => {
+    const saved = process.env.TMPDIR;
+    onTestFinished(() => {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    });
+    const name = "0".repeat(40);
+    const files = {
+      "data/one": "1",
+      [`data/${name}`]: "2",
+      "vitest.config.ts": `process.env.TMPDIR = import.meta.dirname + "/.tmp";
+export default { test: { pool: "forks", globalSetup: ["setup.ts"], include: ["test/*.test.ts"] } };`,
+      "setup.ts": `import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+export default ({ tmpDir, provide }) => {
+  mkdirSync(tmpDir + "/ssr", { recursive: true });
+  for (const at of ["/fixtures", "/ssr/fixtures"]) symlinkSync(import.meta.dirname + "/data", tmpDir + at);
+  writeFileSync(tmpDir + "/ssr/plain", "3");
+  provide("own", tmpDir);
+};`,
+      "test/own.test.ts": `import { readFileSync } from "node:fs";
+import { expect, inject, it } from "vitest";
+const read = (path) => readFileSync(inject("own") + path, "utf8");
+it("reads", () => {
+  expect(read("/fixtures/one") + read("/fixtures/${name}")).toBe("12");
+  expect(read("/ssr/fixtures/one") + read("/ssr/plain")).toBe("13");
+});`,
+    };
+    const fx = await openFixture("observed", files, observing);
+    const report = await fx.adapter.run([ref("test/own.test.ts")], fx.runOptions());
+    expect(report.results.map((r) => [r.outcome, r.errors])).toEqual([["pass", []]]);
+    const seen = report.observed?.[0]?.paths.filter((path) => path.startsWith(".tmp/"));
+    expect(seen?.map((path) => path.split("/").slice(2).join("/"))).toEqual([
+      `fixtures/${name}`,
+      "fixtures/one",
+      "ssr/fixtures/one",
+      "ssr/plain",
+    ]);
+  });
+
   it("observes nothing while observation is off, and changes no environment", async () => {
     const off = await openFixture("observed");
     const report = await off.adapter.run([ref("test/runtime.test.ts", "forks")], off.runOptions());

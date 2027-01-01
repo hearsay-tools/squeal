@@ -43,6 +43,10 @@ const FAILING = {
   writeFile: 'writeFile("gone/x", "x")',
   appendFile: 'appendFile("gone/x", "x")',
   mkdir: 'mkdir("gone/x")',
+  mkdirNew: "mkdir(`none-${n++}/x`)",
+  mkdirNewUrl: "mkdir(new URL(`none-${n++}/x`, import.meta.url), { mode: 0o700 })",
+  mkdirRecursive: "mkdir(`data.txt/${n++}`, { recursive: true })",
+  mkdirMode: 'mkdir(`none-${n++}`, { mode: "x" })',
   rm: 'rm("gone")',
   rmdir: 'rmdir("gone")',
   unlink: 'unlink("gone")',
@@ -64,6 +68,7 @@ import { ${names.join(", ")} } from "node:fs/promises";
 const calls = { ${Object.entries(FAILING)
   .map(([name, call]) => `${name}: () => ${call}`)
   .join(", ")} };
+let n = 0;
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A handle that was read through before it was closed, so a recorder tracks it.
 const closed = await open("data.txt");

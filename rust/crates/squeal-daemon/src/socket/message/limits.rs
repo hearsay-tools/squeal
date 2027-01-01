@@ -395,3 +395,26 @@ fn a_question_for_held_files_round_trips_and_is_bounded() {
     let nothing = squeal_json::array!["holding", 7, Value::Array(vec![])];
     assert!(explicit::decode(&nothing).is_err());
 }
+
+/// 032-1336: the clock goes on while the packet is made. That the time is over then is no
+/// fault of the request, and who asks again until its own limit tells these two apart.
+#[test]
+fn a_request_whose_time_ends_while_it_is_written_timed_out() {
+    use std::time::Duration;
+    let token = "ab".repeat(16);
+    let status = Request::Status {
+        root: "/root".into(),
+        registration: token.clone(),
+        files: false,
+    };
+    let (start, mut over) = (Instant::now(), 0);
+    while over < 20 && start.elapsed() < Duration::from_secs(5) {
+        let end = Instant::now() + Duration::from_micros(1050);
+        if let Err(e) = status.packet("clone", &token, end) {
+            // Well before the limit, so it is not the look at the time before it.
+            over += i32::from(end > Instant::now() + Duration::from_micros(200));
+            assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+        }
+    }
+    assert!(over > 0, "the clock never went on meanwhile");
+}

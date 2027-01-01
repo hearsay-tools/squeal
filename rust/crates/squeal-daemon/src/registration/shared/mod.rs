@@ -2,6 +2,7 @@
 //! reader owns git, retry timers, decoding, key proofs and writer requests.
 mod choose;
 mod git;
+mod reuse;
 mod take;
 use super::{Owner, Pool, analysis::ListsView, epoch, notes};
 use crate::{
@@ -11,10 +12,11 @@ use crate::{
 };
 use squeal_engine::assembly::WorktreeEngine;
 use squeal_json::Value;
-use squeal_store::StoreKind;
+use squeal_scheduler::RunId;
+use squeal_store::{StoreKind, repos::TestFileRef};
 use squeal_worktree::WorktreeEnv;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     sync::{
         Arc, Condvar, Mutex,
@@ -53,7 +55,8 @@ struct Input {
     window: Duration,
     stop: Arc<AtomicBool>,
     // Only the reader locks this. One cache lifetime per registration, head and prefix.
-    served: Arc<Mutex<Option<(String, ListsView)>>>,
+    last: Arc<Mutex<reuse::Last>>,
+    running: Arc<Mutex<HashSet<TestFileRef>>>,
 }
 impl Input {
     fn stopped(&self) -> bool {
@@ -61,15 +64,28 @@ impl Input {
     }
 }
 #[derive(Default)]
-pub(super) struct Subscription(Option<(Arc<Inbox>, String)>);
+pub(super) struct Subscription {
+    inbox: Option<(Arc<Inbox>, String)>,
+    /// The files that run now, and the runs that said so.
+    running: Arc<Mutex<HashSet<TestFileRef>>>,
+    runs: Vec<(RunId, usize)>,
+}
 impl Drop for Subscription {
     fn drop(&mut self) {
         self.remove();
     }
 }
 impl Subscription {
+    /// At each step of the engine, so it asks for the files only if a run
+    /// began or a file ended.
+    pub fn runs(&mut self, e: &WorktreeEngine) {
+        if self.inbox.is_some() && !e.runs_left().eq(self.runs.iter().copied()) {
+            self.runs = e.runs_left().collect();
+            *self.running.lock().unwrap() = e.running_files().cloned().collect();
+        }
+    }
     fn remove(&mut self) {
-        if let Some((inbox, id)) = self.0.take() {
+        if let Some((inbox, id)) = self.inbox.take() {
             if let Some(p) = inbox.0.lock().unwrap().roots.remove(&id) {
                 p.input.stop.store(true, Ordering::Release);
             }
@@ -84,12 +100,12 @@ impl Subscription {
             self.remove();
             return;
         };
-        if !inventory && self.0.is_none() {
+        if !inventory && self.inbox.is_none() {
             return;
         }
         let pool = &owner.pool;
         let id = &owner.id;
-        let inbox = match &self.0 {
+        let inbox = match &self.inbox {
             Some((inbox, _)) => inbox.clone(),
             None => {
                 let mut lane = pool.shared.0.lock().unwrap();
@@ -104,7 +120,7 @@ impl Subscription {
                     }
                 }
                 let inbox = lane.as_ref().unwrap().inbox.clone();
-                self.0 = Some((inbox.clone(), id.clone()));
+                self.inbox = Some((inbox.clone(), id.clone()));
                 inbox
             }
         };
@@ -135,7 +151,8 @@ impl Subscription {
             head: head.into(),
             prefix: prefix.into(),
             lists,
-            served: same.map(|p| p.input.served.clone()).unwrap_or_default(),
+            last: same.map(|p| p.input.last.clone()).unwrap_or_default(),
+            running: self.running.clone(),
             stop,
             every: seconds("everySeconds", 30).max(Duration::from_secs(1)),
             window: seconds("forSeconds", 600),
@@ -192,12 +209,14 @@ impl Worker {
             .name("shared-results".into())
             .spawn(move || {
                 let mut reader = choose::Search::default();
-                while let Some(input) = queue.next() {
+                while let Some((input, worktrees)) = queue.next() {
                     let work = Work {
                         ctx: &ctx,
                         input: &input,
+                        worktrees,
+                        began: Instant::now(),
                     };
-                    let retry = reader.look(&work);
+                    let retry = reader.look(&work).into_iter().chain(work.due()).min();
                     if !input.stopped()
                         && let Some(p) = queue.0.lock().unwrap().roots.get_mut(&input.id)
                     {
@@ -209,7 +228,8 @@ impl Worker {
     }
 }
 impl Inbox {
-    fn next(&self) -> Option<Arc<Input>> {
+    /// With the number of worktrees that the one reader serves.
+    fn next(&self) -> Option<(Arc<Input>, u32)> {
         let mut q = self.0.lock().unwrap();
         while !q.closed {
             let next = q
@@ -226,7 +246,8 @@ impl Inbox {
                 p.first = None;
                 p.due = None;
                 p.retry = None;
-                return Some(p.input.clone());
+                let input = p.input.clone();
+                return Some((input, u32::try_from(q.roots.len()).unwrap_or(u32::MAX)));
             }
             q = self.1.wait_timeout(q, wait).unwrap().0;
         }
@@ -236,6 +257,8 @@ impl Inbox {
 struct Work<'a> {
     ctx: &'a Context,
     input: &'a Input,
+    worktrees: u32,
+    began: Instant,
 }
 impl Work<'_> {
     fn read<T>(
