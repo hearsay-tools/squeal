@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       files: {default: "1000"}
-      shapes: {default: "normal"}
-      rounds: {default: "3"}
-      counts: {default: "1"}
+      plan: {default: ""}
       perf: {default: ""}
       extra: {default: ""}
+      old: {default: ""}
+      trace: {default: ""}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: 042cc93be8878074695c64b251ac18cdcd730684, FILES: "${{ inputs.files }}"}
 jobs:
@@ -26,11 +26,12 @@ jobs:
           P=$RUNNER_TEMP/p; mkdir -p $P/beta $P/stable $RUNNER_TEMP/out
           gh release download squeal--v0.2.0-beta.266 -p squeal-linux-x64.tar.gz -D $P; tar xzf $P/squeal-linux-x64.tar.gz -C $P/beta
           gh api repos/{owner}/{repo}/tarball/ace84ed8f3eb094a23aca0bf28fb20aa36366dfe | tar xz -C $P/stable --strip-components=3 --wildcards '*/plugins/claude-code/dist'
+          for v in ${{ inputs.old }}; do mkdir $P/b$v; gh release download squeal--v0.2.0-beta.$v -p squeal-linux-x64.tar.gz -O $P/b$v.tgz; tar xzf $P/b$v.tgz -C $P/b$v; done
           cp -a $P/beta $P/beta-count; cp -a $P/stable $P/stable-count
           node probe1226/patch.mjs $P/beta-count/dist/cli/runner-host.mjs $P/stable-count/dist/cli/squeal.mjs
           $P/beta/bin/squeal --version; node $P/stable/dist/cli/squeal.mjs --version
       - name: Build with names
-        if: ${{ inputs.perf != '' || inputs.extra != '' }}
+        if: ${{ inputs.perf != '' || inputs.extra != '' || inputs.trace != '' }}
         env:
           RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -46,15 +47,19 @@ jobs:
             git checkout -qf $sha; git log --oneline -1; sed -i '0,/"version": "[^"]*"/s//"version": "0.2.0-beta.266"/' ../package.json; grep '"version"' ../package.json; cargo build -q --locked --release --target "$T" -p squeal-cli
             cp -a $P/beta $P/$n; cp target/$T/release/squeal $P/$n/bin/squeal; cp -a $P/$n $P/$n-count; cp $P/beta-count/dist/cli/runner-host.mjs $P/$n-count/dist/cli/
           done
+          if [ -n "${{ inputs.trace }}" ]; then
+            python3 $GITHUB_WORKSPACE/probe1226/trace.py $PWD/crates; cargo build -q --locked --release --target "$T" -p squeal-cli
+            cp -a $P/beta $P/trace; cp target/$T/release/squeal $P/trace/bin/squeal
+          fi
       - name: Measure
-        env: {EXTRA: "${{ inputs.extra }}"}
+        if: ${{ inputs.plan != '' }}
         run: |
           set -euo pipefail
-          P=$RUNNER_TEMP/p; S="node --disable-warning=ExperimentalWarning"; rc=0
-          for s in ${{ inputs.shapes }}; do
-            old="stable-count=$S $P/stable-count/dist/cli/squeal.mjs"; [ "${s#remote}" = "$s" ] || old=
-            [ "${{ inputs.counts }}" = 0 ] || python3 -u probe1226/rig.py $RUNNER_TEMP/out $s ${{ inputs.counts }} "beta-count=$P/beta-count/bin/squeal" ${EXTRA:+"extra-count=$P/extra-count/bin/squeal"} ${old:+"$old"} || rc=1
-            [ "${{ inputs.rounds }}" = 0 ] || [ -z "$old" ] || python3 -u probe1226/rig.py $RUNNER_TEMP/out $s ${{ inputs.rounds }} "beta=$P/beta/bin/squeal" ${EXTRA:+"extra=$P/extra/bin/squeal"} "stable=$S $P/stable/dist/cli/squeal.mjs" || rc=1
+          P=$RUNNER_TEMP/p; rc=0; sudo mkdir -p /sys/fs/cgroup/rig; echo $$ | sudo tee /sys/fs/cgroup/rig/cgroup.procs
+          for entry in ${{ inputs.plan }}; do IFS=: read -r shape rounds names <<< "$entry"; a=()
+            for n in ${names//,/ }; do case $n in stable*) a+=("$n=node --disable-warning=ExperimentalWarning $P/$n/dist/cli/squeal.mjs");; *) a+=("$n=$P/$n/bin/squeal");; esac; done
+            rm -f $RUNNER_TEMP/passes.ndjson; python3 -u probe1226/rig.py $RUNNER_TEMP/out $shape $rounds "${a[@]}" || rc=1
+            [ ! -f $RUNNER_TEMP/passes.ndjson ] || cp $RUNNER_TEMP/passes.ndjson $RUNNER_TEMP/out/passes-$shape.ndjson
           done
           exit $rc
       - name: Profile
