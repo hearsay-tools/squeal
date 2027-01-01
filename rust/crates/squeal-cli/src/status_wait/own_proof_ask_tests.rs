@@ -131,7 +131,11 @@ fn a_question_near_the_deadline_leaves_time_for_one_more_look() {
                 Err(io::ErrorKind::TimedOut.into())
             },
         );
-        assert!(by - at >= Duration::from_millis(95), "{list}: {:?}", by - at);
+        assert!(
+            by - at >= Duration::from_millis(95),
+            "{list}: {:?}",
+            by - at
+        );
     }
 }
 
