@@ -1,0 +1,73 @@
+name: Probe git calls 1357 tests
+'on':
+  push:
+    branches:
+    - probe/git-1357-trace
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+jobs:
+  near:
+    name: near
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        pair:
+        - dev-first
+    steps:
+    - uses: actions/checkout@v4
+    - name: Toolchain from rust-toolchain.toml
+      working-directory: rust
+      run: rustup toolchain install && rustc --version
+    - name: Restore the cargo registry and rust/target
+      uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.19.0
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - name: Remember Node 22.19
+      run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - uses: astral-sh/setup-uv@v10.3.0
+      with:
+        version: 0.12.2
+        enable-cache: true
+    - name: Pythons for the pytest fixtures
+      run: uv python install 3.10 3.13
+    - name: Build the squeal binary
+      working-directory: rust
+      run: cargo build --locked -p squeal-cli
+    - name: Select Node pairing
+      env:
+        PAIR: ${{ matrix.pair }}
+      run: "dev=$(command -v node)\ncase \"$PAIR\" in\n  floor-first) primary=$FLOOR_NODE; peer=$dev ;;\n  dev-first) primary=$dev; peer=$FLOOR_NODE ;;\n  *) exit 1 ;;\nesac\necho \"SQUEAL_NODE=$primary\" >> \"$GITHUB_ENV\"\necho \"SQUEAL_PEER_NODE=$peer\" >> \"$GITHUB_ENV\"\n"
+    - name: trace
+      run: 'python3 ../trace.py && cargo test --locked -j 4 -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=1 git_fails::names::'
+      working-directory: rust
+      if: '!cancelled()'
+      timeout-minutes: 20
+    - name: old moments
+      run: git fetch -q origin cez/60735288-line267 && git checkout 434b918571465c83bfeabbea58715f0c6dc6a134 -- crates/squeal-engine/src crates/squeal-watch/src crates/squeal-wire/src && cargo test --locked -j 4 -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=1 git_fails::names::what_comes
+      working-directory: rust
+      if: '!cancelled()'
+      timeout-minutes: 20
+    if: github.ref_name == 'probe/git-1357-trace'

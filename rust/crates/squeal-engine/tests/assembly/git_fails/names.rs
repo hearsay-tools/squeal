@@ -18,6 +18,24 @@ fn rests(bed: &mut Bed) {
         bed.e.control().ready && !s.running && s.files.iter().all(|f| f.current)
     });
 }
+/// Looks at everything once.
+fn compares(bed: &mut Bed) {
+    bed.e.reconcile();
+    let asked = Instant::now();
+    until_in(30, || {
+        bed.pump();
+        asked.elapsed() > Duration::from_millis(700) && bed.e.control().ready
+    });
+    rests(bed);
+}
+/// With a commit: before the first one, git is asked each time.
+fn committed(name: &str) -> Bed {
+    let mut bed = Bed::rests(name, false);
+    let by = ["-c", "user.name=x", "-c", "user.email=x"];
+    git(&bed.t, &[&by[..], &["commit", "-qm", "x"]].concat());
+    compares(&mut bed);
+    bed
+}
 fn of_b(e: &WorktreeEngine) -> FileStatus {
     e.status().files.pop().unwrap()
 }
@@ -28,7 +46,7 @@ fn outcome(file: &FileStatus) -> Outcome {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_asks_git_for_the_files_twice() {
-    let mut bed = Bed::rests("names-edit", false);
+    let mut bed = committed("names-edit");
     for n in 1..=4 {
         bed.arm("");
         reads(&bed.t, n);
@@ -76,7 +94,7 @@ fn what_comes_at_any_moment_of_an_edit_is_found() {
     for (name, change, last) in changes {
         let mut moments = vec![];
         for wait in (0..12).map(|n| n * 35) {
-            let mut bed = Bed::rests("names-moment", false);
+            let mut bed = committed("names-moment");
             bed.t.write("n.old", "");
             rests(&mut bed);
             bed.arm("");
@@ -100,14 +118,15 @@ fn what_comes_at_any_moment_of_an_edit_is_found() {
             });
             let now = of_b(&bed.e);
             assert_eq!(outcome(&now), last, "{name} after {wait} ms");
+            // Later git is asked anew, and it says nothing else.
+            bed.clock -= Duration::from_secs(31);
+            bed.arm("");
+            compares(&mut bed);
+            assert!(bed.calls("status") > 0, "{name} after {wait} ms");
+            let later = of_b(&bed.e);
+            assert_eq!(later.key, now.key, "{name} after {wait} ms");
+            assert_eq!(outcome(&later), last, "{name} after {wait} ms");
             bed.e.shutdown().unwrap();
-            let mut again = WorktreeEngine::start(bed.t.reg(), Seed::default(), 0).unwrap();
-            until_in(30, || {
-                pump(&mut again, 0);
-                again.control().ready && !again.status().files.is_empty()
-            });
-            assert_eq!(of_b(&again).key, now.key, "{name} after {wait} ms");
-            again.shutdown().unwrap();
         }
         println!("{name}: git status had been asked {moments:?} times");
     }
