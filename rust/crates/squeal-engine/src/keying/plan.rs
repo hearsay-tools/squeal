@@ -45,6 +45,8 @@ pub(super) struct Project<'a> {
     pub imports: Option<Vec<Arc<Imports>>>,
     /// The inputs that are not paths of one file, each once.
     shared: Vec<Name>,
+    /// The first input of the whole project in a folder that nobody here may open.
+    closed: Option<String>,
     pub files: Vec<File<'a>>,
 }
 pub(super) struct File<'a> {
@@ -183,6 +185,7 @@ impl<'a> Plan<'a> {
                     locks,
                     imports: imports.0.map(|rows| rows.to_vec()),
                     shared: vec![],
+                    closed: None,
                     files: vec![],
                 },
             );
@@ -215,6 +218,8 @@ impl<'a> Plan<'a> {
             }
             let files = project.runner.files.iter().chain(&project.locks);
             let files = files.chain(&project.source.optional_files);
+            let closed = listing.closed(ledger, files.clone().map(String::as_str));
+            project.closed = closed.map(str::to_owned);
             for name in files.filter(|name| nameable(name)) {
                 share(seen, &mut project.shared, table.add(name)?);
             }
@@ -443,9 +448,13 @@ impl<'a> Plan<'a> {
             names.extend(declared.iter().filter(|&&name| mine.insert(name)));
             names.retain(|&name| !table.package(name) || listing.ignores(table.text(name)));
             let outside = outside.or_else(|| {
-                let name = listing.closed(ledger, names.iter().map(|&name| table.text(name)))?;
+                let own = names.iter().map(|&name| table.text(name));
+                let (who, name) = match listing.closed(ledger, own) {
+                    Some(name) => ("it", name),
+                    None => ("its project", project.closed.as_ref()?.as_str()),
+                };
                 Some(format!(
-                    "it reads {name}, and Squeal may not open a folder on the way (permission denied)"
+                    "{who} reads {name}, and Squeal may not open a folder on the way (permission denied)"
                 ))
             });
             let refused = refused

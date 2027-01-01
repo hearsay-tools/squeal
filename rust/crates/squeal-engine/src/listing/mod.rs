@@ -114,6 +114,17 @@ pub struct Listing {
     names: Option<Arc<scratch::Names>>,
 }
 
+/// The names of a rule of `inputs`: first what git lists, and from `listed` on
+/// what the rules name beside it.
+#[derive(PartialEq)]
+pub(crate) struct RawPaths {
+    pub raw: Vec<u8>,
+    pub listed: usize,
+    /// The folders that git could not open, each with a slash: the tracked names
+    /// in them are in `raw`, and no other (032-1321).
+    pub shut: Vec<Vec<u8>>,
+}
+
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
 pub struct Pass {
     registration: Arc<()>,
@@ -121,6 +132,7 @@ pub struct Pass {
     revision: Staged,
     observed: trees::Observed,
     declared: declared::Found,
+    /// An ignored folder by its name, a closed one with a slash.
     redeclared: Vec<String>,
     rules: Rules,
     names: Arc<scratch::Names>,
@@ -221,14 +233,18 @@ impl Listing {
     }
 
     /// Declared input membership uses the registration, not any runner's PATH.
-    /// First what git lists, then what `inputs` name beside it: from there on.
-    pub(crate) fn raw_paths(&self) -> io::Result<(Vec<u8>, usize)> {
-        let mut raw = self.repo.tree()?.raw_paths(self.moving)?.out;
+    pub(crate) fn raw_paths(&self) -> io::Result<RawPaths> {
+        let answer = self.repo.tree()?.raw_paths(self.moving)?;
+        let mut raw = answer.out;
         let listed = raw.len();
         for name in self.ignored() {
             raw.extend(name.bytes().chain([0]));
         }
-        Ok((raw, listed))
+        Ok(RawPaths {
+            raw,
+            listed,
+            shut: answer.closed,
+        })
     }
 
     /// The folders that git may not open.
@@ -559,11 +575,13 @@ impl Listing {
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
-        let redeclared = self.redeclared(&declared);
-        if !redeclared.is_empty() {
-            observed.first = false;
-            (observed.moved).extend(redeclared.iter().map(|dir| views::listing(dir)));
-        }
+        let mut redeclared = self.redeclared(&declared);
+        (observed.moved).extend(redeclared.iter().map(|dir| views::listing(dir)));
+        // An empty one tells it by no file, and the keys know it by its rules alone.
+        let reopened = self.reopened(ledger, &rules.shut)?;
+        observed.moved.extend_from_slice(&reopened);
+        redeclared.extend(reopened);
+        observed.first &= redeclared.is_empty();
         rules.folders = (observed.views.iter())
             .filter(|(dir, read)| {
                 self.named.contains(*dir) && read.as_ref().is_some_and(|r| r.nested())
