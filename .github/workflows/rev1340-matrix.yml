@@ -1,0 +1,50 @@
+name: Review 1340 probe
+on:
+  push:
+    branches: ["probe/review-1340-**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [head, base, stable]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      LABEL: ${{ matrix.label }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: true}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          set -euo pipefail
+          N26=$(dirname "$(command -v node)"); W=$HOME/w; mkdir "$W" "$HOME/pkg"
+          case $LABEL in
+            head) rev=e910f0e3b1a51edf5d3ef31a9dffa2575bc06779;;
+            base) rev=d505d53fdc2117b25836dbec67f7a19512419f9d;;
+            stable) rev=refs/tags/squeal--v0.1.812;;
+          esac
+          git fetch -q --depth 1 origin "$rev"; git rev-parse 'FETCH_HEAD^{commit}'
+          git archive FETCH_HEAD plugins/claude-code | tar x -C "$HOME/pkg"
+          if [ "$LABEL" = stable ]; then SQ=$HOME/pkg/plugins/claude-code/bin/squeal; else
+            gh run download 53082237195 -R "$GITHUB_REPOSITORY" -n "$LABEL" -D "$HOME/dl"
+            tar xzf "$HOME/dl/$LABEL.tgz" -C "$HOME/dl"; mkdir "$HOME/pkg/bin"; cp "$HOME/dl/target/debug/squeal" "$HOME/pkg/bin/squeal"; SQ=$HOME/pkg/bin/squeal
+          fi
+          export PATH="$N26:$PATH"; "$SQ" --version; node --version; "$N22/node" --version
+          read -r kind filter < .probe/what
+          if [ -f .probe/only ] && ! grep -qw "$LABEL" .probe/only; then echo "not this version"; exit 0; fi
+          mkdir "$W/real"; (cd "$W/real" && npm init -y >/dev/null && npm install --no-audit --no-fund --ignore-scripts vitest@5.0.3 | tail -2)
+          for k in ${kind//,/ }; do
+            f=$filter; if [ "$k" = rounds ]; then f=8; fi
+            timeout 2400 python3 -u .probe/probe.py "$k" "$LABEL" "$SQ" "$N26" "$N22" "$W" "$f"
+          done
