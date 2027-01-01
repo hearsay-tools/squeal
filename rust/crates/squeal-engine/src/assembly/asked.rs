@@ -32,8 +32,8 @@ impl Listed {
         self.offered = true;
     }
     /// How long a listing was under way without a publication.
-    pub fn waits_ms(&self) -> u64 {
-        self.waits.map_or(0, |at| at.elapsed().as_millis() as u64)
+    pub fn waits_ms(&self) -> Option<u64> {
+        self.waits.map(|at| at.elapsed().as_millis() as u64)
     }
 }
 

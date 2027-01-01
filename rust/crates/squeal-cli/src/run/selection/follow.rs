@@ -105,4 +105,22 @@ impl Selection {
         }
         Ok(!new.is_empty() || !again.is_empty())
     }
+    /// A test that lists a folder in which somebody writes has no result and no
+    /// run. It gets one once the folder stands still (032-1394).
+    pub(super) fn wait_for_folders(&mut self, rows: &HashMap<TestFileRef, &Value>) {
+        let others = self.files.iter().any(|f| f.result == "not-finished");
+        let (mut owed, mut patience) = (vec![], vec![]);
+        for f in self.files.iter_mut().filter(|f| f.result == "unknown") {
+            let row = rows.get(&f.file).filter(|row| row["key"] == f.key.as_str());
+            if let Some(ms) = row.and_then(|row| row["awaitsFolderMs"].as_i64()) {
+                patience.push(Duration::from_millis(ms as u64));
+                owed.push(f);
+            }
+        }
+        if self.folders.holds(others, patience.into_iter()) {
+            for f in owed {
+                (f.result, f.unsaved) = ("not-finished", false);
+            }
+        }
+    }
 }

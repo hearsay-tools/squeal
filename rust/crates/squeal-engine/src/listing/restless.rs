@@ -1,7 +1,10 @@
 //! 032-1394. Somebody writes all the time in a folder that a test lists. Each
 //! new name there would end the listing of all tests, so none could end. After
-//! a few moves the folder counts as one that nobody can list: its readers get no
-//! key, and the others wait no longer. It is listed again once it stands still.
+//! a few that did so the folder counts as one that nobody can list: its readers
+//! get no key, and the others wait no longer. It is listed again once it stands
+//! still.
+mod rests;
+
 use super::{
     Listing, Pass,
     inspect::{NOFOLLOW, Root},
@@ -14,10 +17,14 @@ use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
-/// So many moves in a row hide a folder. Fewer are what an edit brings.
-const MOVES: u32 = 3;
+/// So many moves in a row that each ended a listing hide a folder, for it could
+/// go on like this. One that comes after the listing for the last costs nobody.
+const CUTS: u32 = 3;
+/// So many in a row are no edits any more, and each costs a listing.
+const MOVES: u32 = 12;
 /// Two moves with more than this between them are not in a row, or more than a
 /// listing takes that they can end.
 const PATIENCE_MS: u64 = 2_000;
@@ -25,6 +32,8 @@ const PATIENCE_MS: u64 = 2_000;
 /// between two of its moves. Each time it is hidden again soon it is twice that.
 const STILL_MS: u64 = 1_000;
 const LONGEST_MS: u64 = 30_000;
+/// So much later than its pause a move can be found that came before a request.
+const FOUND: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct Restless(BTreeMap<Directory, Folder>);
@@ -33,13 +42,19 @@ struct Folder {
     /// How it was last found. None if it moved while it was read.
     seen: Option<Read>,
     moves: u32,
+    /// Those of them that ended a listing.
+    cuts: u32,
     /// The last one, and the longest time between two.
     last: u64,
+    last_at: Instant,
     gap: u64,
     hidden: bool,
     pause: u64,
     /// When it was last listed again.
     freed: Option<u64>,
+    probe: Option<rests::Probe>,
+    /// How often a test that lists it began a rest since it stood still for long.
+    rests: u32,
 }
 
 /// A folder that moved, or that is hidden, as a look found it.
@@ -60,30 +75,39 @@ impl Folder {
         Self {
             seen: None,
             moves: 0,
+            cuts: 0,
             last: now,
+            last_at: Instant::now(),
             gap: 0,
             hidden: false,
             pause: 0,
             freed: None,
+            probe: None,
+            rests: 0,
         }
     }
     fn due(&self) -> u64 {
         self.last.saturating_add(self.pause)
     }
+    /// A move was found.
+    fn found(&mut self, now: u64) {
+        (self.last, self.last_at) = (now, Instant::now());
+    }
     /// Has it stood still for long enough?
     fn still(&self, read: Option<&Read>, now: u64) -> bool {
         read.is_some() && read == self.seen.as_ref() && now >= self.due()
     }
-    /// One that is not hidden moved.
-    fn moved(&mut self, now: u64, patience: u64) {
+    /// One that is not hidden moved. `cut`: while a listing was under way.
+    fn moved(&mut self, now: u64, patience: u64, cut: bool) {
         let gap = now.saturating_sub(self.last);
         if self.moves == 0 || gap > patience {
-            (self.moves, self.gap) = (0, 0);
+            (self.moves, self.cuts, self.gap) = (0, 0, 0);
         } else {
             self.gap = self.gap.max(gap);
         }
         self.moves += 1;
-        if self.moves < MOVES {
+        self.cuts += u32::from(cut);
+        if self.cuts < CUTS && self.moves < MOVES {
             return;
         }
         let again = (self.freed).is_some_and(|at| now.saturating_sub(at) < LONGEST_MS);
@@ -91,15 +115,31 @@ impl Folder {
         self.pause = (2 * self.gap).max(STILL_MS).max(longer).min(LONGEST_MS);
         self.hidden = true;
     }
+    /// One that is listed again is known for as long as it was hidden.
+    fn matters(&self, now: u64) -> bool {
+        let since = now.saturating_sub(self.last.max(self.freed.unwrap_or(0)));
+        self.hidden || since < 2 * LONGEST_MS.max(self.pause)
+    }
     fn free(&mut self, now: u64) {
         (self.hidden, self.freed) = (false, Some(now));
-        (self.moves, self.gap) = (0, 0);
+        (self.moves, self.cuts, self.gap) = (0, 0, 0);
     }
 }
 
 impl Restless {
     pub fn hides(&self, dir: Directory) -> bool {
         self.0.get(&dir).is_some_and(|f| f.hidden)
+    }
+
+    /// A request waits for the folders of a test that are hidden, as they can
+    /// stand still from now on, but not for a program that goes on. So only one
+    /// that is no older than this waits: no move was found since it came. None if it
+    /// would take minutes.
+    pub fn patience(&self, lists: impl Fn(Directory) -> bool) -> Option<Duration> {
+        let soon = |f: &Folder| f.hidden && f.pause <= LONGEST_MS;
+        let hidden = self.0.iter().filter(|(dir, f)| soon(f) && lists(**dir));
+        let waits = |f: &Folder| f.last_at.elapsed() + Duration::from_millis(f.pause) + FOUND;
+        hidden.map(|(_, f)| waits(f)).min()
     }
 
     /// What a look shows of a hidden folder, and how it is.
@@ -141,7 +181,7 @@ impl Listing {
         ledger: &Ledger,
         pass: &mut Pass,
         now: u64,
-        (patience, lost): (u64, u64),
+        (patience, lost, cut): (u64, u64, bool),
         mut own: impl FnMut(&Path) -> bool,
     ) {
         let frees = std::mem::take(&mut self.frees);
@@ -158,14 +198,12 @@ impl Listing {
             folder.seen = read;
             let name = |dir| Some(path(bare(ledger, dir).ok()?.as_bytes()));
             if !folder.hidden && !name(dir).is_some_and(&mut own) {
-                folder.moved(now, patience.max(PATIENCE_MS) + lost);
+                folder.moved(now, patience.max(PATIENCE_MS) + lost, cut);
             }
-            folder.last = now;
+            folder.found(now);
         }
         let views = &pass.observed.views;
-        folders.retain(|dir, f| {
-            views.contains_key(dir) && (f.hidden || now.saturating_sub(f.last) < 2 * LONGEST_MS)
-        });
+        folders.retain(|dir, f| views.contains_key(dir) && f.matters(now));
     }
 
     /// A look compares the folders that it came through with what they were. Of
@@ -200,21 +238,34 @@ impl Listing {
             dir.is_some() && self.restless.hides(dir)
         })
     }
+    /// For how long a request waits for the hidden folders that a test lists.
+    pub(crate) fn patience(&self, lists: impl Fn(Directory) -> bool) -> Option<Duration> {
+        self.restless.patience(lists)
+    }
     /// The next look has not been told of all that came.
     pub(crate) fn doubt_files(&mut self) {
         self.doubts_files = true;
     }
 
-    /// When to ask `stands_again`.
+    /// When to ask `stands_again` and `moves_alone`.
     pub(crate) fn restless_due(&self) -> u64 {
-        let hidden = self.restless.0.values().filter(|f| f.hidden);
-        hidden.map(Folder::due).min().unwrap_or(u64::MAX)
+        let due = |f: &Folder| match &f.probe {
+            _ if f.hidden => Some(f.due()),
+            probe => probe.as_ref().map(|p| p.at()),
+        };
+        self.restless
+            .0
+            .values()
+            .filter_map(due)
+            .min()
+            .unwrap_or(u64::MAX)
     }
 
     /// Whether a look would list one of the hidden folders again. No event tells
     /// of a name that git ignores, or of one that does not come.
     pub(crate) fn stands_again(&mut self, ledger: &Ledger, now: u64) -> io::Result<bool> {
-        if now < self.restless_due() {
+        let mut hidden = self.restless.0.values().filter(|f| f.hidden);
+        if !hidden.any(|f| now >= f.due()) {
             return Ok(false);
         }
         let root = Root::open(&self.repo.root)?;
@@ -227,7 +278,8 @@ impl Listing {
             if folder.still(read.as_ref(), now) {
                 again = true;
             } else {
-                (folder.seen, folder.last) = (read, now);
+                folder.seen = read;
+                folder.found(now);
             }
         }
         Ok(again)

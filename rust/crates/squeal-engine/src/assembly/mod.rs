@@ -43,6 +43,7 @@ mod remote;
 mod rest;
 mod restless;
 pub use rest::Rest;
+pub use restless::FolderWait;
 mod run;
 pub use remote::heals;
 pub(crate) use remote::remote_reason;

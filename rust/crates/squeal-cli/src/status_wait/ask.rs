@@ -232,7 +232,8 @@ fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
     let named = selected
         .files
         .iter()
-        .filter(|f| f.named && !f.left() && f.live != Some(phases::Phase::Due));
+        .filter(|f| f.named && !f.left())
+        .filter(|f| !matches!(f.live, Some(phases::Phase::Due | phases::Phase::Folder)));
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
 }
 

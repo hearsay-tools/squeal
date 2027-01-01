@@ -146,6 +146,21 @@ impl Selection {
             }
         }
     }
+    /// After `overlay`, for a wait only: what it waits for beside the queue.
+    pub fn hold_for_folders(&mut self, phases: &phases::Phases, wait: &mut FolderWait) {
+        let others = self.files.iter().any(|f| f.state == Validity::Pending);
+        let owed = |f: &&mut File| f.state != Validity::Current && f.live.is_none();
+        let files = self.files.iter_mut().filter(owed);
+        let files: Vec<_> = files
+            .filter_map(|f| phases.folder(&f.row).map(|patience| (f, patience)))
+            .collect();
+        if wait.holds(others, files.iter().map(|(_, patience)| *patience)) {
+            for (f, _) in files {
+                f.live = Some(phases::Phase::Folder);
+                (f.state, f.verdict) = (Validity::Pending, None);
+            }
+        }
+    }
     // While inventory is tentative a checkpoint can report every file as
     // unknown at the old revision. That is not proof of an old stored pass.
     pub fn agrees(&self, p: &Value) -> bool {

@@ -2,6 +2,7 @@
 //! that moves all the time, and when it may be listed again.
 use super::*;
 use squeal_watch::Batch;
+use std::time::Instant;
 
 /// A moment that came while the folder may not be listed again yet.
 const AGAIN_MS: u64 = 250;
@@ -16,6 +17,27 @@ pub(super) struct Rustles {
     from: u64,
     /// How long the looks took that somebody disturbed since the last good one.
     pub lost_ms: u64,
+}
+
+/// A request waits for the folders that the tests list which still owe it a
+/// result, once nothing else does. It gives up if a program goes on there.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FolderWait(Option<Instant>);
+
+impl FolderWait {
+    /// `others`: it waits for something else too. `patience`: of each such test
+    /// (`FileView::awaits_folder`).
+    pub fn holds(&mut self, others: bool, patience: impl Iterator<Item = Duration>) -> bool {
+        let Some(shortest) = patience.min() else {
+            self.0 = None;
+            return false;
+        };
+        if others {
+            self.0 = None;
+            return true;
+        }
+        self.0.get_or_insert_with(Instant::now).elapsed() <= shortest
+    }
 }
 
 impl WorktreeEngine {
@@ -75,8 +97,10 @@ impl WorktreeEngine {
         // end, are in a row too.
         let took = self.looks.took.as_millis() as u64;
         self.rustles.from = self.now + took + LOOKS_MS;
-        let patience = self.listed.waits_ms().max(3 * took);
+        let waits = self.listed.waits_ms();
+        let patience = waits.unwrap_or(0).max(3 * took);
         let lost = std::mem::take(&mut self.rustles.lost_ms);
+        let cut = waits.is_some() || lost > 0;
         // What a run wrote last is found after its end, by the look that judges it.
         let could_write = |f: &&Flight| f.active() || self.ran.contains(&f.tier.id);
         let runs: Vec<_> = self.flights.iter().filter(could_write).collect();
@@ -97,17 +121,34 @@ impl WorktreeEngine {
                 key.is_some_and(|key| below(&|dir| key.lists(dir)))
             })
         };
-        (self.listing).note_moves(ledger, pass, self.now, (patience, lost), own);
+        (self.listing).note_moves(ledger, pass, self.now, (patience, lost, cut), own);
         let active = self.flights.iter().filter(|f| f.active());
         self.ran = active.map(|f| f.tier.id).collect();
     }
 
-    /// No event tells that a folder stands still, so a look begins by itself.
+    /// After a run. What refused it can be somebody who writes in a folder that
+    /// its test lists.
+    pub(super) fn suspect_folders(&mut self, ids: &[FileId], files: &[TestFileRef]) {
+        let Some(index) = &self.inventory.index else {
+            return;
+        };
+        let files = ids.iter().zip(files);
+        for (_, file) in files.filter(|(id, _)| self.scheduler.rests(**id)) {
+            if let Some(key) = index.get(&self.ledger, file) {
+                self.listing.suspect(key.folders().collect(), self.now);
+            }
+        }
+    }
+
+    /// No event tells that a folder stands still, or that names come there which
+    /// git ignores. So a look begins by itself.
     pub(super) fn look_for_still_folders(&mut self) -> io::Result<()> {
-        if self.deferred.is_none()
-            && self.may_free()
-            && self.listing.stands_again(&self.ledger, self.now)?
-        {
+        if self.deferred.is_some() || !self.may_free() {
+            return Ok(());
+        }
+        let runs = !self.flights.is_empty();
+        let (ledger, now) = (&self.ledger, self.now);
+        if self.listing.moves_alone(ledger, now, runs)? || self.listing.stands_again(ledger, now)? {
             self.deferred = Some(Batch {
                 reconcile: false,
                 paths: vec![],

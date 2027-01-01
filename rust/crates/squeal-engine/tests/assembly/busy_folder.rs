@@ -18,7 +18,11 @@ const PAUSE: Duration = Duration::from_millis(100);
 struct Writer(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
 impl Writer {
     fn new(t: &Scratch) -> Self {
-        let dir = t.0.join("repo/data");
+        Self::below(t, "")
+    }
+    /// In a folder of `data`, which comes with the first name there.
+    fn below(t: &Scratch, folder: &str) -> Self {
+        let dir = t.0.join("repo/data").join(folder);
         let stop = Arc::new(AtomicBool::new(false));
         let seen = stop.clone();
         let thread = std::thread::spawn(move || {
@@ -28,7 +32,7 @@ impl Writer {
                 }
                 let at = dir.join(format!("made-{}.tmp", n % 5));
                 if fs::remove_dir_all(&at).is_err() {
-                    fs::create_dir(&at).unwrap();
+                    fs::create_dir_all(&at).unwrap();
                     fs::write(at.join("x.mjs"), n.to_string()).unwrap();
                 }
                 std::thread::sleep(PAUSE);
@@ -136,6 +140,12 @@ impl Bed {
         let failed = known.states.iter().any(|s| s.outcome == Outcome::Fail);
         Some(if failed { Outcome::Fail } else { Outcome::Pass })
     }
+    /// Nobody can list the folder of `a` now, and who asks for `a` waits for it.
+    fn hides(&self) -> bool {
+        let view = self.e.status_view();
+        let mut files = view.files();
+        files.any(|f| f.path == "a.test.mjs" && f.awaits_folder.is_some())
+    }
     /// The next edits of `b`, each with another answer than the one before.
     fn edits(&mut self, count: usize, seconds: u64) {
         for _ in 0..count {
@@ -180,9 +190,7 @@ fn what_comes_in_a_folder_that_moves_is_seen() {
     let mut bed = Bed::new(false, false);
     let writer = Writer::new(&bed.t);
     bed.edits(2, 15);
-    bed.until("the folder is hidden", 15, |b| {
-        b.now("a.test.mjs").is_none() && b.e.status().ready && !b.e.status().running
-    });
+    bed.until("the folder is hidden", 15, Bed::hides);
     // A file that git has, and two that were not there.
     bed.t.write("data/keep.txt", "new");
     bed.until("a file of git", 8, |b| b.now("c.test.mjs") == FAIL);
@@ -220,6 +228,33 @@ fn what_comes_in_a_folder_that_moves_is_seen() {
     bed.e.shutdown().unwrap();
 }
 
+/// Files and folders that git ignores come one after another, each once the last
+/// one is listed. That ends no listing, so each is seen as soon as the first.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn names_that_end_no_listing_are_seen_at_once() {
+    let mut bed = Bed::new(false, false);
+    let key = |b: &Bed| {
+        let files = b.e.status().files;
+        let a = files.into_iter().find(|f| f.file.path == "a.test.mjs");
+        a.unwrap().key
+    };
+    for n in 0..8 {
+        let (before, new) = (key(&bed), bed.t.0.join(format!("repo/data/new-{n}.tmp")));
+        match n % 2 {
+            0 => fs::write(new, "").unwrap(),
+            _ => fs::create_dir(new).unwrap(),
+        }
+        // No event tells of an ignored name; a request looks.
+        bed.e.reconcile();
+        bed.until("it is listed", 8, |b| {
+            assert!(!b.hides(), "name {n}");
+            b.e.status().ready && key(b) != before
+        });
+    }
+    bed.e.shutdown().unwrap();
+}
+
 /// Its refused runs let a test rest. Once it can be listed again that is over.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
@@ -236,10 +271,34 @@ fn a_test_rests_no_longer_than_the_folder_moves() {
     bed.until("its rest", 15, |b| phase(b) == Some(Phase::Unknown));
     let writer = Writer::new(&bed.t);
     bed.edits(2, 15);
+    bed.until("the folder is hidden", 15, Bed::hides);
     drop(writer);
     bed.until("its turn", 8, |b| {
-        !matches!(phase(b), None | Some(Phase::Unknown))
+        !b.hides() && !matches!(phase(b), None | Some(Phase::Unknown))
     });
+    bed.e.shutdown().unwrap();
+}
+
+/// Nobody else runs or edits, so no look comes by itself for half a minute, and
+/// no event tells of a name that git ignores (the lane `writer` of `bench/d17`).
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn the_end_of_the_writing_ends_a_rest_without_an_edit() {
+    for folder in ["", "own.tmp"] {
+        the_end_ends_a_rest(folder);
+    }
+}
+fn the_end_ends_a_rest(folder: &str) {
+    let mut bed = Bed::new(false, false);
+    let writer = Writer::below(&bed.t, folder);
+    bed.until("its rest", 15, |b| {
+        let files = b.e.status().files;
+        let a = files.iter().find(|f| f.file.path == "a.test.mjs").unwrap();
+        a.phase == Some(Phase::Unknown)
+    });
+    bed.until("a request can wait for the folder", 8, Bed::hides);
+    drop(writer);
+    bed.until("its turn", 8, |b| b.now("a.test.mjs") == PASS);
     bed.e.shutdown().unwrap();
 }
 
