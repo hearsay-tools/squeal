@@ -67,9 +67,13 @@ A local delta advances the applied stamp only if `growth.before` matched.
 Otherwise the transaction saw a peer that the engine may not have seen.
 On a changed stamp take one pinned snapshot. Use only a complete chain of
 committed additions since the journal's stamp in the same writer history
-(032-1113, `inventory/replay.rs`). Keep 16 steps of at most 256 KiB charged
-each. A gap, oversized step, forgetting mark or recursive promotion without
-its directory needs the full union. So do an import, rollback, unknown job
+(032-1113, `inventory/replay.rs`). Keep 16 steps, and 4 MiB charged for all
+of them together (032-1332): a new one takes the place of the oldest ones. A
+gap, a step over that limit or a forgetting mark needs the full union. A
+recursive promotion of a folder that the store already names carries the folder
+once more, if the same write names it too; it was read in that transaction.
+Otherwise, and for a folder below the test file itself, it needs the full union:
+a reader that gets such a mark again forgets names that the step leaves out. So do an import, rollback, unknown job
 or loss of the writer fence, even at the same stamp on forced refresh.
 The Main epoch shares one decoded full report until growth or rest. Only
 `Epoch::successor` advances the chain, after commit. Debug tests check a

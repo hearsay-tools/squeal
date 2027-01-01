@@ -6,17 +6,30 @@ use super::{
 };
 use rusqlite::{Result, Transaction};
 use squeal_keys::js::{compare_utf16, sort_utf16};
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+};
 
 const STEPS: usize = 16;
-// Charge for both the text and the number of entries, including empty names.
-const BUDGET: usize = 256 * 1024;
+/// Of all kept steps together: a run in a young store can teach more at once
+/// than a run later on, and each full read is one of every test file (032-1332).
+/// Charge for both the text and the number of entries, including empty names.
+const BUDGET: usize = 4 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct Additions {
     report: Report,
     cost: usize,
     forgotten: bool,
+    /// Folders that the store has already, and that this write names again as
+    /// it asks for all below them: project, test file and folder.
+    known: BTreeSet<(String, String, String)>,
+}
+
+/// A folder below the test file itself: the mark of `Reads::follow`.
+fn below(name: &str, path: &str) -> bool {
+    path.ends_with('/') && path.strip_prefix(name).is_some_and(|p| p.starts_with('/'))
 }
 
 impl Additions {
@@ -32,6 +45,8 @@ impl Additions {
         name: &str,
         old: &[String],
         adds: &[String],
+        // What the same write asks for with all below it, for this test file.
+        whole: &[String],
     ) {
         if self.cost >= BUDGET {
             return;
@@ -40,14 +55,18 @@ impl Additions {
         let mut new = Vec::new();
         for path in adds {
             if old.binary_search_by(|p| compare_utf16(p, path)).is_ok() {
+                // A mark is never repeated. A reader that gets one forgets
+                // what the step does not name, and the store still has that.
+                if family == Family::Reads && whole.contains(path) && !below(name, path) {
+                    self.cost += 64 + path.len();
+                    let known = (project.to_owned(), name.to_owned(), path.clone());
+                    self.known.insert(known);
+                }
                 continue;
             }
             // Reads::follow treats directories below the test itself as
             // forgetting marks. It must see *all* names still held there.
-            if family == Family::Reads
-                && path.ends_with('/')
-                && path.strip_prefix(name).is_some_and(|p| p.starts_with('/'))
-            {
+            if family == Family::Reads && below(name, path) {
                 self.forget();
                 return;
             }
@@ -67,12 +86,17 @@ impl Additions {
         }
     }
 
-    pub(crate) fn step(self, growth: Growth) -> Option<Step> {
+    pub(crate) fn step(mut self, growth: Growth) -> Option<Step> {
         if growth.before == growth.after {
             return None;
         }
-        // A recursive promotion of an already named directory is not a
-        // self-contained report. The full read verifies that pair instead.
+        // A recursive promotion of an already named directory: the step names
+        // it once more, as the store had it in this very transaction. Where
+        // the write did not name it, the full read verifies that pair.
+        for (project, name, path) in &self.known {
+            self.report.named_before(project, name, path);
+        }
+        let cost = self.cost;
         let added = if self.forgotten {
             Err("forget")
         } else if self.cost >= BUDGET {
@@ -85,6 +109,7 @@ impl Additions {
         };
         Some(Step {
             before: growth.before,
+            cost: if added.is_ok() { cost } else { 0 },
             added,
         })
     }
@@ -93,6 +118,7 @@ impl Additions {
 #[derive(Clone)]
 pub(crate) struct Step {
     before: u64,
+    cost: usize,
     added: Result<Arc<Shared>, &'static str>,
 }
 
@@ -100,6 +126,8 @@ pub(crate) struct Step {
 pub(crate) struct History {
     pub(crate) origin: Arc<()>,
     steps: Vec<Step>,
+    /// Older ones made place for these.
+    expired: bool,
     full: Mutex<Option<Arc<Shared>>>,
 }
 
@@ -114,10 +142,12 @@ impl History {
     // immutable steps. Never wait for a full read under the writer fence.
     pub(crate) fn next(&self, step: Step) -> Self {
         let mut next = self.rested();
-        if next.steps.len() == STEPS {
-            next.steps.remove(0);
-        }
         next.steps.push(step);
+        let mut cost: usize = next.steps.iter().map(|s| s.cost).sum();
+        while next.steps.len() > STEPS || cost > BUDGET {
+            cost -= next.steps.remove(0).cost;
+            next.expired = true;
+        }
         next
     }
 
@@ -126,18 +156,17 @@ impl History {
         Self {
             origin: self.origin.clone(),
             steps: self.steps.clone(),
+            expired: self.expired,
             ..Default::default()
         }
     }
 
     pub(crate) fn since(&self, from: u64, to: u64) -> Result<Vec<Arc<Shared>>, &'static str> {
-        let index = self.steps.iter().position(|s| s.before == from).ok_or(
-            if self.steps.len() == STEPS {
-                "expired"
-            } else {
-                "gap"
-            },
-        )?;
+        let index = self
+            .steps
+            .iter()
+            .position(|s| s.before == from)
+            .ok_or(if self.expired { "expired" } else { "gap" })?;
         let mut stamp = from;
         let mut reports = Vec::new();
         for step in &self.steps[index..] {
