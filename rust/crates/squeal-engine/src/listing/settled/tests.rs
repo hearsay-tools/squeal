@@ -132,9 +132,14 @@ fn a_look_for_one_file_reads_only_the_folders_that_moved() {
     if !tree.trusts() {
         return;
     }
-    assert_eq!(tree.narrow(), (vec![], 0));
-    fs::write(tree.at("out/in/new"), "").unwrap();
-    assert_eq!(tree.narrow(), (vec!["out/in/".into()], 1));
+    // Also while somebody writes all the time.
+    for (moving, new) in [(false, "out/in/new"), (true, "out/in/more")] {
+        tree.listing.set_moving(moving);
+        assert_eq!(tree.narrow(), (vec![], 0));
+        fs::write(tree.at(new), "").unwrap();
+        assert_eq!(tree.narrow(), (vec!["out/in/".into()], 1));
+    }
+    tree.listing.set_moving(false);
     fs::create_dir(tree.at("a/b/c/new")).unwrap();
     // A folder that no look has read yet is no change of its own.
     assert_eq!(tree.narrow(), (vec!["a/".into(), "a/b/c/".into()], 2));
@@ -217,8 +222,10 @@ fn random_changes_are_all_seen() {
         (seed >> 33) as usize % below
     };
     let names = ["", "file", "new", "in", "f", "d", ".git", "later"];
-    let (mut reads, mut looks) = (0, 0);
+    let (mut reads, mut looks, mut folders) = ([0; 2], [0; 2], 0);
     for _ in 0..150 {
+        // Somebody writes all the time, so a look does without its last check.
+        let moving = next(3) == 0;
         let mut did = vec![];
         for _ in 0..=next(3) {
             let mut name = || {
@@ -243,12 +250,17 @@ fn random_changes_are_all_seen() {
             };
             did.push((kind, one, two, done.is_ok()));
         }
-        reads += tree.narrow().1;
-        looks += 1;
+        tree.listing.set_moving(moving);
+        reads[usize::from(moving)] += tree.narrow().1;
+        looks[usize::from(moving)] += 1;
+        tree.listing.set_moving(false);
         tree.check(&format!("{did:?}"));
+        folders += tree.listing.views.len();
     }
-    eprintln!("{reads} folders read in {looks} looks");
-    assert!(!tree.trusts() || reads < looks * 8, "{reads} in {looks}");
+    // The names are few, so most changes meet, and a repository above a folder
+    // stays for long: it is read each time.
+    let (all, some) = (reads[0] + reads[1], looks[0] > 30 && looks[1] > 30);
+    assert!(!tree.trusts() || some && all * 3 < folders * 2, "{reads:?}");
 }
 
 type Swap = (&'static str, fn(&Path));

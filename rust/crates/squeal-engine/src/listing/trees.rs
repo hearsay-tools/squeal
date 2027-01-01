@@ -293,7 +293,9 @@ impl Listing {
         // The ordinary file walk already inspected these parents.
         let at = self.views_at.min(revision.created_at());
         let keep = |dir: &Directory| {
-            let walk = pinned?;
+            // A moving pass skips final verification, so its early stats
+            // prove nothing. The visits below verify their own.
+            let walk = pinned.filter(|_| !root.moving)?;
             let path = ledger.paths().resolve((*dir)?)?;
             let stat = walk.parent(root, super::path(path))?;
             self.views[dir].as_ref()?.holds(stat, at).then_some(())
