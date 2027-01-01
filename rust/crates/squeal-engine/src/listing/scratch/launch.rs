@@ -24,8 +24,12 @@ impl Names {
     /// Did git ignore this name in the last pass? It says nothing of one that
     /// was gone by then, unless its folder is ignored.
     pub fn ignores(&self, name: &str) -> bool {
-        let mut above = Path::new(name).ancestors();
-        above.any(|dir| self.opaque.contains(dir) && !self.nested.contains(dir))
+        self.ignored_as(Path::new(name)).is_some()
+    }
+    /// The name or the folder above it that git calls ignored.
+    pub fn ignored_as<'a>(&self, name: &'a Path) -> Option<&'a Path> {
+        let mut above = name.ancestors();
+        above.find(|dir| self.opaque.contains(*dir) && !self.nested.contains(*dir))
     }
 }
 

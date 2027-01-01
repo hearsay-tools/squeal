@@ -60,7 +60,9 @@ impl WorktreeEngine {
                 && all.all(|path| self.listing.rustles(&self.ledger, path))
         };
         if let Some(hints) = self.deferred.take_if(rustles) {
-            self.listing.doubt_files();
+            if !self.listing.ignores_all(&hints) {
+                self.listing.doubt_files();
+            }
             self.rustles.hints = Some(match self.rustles.hints.take() {
                 Some(old) => old.and(hints),
                 None => hints,

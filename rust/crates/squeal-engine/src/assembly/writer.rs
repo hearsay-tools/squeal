@@ -374,7 +374,7 @@ impl WorktreeEngine {
         let full = batch.reconcile;
         // A comparison for a hook or a wait asks git at any time, and so does
         // the look before a result is saved.
-        self.listing.set_known(self.may_know_files(at));
+        self.listing.set_known(self.may_know_files(&batch, at));
         let pass = self.observe_change(&batch, at);
         self.listing.set_known(false);
         let mut pass = match pass {

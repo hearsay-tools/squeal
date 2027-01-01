@@ -5,6 +5,9 @@ use crate::listing::RawPaths;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
+#[path = "names/ignored.rs"]
+mod ignored;
+
 /// Git, which first does what `during` says, once: `<verb>` and a shell line.
 const GIT: &str = r#"#!/bin/sh
 for verb; do case $verb in status|ls-files) break;; esac; done
