@@ -42,7 +42,26 @@ It runs on GitHub's machines, at most seven jobs at a time, never on the develop
 
 Squeal is written for Vitest 4.1 and 5, in stable and in the betas. `--lanes vitest-3` tries 3.2.
 
-**The long-used store** takes the CI results of one commit, and `plant.py` then adds the names that test files have read and loaded, as many as were counted in a used store: 395,000 and 199,000 read, 127,000 and 677,000 loaded, 123,000 and 95,000 loaded directly. Stable and the beta get the same names in the same form. The numbers are real. Which test holds which name is made up, and every name exists in the tree, while a used store also has names that are gone.
+**The long-used store** takes the CI results of one commit, and `plant.py` then adds the names that test files have read and loaded, as many as were counted in a used store (1 January 2027):
+
+| Row of `meta` in `store.sqlite` | Names |
+| --- | ---: |
+| `observed.isolated` / `observed.` (read) | 395,000 / 199,000 |
+| `observedModules.isolated` / `observedModules.` (loaded) | 127,000 / 677,000 |
+| `observedDirect.isolated` / `observedDirect.` (loaded directly) | 123,000 / 95,000 |
+
+Stable and the beta get the same names in the same form. The numbers are real. Which test holds which name is made up, and every name exists in the tree, while a used store also has names that are gone. A row that holds more names already stays as it is: after this import `observedModules.isolated` has 785,000.
+
+To make such a store by hand, in a clone of this repository at the commit whose results you take:
+
+```sh
+squeal import results.json.gz              # the results that CI stored for this very commit
+squeal start                               # wait until every test file has its key, then
+squeal stop                                # no daemon of the clone may run while the names are planted
+python3 bench/d17/plant.py results.json.gz .git/squeal    # says for each row: names before -> after
+```
+
+Take a clone of its own, never a checkout that somebody works in: the names stay in its store.
 
 **Containers** have times only: Docker starts their processes outside of the run's cgroup, so processor time and memory would leave out the tests.
 

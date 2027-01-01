@@ -121,7 +121,7 @@ await kit.measure(async () => {
     const named = n % 4 < 2;
     const broken = n % 2 === 0;
     const what = `${broken ? "break" : "fix"} until its result, wait for ${named ? "the test" : "the source file"}`;
-    await edit(first, what, broken, named ? TEST : MODULE); // about 100 test files read every source file
+    await edit(first, what, broken, named ? TEST : MODULE); // many test files read every source file
     await sleep(4000);
   }
   await hooks();
