@@ -159,3 +159,26 @@ fn a_slot_lane_never_waits_and_states_nothing() {
     );
     assert_eq!(s.quiet_demand(100_000), (0, None));
 }
+
+/// 032-1414: both waits by lane, each until it ends or somebody asks for everything.
+#[test]
+fn says_which_lanes_wait_for_quiet_and_until_when() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    let ends = |s: &Scheduler, now| s.quiet_ends(now).collect::<Vec<_>>();
+    assert_eq!(ends(&s, 0), vec![]);
+    // An edit cuts a run in the background: the rest of it waits for 20 s.
+    for path in [1, 2] {
+        s.enqueue(0, file(0, path), Origin::Backlog);
+    }
+    let run = start(&mut s, 0);
+    s.enqueue(1_000, file(0, 9), Origin::Edit);
+    assert_eq!(step(&mut s, 1_000), Step::Cancel(run.id, Cancel::Backlog));
+    assert_eq!(ends(&s, 1_000), vec![(Lane(0), false, 21_000)]);
+    caught_up(&mut s, 5_000, 1, 10..12);
+    let both = vec![(Lane(0), false, 21_000), (Lane(1), true, 125_000)];
+    assert_eq!(ends(&s, 20_999), both);
+    assert_eq!(ends(&s, 21_000), both[1..]);
+    assert_eq!(ends(&s, 125_000), vec![]);
+    s.release_all();
+    assert_eq!(ends(&s, 1_000), vec![]);
+}

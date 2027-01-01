@@ -208,13 +208,15 @@ impl<P> Authority<Held, P> {
         let harness = pin.identity().harness;
         let prior = c.clone();
         let action = std::sync::Arc::new(action);
-        let proof = action.clone();
+        let (proof, touched) = (action.clone(), action.clone());
+        let session = c.key().identity().session_id.clone();
         let ticket = submission.main(
-            match *action {
-                Action::Seen(_) => || crate::writer::Effect::Settlement,
+            move || match *touched {
+                Action::Seen(_) => crate::writer::Effect::Settlement,
+                Action::End { .. } => crate::writer::Effect::TurnEnded(session.clone()),
                 // The slots of one consumer. The results that hooks have read
                 // stay, of this worktree and of all others (032-706).
-                _ => crate::writer::Effect::no_result,
+                _ => crate::writer::Effect::no_result(),
             },
             move |tx| proof.check(tx, &prior, &check),
             move |tx| action.commit(tx, &c, harness),

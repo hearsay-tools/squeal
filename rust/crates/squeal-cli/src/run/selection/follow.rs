@@ -62,6 +62,7 @@ impl Selection {
         }
         self.omitted = later.covered.len() - self.files.len();
         self.not_run = later.not_run;
+        self.open = later.open;
         (self.unmatched, self.others) = (later.unmatched, later.others);
         self.seen = later.seen;
         Ok(true)

@@ -1,4 +1,5 @@
 //! Drive the receipt authority, not a hand-tagged settlement job.
+mod ended;
 mod jobs;
 use super::*;
 use crate::{

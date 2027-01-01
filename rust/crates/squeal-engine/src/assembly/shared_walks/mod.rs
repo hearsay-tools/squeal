@@ -17,7 +17,7 @@ mod print;
 use super::*;
 use aliases::Aliases;
 use print::{Digest, Tree, texts};
-use squeal_keys::packages::Fingerprints;
+use squeal_keys::packages::{Fingerprints, RunnerPackages};
 use squeal_wire::runner::{Closure, Environment, WalkSettings};
 use std::{
     sync::{
@@ -256,34 +256,57 @@ fn copy(c: &Closure) -> Closure {
     }
 }
 
-/// The same walk, in whatever order its lists came.
+/// The same walk, in whatever order its lists came. Every field is named here, so
+/// a new one has to be thought of.
 fn same(a: &Closure, b: &Closure) -> bool {
-    let sorted = |c: &Closure| {
-        let mut paths = c.paths.clone();
-        let mut imports: Vec<_> = c
-            .imports
-            .iter()
-            .flatten()
-            .map(|i| format!("{i:?}"))
-            .collect();
-        let packages = c.packages.iter();
-        let mut names: Vec<_> = packages
-            .flat_map(|p| {
-                let imports = p.imports.iter().map(|i| format!("{i:?}"));
-                imports.chain(p.builtins.iter().cloned())
-            })
-            .collect();
-        paths.sort_unstable();
-        imports.sort_unstable();
-        names.sort_unstable();
-        (paths, imports, names)
+    let Closure {
+        test_file,
+        paths,
+        packages,
+        imports,
+        globs,
+        // Only says that the lists do not name all. Such a walk is never stored.
+        own_walk: _,
+    } = a;
+    let loaded = match (packages, &b.packages) {
+        (Some(a), Some(b)) => {
+            let RunnerPackages {
+                imports,
+                builtins,
+                // Of the runner itself. A key has them from its environment.
+                runner: _,
+            } = a;
+            alike(imports, &b.imports) && alike(builtins, &b.builtins)
+        }
+        (a, b) => a.is_none() && b.is_none(),
     };
-    a.test_file == b.test_file
-        && a.globs.is_none()
-        && b.globs.is_none()
-        && a.imports.is_some() == b.imports.is_some()
-        && a.packages.is_some() == b.packages.is_some()
-        && sorted(a) == sorted(b)
+    let modules = match (imports, &b.imports) {
+        (Some(a), Some(b)) => alike(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    };
+    let listed = globs.is_none() && b.globs.is_none();
+    *test_file == b.test_file && listed && loaded && modules && alike(paths, &b.paths)
+}
+
+/// The same items as often, in any order.
+fn alike<T: Eq + std::hash::Hash>(a: &[T], b: &[T]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    // Mostly the order is the same too, and test files share their modules.
+    let first = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&a[first..], &b[first..]);
+    let mut left = HashMap::<&T, usize>::with_capacity(a.len());
+    for item in a {
+        *left.entry(item).or_default() += 1;
+    }
+    b.iter().all(|item| match left.get_mut(item) {
+        Some(n) if *n > 0 => {
+            *n -= 1;
+            true
+        }
+        _ => false,
+    })
 }
 
 /// A question to the store that another thread answers.

@@ -45,11 +45,24 @@ fn an_answer_between_two_refusals_begins_the_count_anew() {
     let config = r#"{"coverage":{"enabled":false},"lint":{"enabled":true,"tools":["eslint"],"include":["lib.mjs"]}}"#;
     readers_with(&r, 1, 0, config);
     r.status(&["--wait=30000", "lib.mjs"], 0);
-    let db = rusqlite::Connection::open(r.root.join(".git/squeal/lint.sqlite")).unwrap();
+    // The linter stores how far it is a little after that answer.
     let lag =
         "UPDATE meta SET value=json_set(value,'$.revision',-1) WHERE key LIKE 'lint-cursor:%'";
-    assert!(db.execute(lag, []).unwrap() > 0);
-    drop(db);
+    let (store, end) = (
+        r.root.join(".git/squeal/lint.sqlite"),
+        Instant::now() + Duration::from_secs(20),
+    );
+    let lagging = || {
+        let there = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE;
+        rusqlite::Connection::open_with_flags(&store, there)?.execute(lag, [])
+    };
+    loop {
+        match lagging() {
+            Ok(1..) => break,
+            not_yet => assert!(Instant::now() < end, "{not_yet:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let refused = Arc::new(AtomicUsize::new(0));
     let (count, began) = (refused.clone(), Instant::now());
     let relay = Relay::replying(&r, move |c, _| {

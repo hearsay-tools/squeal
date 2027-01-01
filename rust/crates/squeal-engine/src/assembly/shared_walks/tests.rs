@@ -1,6 +1,6 @@
 use super::print::tests::{PATHS, Repo};
 use super::*;
-use squeal_keys::packages::{PackageImport, RunnerPackages};
+use squeal_keys::packages::PackageImport;
 use squeal_wire::runner::FileImports;
 
 const LATER: i128 = i128::MAX;
@@ -273,5 +273,86 @@ fn a_walk_with_a_loose_end_is_not_stored() {
             let kept = keepable(&mut tree, (&now, &now), &p, vec![(c, LATER)]);
             assert_eq!(kept.len(), usize::from(n != m), "{find} beside {other}");
         }
+    }
+}
+
+/// Its own walk confirms one that was taken over only if each list has the same
+/// items as often. Their order is no news, but that within a module is.
+#[test]
+fn a_walk_is_the_same_only_with_every_item() {
+    let r = Repo::new("same");
+    let full = || {
+        let mut c = walk(&r);
+        let packages = c.packages.as_mut().unwrap();
+        packages.imports.push(package("second"));
+        packages.builtins = vec!["fs".into(), "path".into()];
+        let first = Arc::get_mut(&mut c.imports.as_mut().unwrap()[0]).unwrap();
+        first.static_paths.push("src/b.ts".into());
+        c
+    };
+    type Change = fn(&mut Closure);
+    fn module(c: &mut Closure) -> &mut FileImports {
+        Arc::get_mut(&mut c.imports.as_mut().unwrap()[0]).unwrap()
+    }
+    fn packages(c: &mut Closure) -> &mut RunnerPackages {
+        c.packages.as_mut().unwrap()
+    }
+    let equal: &[(&str, Change)] = &[
+        ("nothing", |_| ()),
+        ("the order of each list", |c| {
+            c.paths.reverse();
+            c.imports.as_mut().unwrap().reverse();
+            packages(c).imports.reverse();
+            packages(c).builtins.reverse();
+        }),
+        ("the packages of the runner", |c| {
+            packages(c).runner.push(package("vitest"));
+        }),
+        ("what the lists do not name", |c| c.own_walk = true),
+    ];
+    for (what, change) in equal {
+        let mut c = full();
+        change(&mut c);
+        assert!(same(&full(), &c) && same(&c, &full()), "{what}");
+    }
+    let other: &[(&str, Change)] = &[
+        ("the project", |c| c.test_file.project.push('x')),
+        ("the test file", |c| c.test_file.path.push('x')),
+        ("a path more", |c| c.paths.push("new".into())),
+        ("another path", |c| c.paths[0] = "new".into()),
+        ("one path for another", |c| c.paths[0] = c.paths[1].clone()),
+        ("patterns", |c| c.globs = Some(vec![])),
+        ("no modules", |c| c.imports = None),
+        ("a module less", |c| drop(c.imports.as_mut().unwrap().pop())),
+        ("the path of a module", |c| module(c).path = "new".into()),
+        ("the bytes of a module", |c| module(c).sha1.push('0')),
+        ("what a module imports", |c| {
+            module(c).static_paths[0] = "new".into()
+        }),
+        ("the order within a module", |c| {
+            module(c).static_paths.reverse()
+        }),
+        ("what a module imports later", |c| {
+            module(c).dynamic[0] = "new".into();
+        }),
+        ("no packages", |c| c.packages = None),
+        ("a package more", |c| {
+            packages(c).imports.push(package("new"))
+        }),
+        ("the name of a package", |c| {
+            packages(c).imports[0].name = "new".into();
+        }),
+        ("the importer of a package", |c| {
+            packages(c).imports[0].from = "new".into();
+        }),
+        ("only the manifest of a package", |c| {
+            packages(c).imports[0].manifest = true;
+        }),
+        ("a builtin", |c| packages(c).builtins[0] = "os".into()),
+    ];
+    for (what, change) in other {
+        let mut c = full();
+        change(&mut c);
+        assert!(!same(&full(), &c) && !same(&c, &full()), "{what}");
     }
 }

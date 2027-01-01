@@ -99,10 +99,14 @@ impl<'a> Standings<'a, '_, '_> {
             .get("lane")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        // What runs there comes first, as an open run does in stable: an edited file waits for
+        // that, not for the quiet of the lane's catch-up.
+        let running = (queued && behind_none)
+            .then(|| self.running_now(lane))
+            .flatten();
         if queued && behind_none && !promoted {
-            let wait = own_lane
-                .as_deref()
-                .and_then(|l| quiet_wait(self.quiet.as_ref(), l));
+            let quiet = self.quiet.as_ref().filter(|_| running.is_none());
+            let wait = own_lane.as_deref().and_then(|l| quiet_wait(quiet, l));
             if let Some(wait) = wait {
                 for (key, value) in wait.iter() {
                     pending.insert(key.clone(), value.clone());
@@ -116,10 +120,7 @@ impl<'a> Standings<'a, '_, '_> {
                 return Ok(pending);
             }
         }
-        if queued
-            && behind_none
-            && let Some(running) = self.running_now(lane)
-        {
+        if let Some(running) = running {
             pending.insert("runningNow", running);
         }
         if queued && promoted {
@@ -156,8 +157,12 @@ impl<'a> Standings<'a, '_, '_> {
     }
 
     /// A file that the daemon marks as running in `lane`, and how many others. A native daemon
-    /// stores a run when it has ended, so no open run names what goes on now (032-1412).
+    /// stores a run when it has ended, so no open run names what goes on now (032-1412). Stable's
+    /// stores it as it begins: without one, such a mark is left over, as it is without a daemon.
     fn running_now(&self, lane: &str) -> Option<Value> {
+        if !self.r.native() {
+            return None;
+        }
         let lanes = self.running.get_or_init(|| {
             let mut lanes = HashMap::<String, (String, i64)>::new();
             let running = |row: &&KeyRow| row.pending == Some(Phase::Running);

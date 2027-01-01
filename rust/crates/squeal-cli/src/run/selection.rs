@@ -40,6 +40,9 @@ pub(super) struct Selection {
     pub omitted: usize,
     /// The runners with no listing, when the verdict was read (003-52).
     pub failed: Option<String>,
+    /// Every request but one for listed test files alone. A failed runner's
+    /// files may belong to it too (032-1416).
+    open: bool,
     covered: HashSet<TestFileRef>,
     /// The inventory that the files were last held against.
     seen: u64,
@@ -87,6 +90,7 @@ impl Selection {
             others: vec![],
             omitted: 0,
             failed: None,
+            open: plan.args.paths.is_empty(),
             covered: HashSet::new(),
             seen: if waiting { 0 } else { print(first)? },
         };
@@ -108,6 +112,7 @@ impl Selection {
         selection.not_run = cut.not_run;
         selection.others = cut.others;
         selection.omitted = cut.omitted;
+        selection.open |= cut.open;
         for (i, (file, group, row)) in inventory.into_iter().enumerate() {
             let include = match plan.args.mode {
                 Mode::All => true,
@@ -455,9 +460,7 @@ impl Selection {
             format!("; {}", self.unmatched_text())
         };
         let read = format!("{outcome}; {}, {counts}{nothing}", plural(n, "test file"));
-        // Paths ask only about the files they select. Every other request
-        // covers a set that a failed runner's files may belong to.
-        if let Some(why) = self.failed.as_ref().filter(|_| plan.args.paths.is_empty()) {
+        if let Some(why) = self.failed.as_ref().filter(|_| self.open) {
             let line =
                 format!("not complete at revision {rev}: {why}; from the other runners: {read}");
             return (
@@ -520,6 +523,7 @@ mod tests {
             others: vec![],
             omitted: 0,
             failed: None,
+            open: false,
             covered: HashSet::new(),
             seen: 0,
         };

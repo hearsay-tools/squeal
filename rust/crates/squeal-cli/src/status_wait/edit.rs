@@ -153,6 +153,8 @@ pub(super) fn nothing_runs(status: &Value) -> bool {
     let tests = &status["testsByPhase"];
     status["daemon"]["state"] == "alive"
         && status["daemon"]["stopping"].is_null()
+        // It is tried again, and then its files run.
+        && list(&status["failedRunners"]).is_empty()
         && !yes(&status["awaitingInstall"])
         && list(&status["holds"]).is_empty()
         && (status["checkpoint"].is_null() || yes(&status["checkpoint"]["owed"]))
@@ -185,7 +187,10 @@ impl Report {
             ),
             "quiet" => {
                 let quiet = match self.files {
-                    0 => format!("{edits} no test file"),
+                    0 if list(&status["failedRunners"]).is_empty() => {
+                        format!("{edits} no test file")
+                    }
+                    0 => format!("{edits} no test file of the runners that can list"),
                     1 => format!("the {files} is not pending"),
                     _ => format!("none of the {files} is pending"),
                 };
