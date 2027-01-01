@@ -1,0 +1,65 @@
+name: Review 1337
+on:
+  push:
+    branches: ['probe/review-1337-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  H: 4df7f2fb35c803ab84f55d270c95b34e18afd7c3
+  B: b8687951e859f82c32597e84f30224c65b76cf2e
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build binaries and pin
+        run: |
+          mkdir "$TMPDIR/bin"
+          for side in B H; do
+            git checkout --detach "${!side}"
+            git rev-parse HEAD
+            (cd rust; cargo build --locked -p squeal-cli)
+            cp rust/target/debug/squeal "$TMPDIR/bin/$side"
+            git status --porcelain
+          done
+          sha256sum "$TMPDIR/bin/"*
+      - uses: actions/upload-artifact@v4
+        with: {name: binaries, path: '${{ runner.temp }}/bin', retention-days: 1}
+      - name: Verify clean candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+      - name: Adapter
+        if: always()
+        run: pnpm exec vitest run test/runners/vitest/runtime-imports.test.ts test/keys/key-format.test.ts
+      - name: Regression red and green
+        if: always()
+        run: |
+          export SQUEAL_NODE=$(command -v node) CARGO_TARGET_DIR="$TMPDIR/target"
+          mv rust/target "$CARGO_TARGET_DIR"
+          git show "$B:plugins/claude-code/dist/cli/squeal.mjs" > plugins/claude-code/dist/cli/squeal.mjs
+          (cd rust; cargo test --locked -p squeal-engine --test assembly failed_there -- --include-ignored --nocapture --test-threads=2) && exit 2 || echo 'expected base failures, inspect'
+          git restore --source="$H" plugins/claude-code/dist/cli/squeal.mjs
+          git status --porcelain
+          cd rust; cargo test --locked -p squeal-engine --test assembly failed_there -- --include-ignored --nocapture --test-threads=2
