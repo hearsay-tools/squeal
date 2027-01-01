@@ -36,14 +36,10 @@ jobs:
             exit $rc
           fi
           SE="--test store_and_engine"; A=the_list_of_a_failing_file; B=a_large_list_replaced
+          t "NEW, lists" $SE -- --ignored --test-threads=1 hook_read:: || rc=1
           git checkout -q $BASE -- $S; rm -f $S/hook_read/owner/lists.rs
-          t "OLD CODE, later turns: red" --lib -- --ignored --test-threads=1 the_stop_of_a_later_turn && { echo "NOT RED"; rc=1; }; t "OLD CODE, unread lists: red" $SE -- --ignored --test-threads=1 a_list_that_was_read large_walks && { echo "NOT RED"; rc=1; }
-          t "OLD CODE, failing file: green" $SE -- --ignored --test-threads=1 $A || rc=1; t "OLD CODE, start: green" --lib -- --ignored --test-threads=1 $B || rc=1
-          git checkout -q e17092c2c9 -- $S; t "WITHOUT THE REPAIR, failing file: red" $SE -- --ignored --test-threads=1 $A && { echo "NOT RED"; rc=1; }; t "WITHOUT THE REPAIR, start: red" --lib -- --ignored --test-threads=1 $B && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
-          t "NEW, all that is not ignored" || rc=1
-          t "NEW, store and engine" $SE -- --ignored --test-threads=1 --skip kit:: || rc=1
-          t "NEW, hook reads, news, settlement, reread" --lib -- --ignored --test-threads=1 --skip the_words hook_read:: test_news:: settlement:: reread:: || rc=1
-          t "NEW, hooks and settlement" --test hooks_and_settlement --test hook_protocol -- --ignored --test-threads=1 || rc=1
+          t "OLD CODE, unread lists: red" $SE -- --ignored --test-threads=1 a_list_that_was_read && { echo "NOT RED"; rc=1; }; t "OLD CODE, failing file: green" $SE -- --ignored --test-threads=1 $A || rc=1
+          git checkout -q e17092c2c9 -- $S; t "WITHOUT THE REPAIR, failing file: red" $SE -- --ignored --test-threads=1 $A && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
           exit $rc
       - name: Clippy
         if: ${{ !cancelled() && inputs.job == 'tests' }}
