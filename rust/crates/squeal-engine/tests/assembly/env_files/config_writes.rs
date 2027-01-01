@@ -10,8 +10,8 @@ fn fixture(name: &str, code: &str) -> Scratch {
     fs::create_dir_all(t.0.join("repo/data")).unwrap();
     t
 }
-/// Results, and then nothing more.
-fn rests(name: &str, t: &Scratch, most: usize) {
+/// Results, and then nothing more: at most so many processes, and runs.
+fn rests(name: &str, t: &Scratch, most: (usize, usize)) {
     let mut live = Live::start(t);
     let (start, mut last, mut runs) = (Instant::now(), Instant::now(), 0);
     while last.elapsed() < Duration::from_secs(2) && start.elapsed() < Duration::from_secs(15) {
@@ -27,7 +27,7 @@ fn rests(name: &str, t: &Scratch, most: usize) {
     let (started, took) = (live.2.len(), last.elapsed());
     eprintln!("{name}: {started} processes, {runs} runs, {took:?}");
     live.ends(&Outcome::Pass);
-    assert!(started <= most && runs <= most, "{name}: {:?}", live.2);
+    assert!(started <= most.0 && runs <= most.1, "{name}: {:?}", live.2);
     assert_eq!((live.rest(), live.2.len()), (0, started), "{name}");
     live.0.shutdown().unwrap();
 }
@@ -53,9 +53,10 @@ fn the_same_file_at_each_load() {
         ),
     ] {
         let t = fixture(name, code);
-        rests(name, &t, 2);
+        // One as its name comes, and one as it is first written again.
+        rests(name, &t, (3, 1));
         // Listed before, by another process.
-        rests(&format!("{name} again"), &t, 2);
+        rests(&format!("{name} again"), &t, (2, 1));
     }
 }
 
@@ -66,8 +67,8 @@ fn a_file_with_other_bytes_at_each_load() {
         "stamp",
         "fs.writeFileSync('data/made.json',String(process.hrtime.bigint()));",
     );
-    rests("stamp", &t, 2);
-    rests("stamp again", &t, 2);
+    rests("stamp", &t, (2, 2));
+    rests("stamp again", &t, (2, 2));
 }
 
 /// And a test reads it: the same bytes, and others at each load.
@@ -90,8 +91,8 @@ fn a_file_that_a_test_reads_too() {
         ] {
             let t = fixture(name, &format!("fs.writeFileSync('data/made.mjs',{bytes});"));
             t.write("a.spec.mjs", test);
-            rests(&format!("{name} {how}"), &t, 3);
-            rests(&format!("{name} {how} again"), &t, 3);
+            rests(&format!("{name} {how}"), &t, (3, 3));
+            rests(&format!("{name} {how} again"), &t, (3, 3));
         }
     }
 }
