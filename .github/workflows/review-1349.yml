@@ -1,0 +1,101 @@
+name: Review 1349
+on: {push: {branches: ["probe/review-1349-**"]}}
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - name: Prepare
+        run: |
+          test "$(git rev-parse HEAD^)" = c83d6c432a593402798eae0fc9bcc93dc99bcb31
+          test "$(git rev-parse HEAD^^)" = 895bfe0624c292695199ad7484850920c762966d
+          mkdir "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo SIDE=${{ matrix.side }} >> "$GITHUB_ENV"
+          git config --global user.name fixture
+          git config --global user.email fixture@example.org
+          if [ '${{ matrix.side }}' = base ]; then git restore --source HEAD^^ -- rust/crates/squeal-daemon; fi
+          cd rust
+          rustup toolchain install
+          node -v
+          getconf CLK_TCK
+          d=crates/squeal-cli/tests/status_wait
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' "$d/mod.rs" "$d/pruned.rs"
+          echo 'mod probe;' >> "$d/imported/shared.rs"
+          cp ../probe.rs "$d/imported/shared/probe.rs"
+      - name: Check both switches
+        working-directory: rust
+        run: |
+          if [ "$SIDE" = base ]; then
+            if cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::switch_tree -- --nocapture --test-threads=2 > "$TMPDIR/negative" 2>&1; then exit 1; fi
+            cat "$TMPDIR/negative"
+            grep -q 'N1_INHERITED n=1 gap=4' "$TMPDIR/negative"
+            grep -q 'N1_INHERITED n=3 gap=16' "$TMPDIR/negative"
+          else
+            cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::switch_tree -- --nocapture --test-threads=2
+          fi
+      - name: Red on the seventh test
+        if: always() && matrix.side == 'base'
+        working-directory: rust
+        run: |
+          if cargo test -q --locked -p squeal-cli --test cli imported::shared::failed_git::another_export -- --nocapture > "$TMPDIR/seventh" 2>&1; then exit 1; fi
+          cat "$TMPDIR/seventh"
+          grep -q '0 passed; 1 failed' "$TMPDIR/seventh"
+      - name: Reversal and permanent failures
+        if: always() && matrix.side == 'head'
+        working-directory: rust
+        run: cargo test -q --locked -p squeal-cli --test cli -- imported::shared::probe::aba imported::shared::probe::switch_oid imported::shared::probe::persistent --nocapture --test-threads=3
+      - name: Checks 26
+        if: always() && matrix.side == 'head'
+        working-directory: rust
+        run: |
+          git restore --source HEAD^ -- crates/squeal-daemon
+          node -v
+          cargo test --locked -q -p squeal-daemon --features dev-harness --lib registration::shared::reuse::tests -- --nocapture
+          cargo test --locked -q -p squeal-cli --test cli -- imported::shared::acceptance imported::shared::failed_git --nocapture --test-threads=3
+      - uses: actions/setup-node@v4
+        if: always() && matrix.side == 'head'
+        with: {node-version: '22.19.0'}
+      - name: Checks 22
+        if: always() && matrix.side == 'head'
+        working-directory: rust
+        run: |
+          node -v
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -q -p squeal-daemon --features dev-harness --lib registration::shared::reuse::tests -- --nocapture
+          cargo test --locked -q -p squeal-cli --test cli -- imported::shared::acceptance imported::shared::failed_git --nocapture --test-threads=3
+  project:
+    needs: experiment
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: c83d6c432a593402798eae0fc9bcc93dc99bcb31, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
