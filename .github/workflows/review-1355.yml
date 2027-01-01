@@ -1,0 +1,83 @@
+name: Review 1355 paired
+on:
+  push:
+    branches: ['probe/review-1355-scene']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  BASE: 434b918571465c83bfeabbea58715f0c6dc6a134
+  PIN: a02b8c2753e6e7aa788d3695fdead864b9b61b6c
+  CARGO_INCREMENTAL: '0'
+jobs:
+  daemon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          git fetch origin tag squeal--v0.1.812 --depth=1
+          test "$(git rev-parse squeal--v0.1.812^{commit})" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          mkdir "$TMPDIR/stable"
+          git archive squeal--v0.1.812:plugins/claude-code dist | tar x -C "$TMPDIR/stable"
+          git worktree add -q --detach "$TMPDIR/source" "$BASE"
+          cd "$TMPDIR/source/rust"
+          rustup toolchain install
+          for k in base head; do
+            if [ "$k" = head ]; then git switch --detach "$PIN"; fi
+            git rev-parse HEAD; git diff --exit-code
+            cargo build --locked --release -p squeal-cli -q
+            mkdir -p "$TMPDIR/$k/bin" "$TMPDIR/$k/plugins/claude-code"
+            cp target/release/squeal "$TMPDIR/$k/bin/"
+            cp -a ../plugins/claude-code/dist "$TMPDIR/$k/plugins/claude-code/"
+            "$TMPDIR/$k/bin/squeal" --version
+            mkdir -p crates/squeal-code-pass/examples
+            cp "$GITHUB_WORKSPACE/r1355/replay.rs" crates/squeal-code-pass/examples/review1355.rs
+            cargo build --locked --release -q -p squeal-code-pass --example review1355
+            cp target/release/examples/review1355 "$TMPDIR/replay-$k"
+          done
+          sha256sum "$TMPDIR/"{head,base}/bin/squeal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          retention-days: 1
+          path: |
+            ${{ runner.temp }}/head/bin/squeal
+            ${{ runner.temp }}/base/bin/squeal
+            ${{ runner.temp }}/replay-base
+            ${{ runner.temp }}/replay-head
+      - run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          sudo mkdir /sys/fs/cgroup/check1355
+          echo $$ | sudo tee /sys/fs/cgroup/check1355/cgroup.procs
+          python3 -u r1355/scene.py
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.PIN }}', fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git rev-parse HEAD; git status --short; pnpm install --frozen-lockfile
+      - run: |
+          cd rust; rustup toolchain install
+          cargo test --locked -p squeal-json -p squeal-code-pass -p squeal-keys --no-fail-fast
+      - if: always()
+        run: node -v && pnpm exec vitest run test/keys/ test/contracts/keys/
+      - if: always()
+        run: pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code --stat && git status --short
+      - if: always()
+        uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - if: always()
+        run: node -v && pnpm exec vitest run test/keys/ test/contracts/keys/
