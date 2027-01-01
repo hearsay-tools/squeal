@@ -113,20 +113,26 @@ fn a_slow_comparison_is_given_up_for_the_whole_wait() {
     );
 }
 
+/// The question about the list and the one about the files have that half together.
 #[test]
 fn a_question_near_the_deadline_leaves_time_for_one_more_look() {
-    let by = Instant::now() + Duration::from_millis(200);
-    let mut at = by;
-    Ask::new().proves(
-        &seen(false).look(),
-        by,
-        |_| true,
-        |end| {
-            at = end;
-            Err(io::ErrorKind::TimedOut.into())
-        },
-    );
-    assert!(by - at >= Duration::from_millis(95), "{:?}", by - at);
+    for list in [0, 50] {
+        let by = Instant::now() + Duration::from_millis(200);
+        let mut at = by;
+        Ask::new().proves(
+            &seen(false).look(),
+            by,
+            |_| {
+                std::thread::sleep(Duration::from_millis(list));
+                true
+            },
+            |end| {
+                at = end;
+                Err(io::ErrorKind::TimedOut.into())
+            },
+        );
+        assert!(by - at >= Duration::from_millis(95), "{list}: {:?}", by - at);
+    }
 }
 
 /// The list that an edit began is not the daemon's comparison, so it costs nothing of

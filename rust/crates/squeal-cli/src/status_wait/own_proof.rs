@@ -60,9 +60,9 @@ impl Ask {
         if self.left.is_zero() || !look.agrees() || rows == self.denied {
             return None;
         }
-        let half = |now: Instant| now + by.saturating_duration_since(now) / 2;
         let now = Instant::now();
-        let end = half(now).min(now + MOST_LISTING);
+        let half = now + by.saturating_duration_since(now) / 2;
+        let end = half.min(now + MOST_LISTING);
         let now = loop {
             // What was read stays good while the daemon lists the files anew after an
             // edit, and to wait for that compares nothing.
@@ -70,7 +70,7 @@ impl Ask {
                 return None;
             }
             let began = Instant::now();
-            let now = ask(half(began).min(began + self.left));
+            let now = ask(half.min(began + self.left));
             self.left = self.left.saturating_sub(began.elapsed());
             match now {
                 Ok(now) => break now,
