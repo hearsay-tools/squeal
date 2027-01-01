@@ -1,0 +1,33 @@
+name: Review 1321
+on:
+  push:
+    branches: ['probe/review-1321-denied']
+permissions: { contents: read, actions: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}
+          run-id: 53086508308
+          github-token: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with: {ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: stable, persist-credentials: false}
+      - name: Probe
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/head/squeal" "$TMPDIR/base/squeal"
+          sha256sum "$TMPDIR/head/squeal" "$TMPDIR/base/squeal"
+          python3 -u review1321/denied.py 2>&1 | tee "$TMPDIR/rows"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: rows, path: '${{ runner.temp }}/rows', retention-days: 3}
