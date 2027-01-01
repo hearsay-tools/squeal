@@ -6,8 +6,8 @@ runtime, config and cache folders. The test environment of the project builds
 the application and starts a server; the build, the state and the screenshots
 of failed tests are in one Git-ignored folder of the project.
 
-The repair of row 1318 was tried on 2027-01-01: see the last section. The sections
-before it describe beta.264.
+The repairs were tried on 2027-01-01: row 1318, then rows 1333 and 1329 on top of
+it, in the last two sections. The sections before them describe beta.264.
 
 ## Result
 
@@ -116,3 +116,50 @@ simulated agent session that asks every 2 s. Times are UTC.
 Limits: one test, one remote run. The one-minute load at the edits was 0.8 to
 9.95, mostly from other work; repair 1, break 4 and break 6 began above 9. Load
 went above 10 during some trials.
+
+## With rows 1333 and 1329 on top (commit 5db62a1d17), 2027-01-01
+
+Own build, a new clone at the same commit of the project (the old one was gone),
+an empty store, test A, environment warm, this machine only. Times are UTC.
+
+**The waiting command answers after the first run, 3 of 3.** `squeal run browser
+<file> --wait` with 105 s, exit 1, both failures named:
+
+| Break | Edit | First run | Answer after the edit | After that run's end | Runs in all |
+|---|---|---|---|---|---|
+| 1 | 01:26:33.6 | 01:26:58.1 to 01:28:11.3 (73.2 s) | 99.3 s | 1.5 s | 1 seen, next edit 61 s later |
+| 2 | 01:29:12.6 | 01:29:29.8 to 01:30:23.7 (53.9 s) | 72.6 s | 1.6 s | 2 |
+| 3 | 01:31:47.3 | 01:32:04.9 to 01:32:52.8 (47.8 s) | 66.7 s | 1.2 s | 2 |
+
+Before (0a51c202af): no verdict within 105 s, 4 of 4 (exit 3); with 280 s the
+answer came after 172 s. Runs in all were 2 or 3.
+
+**Repaired while the command waits: the old failure is not answered, 2 of 2.**
+
+| Repair, after the run was seen | The run of the broken text | Answer | Runs of the repaired text |
+|---|---|---|---|
+| 15 s | interrupted after 37.4 s | pass, exit 0, 248.4 s after the break | 2: 69.1 s not saved, 100.2 s saved |
+| 32 s | interrupted after 35.6 s | pass, exit 0, 229.3 s after the break | 2: 75.2 s not saved, 76.8 s saved |
+
+The agent session was not told the failure of the broken text either. The command
+waits for the saved pass, so for both runs.
+
+**At rest no run started:** broken 3 min 22 s, passing 3 min 32 s.
+
+**Status at rest, broken**, 48 looks in 3 minutes, all the same:
+
+- `squeal status`: "Known failures: 2", as it should be (before: 0).
+- `squeal status <file>` names both failures, but **exits 3 and says "Named test
+  files have no verdict"**. Its help says "exit 0, 1 on known failures, 3 without
+  one". `--json` says `result: "none"`, `reason: "not-current"`. Each failure is
+  printed twice: as "observed at revision N, current" and, below "Unknown", as
+  "seen by a run at revision N, not a saved result".
+
+While the second run goes on, `squeal status` can show "Known failures: 0" with
+"Earlier failures: 2 pending rerun" (seen once, 31 s after the answer; 6 s later
+it was 2 again). Row 1333 names this limit. In the same time the status stopped to
+list the run as running after about 10 s, while the run lasted 62 s.
+
+Limits: one test. The load at the edits was 10.5 to 11.9, and up to 43 during the
+runs, from other work. So the seconds of the runs do not compare with the section
+above; the time after the run's end does.
