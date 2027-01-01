@@ -232,7 +232,7 @@ turn lets go of its image, unless another session that used it is still in its
 turn (`Images::turn_ended`, 032-706): with twelve worktrees whose agents wait
 these were 68 MB, with three large ones 131. An agent that goes on after its
 Stop decodes again. The end of a session does the same in its worktree. The stop of
-a subagent leaves every image. An image that no hook used for 60 s goes with the next commit
+a subagent leaves every image, and so does its record of each call. An image that no hook used for 60 s goes with the next commit
 of any job, also of one that changed nothing. That is for a turn whose end nobody
 tells.
 With the last image goes all else that was read. The trust in the rows stays.

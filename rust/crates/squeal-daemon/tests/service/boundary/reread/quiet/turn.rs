@@ -174,13 +174,9 @@ fn ends(p: &Pair, root: &std::path::Path, agent: &str, action: Lifecycle) -> Lif
     LifecycleReply::decode(&reply.unwrap()).unwrap()
 }
 
-/// A subagent's stop, and what follows a message that it carries.
-fn child_stops(p: &Pair, g: Generation) {
-    let stop = Event::SubagentStop {
-        active: false,
-        fork: false,
-    };
-    let mut hook = event(Harness::ClaudeCode, "kid", Some(g), stop);
+/// A hook of the other worktree's subagent, with the vote on what it says.
+fn child(p: &Pair, g: &Generation, now: Event) {
+    let mut hook = event(Harness::ClaudeCode, "kid", Some(g.clone()), now);
     hook.session = "far".into();
     let send = |hook: &Hook| {
         let request = Request::Hook {
@@ -211,11 +207,11 @@ fn agents(p: &Pair, session: &str) -> i64 {
     .unwrap()
 }
 
-/// Each of them wrote that it might have changed any result of the clone.
+/// Each of these wrote that it might have changed any result of the clone.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn who_leaves_one_worktree_takes_no_results_from_another() {
-    for whole in [false, true] {
+fn an_agent_of_one_worktree_takes_no_results_from_another() {
+    for (what, left) in [("a call", 2), ("a stop", 1), ("the end", 0)] {
         let p = decoded();
         opens(&p, "main");
         let kid = opens(&p, "kid");
@@ -223,16 +219,21 @@ fn who_leaves_one_worktree_takes_no_results_from_another() {
         assert_eq!(at(&p, MAIN, PROMPT), None);
         assert_eq!(at(&p, MAIN, TOOL), None);
         wait(|| held(&p));
-        if whole {
-            let action = Lifecycle::EndSession { generation: None };
-            ends(&p, &p.peer, "main", action);
-        } else {
-            child_stops(&p, kid);
+        match left {
+            2 => child(&p, &kid, TOOL),
+            1 => {
+                let (active, fork) = (false, false);
+                child(&p, &kid, Event::SubagentStop { active, fork });
+            }
+            _ => {
+                let action = Lifecycle::EndSession { generation: None };
+                ends(&p, &p.peer, "main", action);
+            }
         }
-        assert_eq!(agents(&p, "far"), i64::from(!whole), "whole: {whole}");
+        assert_eq!(agents(&p, "far"), left, "{what}");
         FETCHED.take();
         assert_eq!(at(&p, MAIN, STOP), None);
-        assert_eq!(FETCHED.take(), 0, "whole: {whole}");
+        assert_eq!(FETCHED.take(), 0, "{what}");
     }
 }
 
