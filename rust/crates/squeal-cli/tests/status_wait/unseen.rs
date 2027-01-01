@@ -3,7 +3,10 @@
 //! (`src/cli/status-unseen.ts`, row 011-444).
 use super::Repo;
 use squeal_json::Value;
-use std::fs;
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 
 const LIB: &str = "export const x = 1;";
 const TEST: &str = "import test from 'node:test'; import {x} from './lib.mjs'; test('x',()=>{if(x!==1)throw Error('x')});";
@@ -61,6 +64,19 @@ fn an_edit_with_no_daemon_leaves_the_named_test_file_not_current() {
     fs::write(r.root.join("reads.test.mjs"), TEST).unwrap();
     let back = r.status(&["reads.test.mjs"], 3);
     assert_eq!(file(&back, "reads.test.mjs")["state"], "current");
+}
+
+/// The last look for a daemon can run out of time. That is no sign of one, and the
+/// command took it for one and looked until the end of the wait.
+#[test]
+fn a_long_wait_with_no_daemon_says_so_at_once() {
+    let r = tested();
+    for _ in 0..3 {
+        let began = Instant::now();
+        let told = r.status(&["--wait=20000", "x.test.mjs"], 3);
+        assert_eq!(told["selection"]["reason"], "no-daemon");
+        assert!(began.elapsed() < Duration::from_secs(5), "{told}");
+    }
 }
 
 #[test]
