@@ -31,8 +31,8 @@ jobs:
           node --version
           git rev-parse HEAD
           python3 -u rev1331/c.py
-      - name: B
+      - name: A
         if: always()
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 -u rev1331/b.py
+        run: python3 -u rev1331/a.py

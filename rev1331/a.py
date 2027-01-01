@@ -22,6 +22,8 @@ def keys(r):
         if found!=k:first.append((i,found,k))
         plain.add(k); widened.add(calc(entries+[(d,'export default 1;\n')]))
     if first: print('KEY_MISMATCH',first[:1],len(first))
+    if r.v=='head' and r.dir.name=='head0':
+        print('ALLKEYS '+json.dumps([list(raw),list(plain|widened|raw)]))
     return raw,plain|widened|raw
 
 def steps(seed):
@@ -32,7 +34,7 @@ def steps(seed):
 
 def sequence(seed,v):
     with Clone(v,v+str(seed)) as r:
-        x,y=r.ws; raw,allowed=keys(r); idx=0; mismatches=[]; trace=[]; active=x; exact=[]; items=[]; total=[]; counts=[]; tags=[]; missing=0; faults=0; known=0; full=0
+        x,y=r.ws; raw,allowed=keys(r); idx=0; mismatches=[]; trace=[]; active=x; exact=[]; items=[]; total=[]; counts=[]; tags=[]; missing=0; faults=0; known=0; full=0; seen=set()
         for step,(op,i) in enumerate(steps(seed)):
             if op in ('red','learn','learnFail','depFail','learnPeer','learn2','depOk','learn3','newCI'):
                 active=y if op in ('learnPeer','learn3') else x
@@ -78,6 +80,10 @@ def sequence(seed,v):
                     fake=actual.copy();fake[name(40)]='pass';planted=compare(fake,expected);print('PLANT',v,planted);faults+=len(planted)
                 if not str(r.origin(z,39)).startswith('import:'): print('SENTINEL',v,seed,op,z.name,r.origin(z,39))
             runs=r.local();new=runs[idx:];idx=len(runs);ex=sum(k in raw for _,_,fn,k in new); same=sum(k in allowed for _,_,fn,k in new)
+            for rid,files in r.Q('select id,test_files from runs order by started_at'):
+                if rid not in seen:
+                    print('SEL '+json.dumps([v,seed,step,json.loads(files)],separators=(',',':')));seen.add(rid)
+            if seed==0 and new:print('KEYS '+json.dumps([v,seed,step,new]))
             exact.append(ex);items.append(same);total.append(len(new));tags.append(op)
             if new:trace.append((op,[(fn,k[:7],k in allowed) for _,_,fn,k in new]))
         selected=sum(len(json.loads(t)) for (t,) in r.Q('select test_files from runs'))
@@ -90,6 +96,9 @@ def main():
         with ThreadPoolExecutor(2) as pool:
             for seed in range(12):
                 both=[pool.submit(sequence,seed,v) for v in ('base','head')]
-                for fut in both:failed+=fut.result()
+                for fut in both:
+                    try:failed+=fut.result()
+                    except Exception:traceback.print_exc();failed+=10000
+                if failed>=10000: break
         print('FIN A',failed)
 if __name__=='__main__':main()

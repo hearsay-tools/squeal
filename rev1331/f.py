@@ -72,6 +72,16 @@ class Clone:
     def __init__(self,version,label,peer=True):
         self.v=version;self.cli=bins/version; self.dir=rootdir/label; self.dir.mkdir();self.x=x=self.dir/'x';self.y=y=self.dir/'y'; self.ws=[x];self.live=[];self.db=None
         git(self.dir,'clone','-q',up,x);git(x,'switch','-qc','first',a); (x/'node_modules').mkdir()
+        if self.dir.name.endswith('cost'):
+            self.log=self.dir/'takes'
+            git(x,'commit','-qm','own','--allow-empty')
+            bound=self.dir/'bin';bound.mkdir();cmd=bound/'git'
+            cmd.write_text(f'''#!/bin/sh
+if [ "$1" = ls-tree ] && [ "$4" = --full-tree ] && [ "$5" = {a} ]; then
+    echo t >> {self.log}
+fi
+exec /usr/bin/git "$@"
+''');cmd.chmod(0o755);self.path=env['PATH'];env['PATH']=str(bound)+':'+self.path
         if peer:
             git(x,'worktree','add','-qb','peer',y,a);(y/'node_modules').mkdir();git(y,'commit','-qm','peer','--allow-empty');self.ws.append(y)
         self.store=x/'.git/squeal/store.sqlite'
@@ -89,7 +99,7 @@ class Clone:
             self.initial={(wid,k):li for wid,k,li in self.Q('select worktree_id,path,list from import_rekeys')}
             self.results={}
             if self.dir.name.endswith('cost'):
-                self.db.executescript("""create table probe_t (n integer); create trigger take_count after insert on meta when new.key like 'importing:%' begin insert into probe_t values(1); end;""")
+                assert self.log.read_text().split()==['t']
             assert self.one('select count(*) from runs')==0
             return self
         except:
@@ -108,6 +118,7 @@ class Clone:
         for w in self.live.copy()[::-1]:self.stop(w)
         if self.db:self.db.close()
         self.s(self.x,"remove",ok=(0,1))
+        if hasattr(self,'path'):env['PATH']=self.path
     def s(self,w,*args,ok=(0,)):return run(w,self.cli,*args,ok=ok)
     def status(self,w):return json.loads(self.s(w,'status','--json',ok=(0,1,3)))
     def Q(self,q,*args):return self.db.execute(q,args).fetchall()
@@ -115,7 +126,7 @@ class Clone:
     def states(self,w):return dict(self.Q("select c.test_path,s.outcome from known_states s join checks c on s.check_id=c.id where s.worktree_id=? and c.kind='test' and s.validity='current'",uid(w)))
     def key(self,w,i):return self.one('select max(key) from test_file_keys where worktree_id=? and path=?',uid(w),name(i))
     def origin(self,w,i):return self.one("select max(coalesce(s.origin_worktree,'local')) from known_states s join checks c on s.check_id=c.id where s.worktree_id=? and c.test_path=? and c.kind='test' and s.validity='current'",uid(w),name(i))
-    def takes(self):return self.one('select count(*) from probe_t') if self.dir.name.endswith('cost') else 'n/a'
+    def takes(self):return len(self.log.read_text().split())-1 if self.dir.name.endswith('cost') else 'n/a'
     def local(self):
         rows=self.Q("select distinct r.worktree_id,r.run_id,c.test_path,r.key from results r join checks c on r.check_id=c.id join runs u on u.id=r.run_id where c.kind='test' order by r.recorded_at")
         for row in rows:self.results[row]=True
