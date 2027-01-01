@@ -64,6 +64,7 @@ import { READ } from "a-plugin";
 const at = (path: string) => join(import.meta.dirname, path);
 const load = createRequire(import.meta.url);
 load("./config/one.cjs");
+await import(at("link.mjs"));
 try { load("./config/none.cjs"); } catch {}
 fs.writeFileSync(at("data/made.txt"), "x");
 fs.readFileSync(at("data/made.txt"));

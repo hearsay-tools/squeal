@@ -1,7 +1,7 @@
 use super::*;
 use rusqlite::Connection;
 use squeal_engine::keying::GlobListings;
-use squeal_json::{array, object};
+use squeal_json::{Value, array, object};
 
 fn database() -> Connection {
     forget();
@@ -116,6 +116,39 @@ fn malformed_rows_are_never_an_empty_seed_or_silently_overwritten() {
         assert!(delta("good").merge(&tx).is_err(), "{key} {raw}");
         tx.rollback().unwrap();
     }
+}
+
+/// 032-1360: a global setup that reads a file outside the worktree. Beta.266 and
+/// before stop at such a name in the list of the startup files.
+#[test]
+fn a_startup_file_outside_the_worktree_is_kept_in_a_list_of_its_own() {
+    let mut db = database();
+    let report = |paths: Value| {
+        let row = object! {"project" => "app.ui", "paths" => paths};
+        Some(object! {"environmentObserved" => array![row]})
+    };
+    let delta = |paths| Delta::new(report(paths).as_ref(), vec![]).unwrap();
+    let tx = db.transaction().unwrap();
+    for (paths, after) in [
+        (array!["/out/b", "setup.mjs"], 1),
+        (array!["../a", "/out/b"], 2),
+        (array!["../a", "setup.mjs"], 2),
+    ] {
+        assert_eq!(delta(paths).merge(&tx).unwrap().after, after);
+    }
+    let kept = |key| tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0));
+    let startup: String = kept("observedStartup.app.ui").unwrap();
+    assert_eq!(startup, r#"["setup.mjs"]"#);
+    let outside: String = kept("dev.inventory.outside.app.ui").unwrap();
+    assert_eq!(outside, r#"["../a","/out/b"]"#);
+    let report = load(&tx).unwrap().observed.unwrap();
+    let paths = report["environmentObserved"][0]["paths"]
+        .as_array()
+        .unwrap();
+    let mut paths: Vec<_> = paths.iter().map(|p| p.as_str().unwrap()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["../a", "/out/b", "setup.mjs"]);
+    assert_eq!(report["environmentObserved"].as_array().unwrap().len(), 1);
 }
 
 #[test]

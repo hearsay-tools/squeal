@@ -10,6 +10,7 @@ pub(super) enum Family {
     Direct,
     Modules,
     Startup,
+    Outside,
     Globs,
     Recursive,
 }
@@ -22,6 +23,9 @@ impl Family {
             Direct => "observedDirect.",
             Modules => "observedModules.",
             Startup => "observedStartup.",
+            // The same outside the worktree. Another version stops at such a
+            // name in the list above, and it can be at this store too (032-1360).
+            Outside => "dev.inventory.outside.",
             Globs => "globListings.",
             // A marker alone cannot say whether future descendants should join it.
             Recursive => "dev.inventory.recursive.",
@@ -33,7 +37,7 @@ impl Family {
     }
 
     pub fn identify(key: &str) -> Option<(Self, &str)> {
-        [Reads, Direct, Modules, Startup, Globs, Recursive]
+        [Reads, Direct, Modules, Startup, Outside, Globs, Recursive]
             .into_iter()
             .find_map(|f| key.strip_prefix(f.prefix()).map(|project| (f, project)))
     }
@@ -41,7 +45,12 @@ impl Family {
     /// What runs read. The engine keeps a name here that it cannot use out of
     /// the closure (032-546), so it fails neither a load nor a merge.
     pub fn any_name(self) -> bool {
-        matches!(self, Reads | Direct | Modules)
+        matches!(self, Reads | Direct | Modules | Outside)
+    }
+
+    /// One list for a project, under no name.
+    pub fn of_project(self) -> bool {
+        matches!(self, Startup | Outside)
     }
 
     pub fn decode(self, raw: &str) -> io::Result<Entries> {
@@ -68,7 +77,7 @@ impl Family {
             paths.dedup();
             Ok(paths)
         };
-        if self == Startup {
+        if self.of_project() {
             return Ok(HashMap::from([(String::new(), read(&parsed)?)]));
         }
         let mut entries = Entries::new();
@@ -84,7 +93,7 @@ impl Family {
     }
 
     pub fn encode(self, mut entries: Entries) -> String {
-        if self == Startup {
+        if self.of_project() {
             return to_string(&Value::from(entries.remove("").unwrap_or_default()));
         }
         let mut sorted = entries.into_iter().collect::<Vec<_>>();

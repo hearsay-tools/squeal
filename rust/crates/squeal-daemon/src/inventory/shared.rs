@@ -123,9 +123,14 @@ impl Delta {
                 if items.is_empty() {
                     continue;
                 }
-                let paths = out.entry(Startup, text(&row["project"])?, "");
+                let project = text(&row["project"])?;
                 for path in items {
-                    paths.push(text(path)?.into());
+                    let path = text(path)?;
+                    let family = match validate(path.as_bytes()) {
+                        Ok(_) => Startup,
+                        Err(_) => Outside,
+                    };
+                    out.entry(family, project, "").push(path.into());
                 }
             }
         }
@@ -236,7 +241,7 @@ impl Delta {
                     .entry(project.as_str())
                     .or_insert_with(|| Grown::Files(BTreeSet::new()));
                 match (family, &mut *all) {
-                    (Startup | Globs, _) => *all = Grown::All,
+                    (Startup | Outside | Globs, _) => *all = Grown::All,
                     (_, Grown::Files(files)) => files.extend(grew),
                     (_, Grown::All) => (),
                 }
@@ -266,7 +271,8 @@ pub(super) struct Report {
 }
 
 pub(super) const UNION: &str = "SELECT key,value FROM meta WHERE key GLOB 'observed*.*'
-        OR key GLOB 'globListings.*' OR key GLOB 'dev.inventory.recursive.*'";
+        OR key GLOB 'globListings.*' OR key GLOB 'dev.inventory.recursive.*'
+        OR key GLOB 'dev.inventory.outside.*'";
 
 /// Read the full peer union in the same snapshot as its stamp. Malformed evidence is not absence.
 pub fn load(tx: &Transaction<'_>) -> Result<Shared> {
@@ -305,8 +311,11 @@ impl Report {
             });
             return;
         }
-        if family == Startup {
-            self.startup.insert(project.into(), paths);
+        if family.of_project() {
+            self.startup
+                .entry(project.into())
+                .or_default()
+                .extend(paths);
             return;
         }
         let file = self.files.entry((project.to_owned(), name)).or_default();
