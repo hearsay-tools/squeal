@@ -33,7 +33,7 @@ impl Limit {
 const RETRY: u64 = 8 * RECONCILE;
 
 pub struct Watch {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     /// None: a commit tree, or no watcher since `limit`.
     pub(super) native: Option<Native>,
     /// Until this ends, the full passes find what no watch tells.
@@ -41,7 +41,7 @@ pub struct Watch {
     /// The next try, and the pause after it.
     again: u64,
     pause: u64,
-    feed: Feed,
+    pub(super) feed: Feed,
     pump: u64,
     rearm: bool,
     /// Other rules since the last full pass.
@@ -358,7 +358,7 @@ impl Watch {
     /// All that is there now, as long as the next batch has room for it: with
     /// too many paths it would become a look at everything. The kernel's queue
     /// holds 16,384 events or what the user has set. True: more may wait.
-    fn pump(&mut self) -> bool {
+    pub(super) fn pump(&mut self) -> bool {
         let Some(native) = &mut self.native else {
             return false;
         };
@@ -493,7 +493,7 @@ impl Root {
     }
 
     /// The path still leads to this folder. No event tells if one above it moved.
-    fn is_at(&self, path: &Path) -> bool {
+    pub fn is_at(&self, path: &Path) -> bool {
         let stats = fs::fstat(&self.0).and_then(|own| Ok((own, fs::lstat(path)?)));
         stats.is_ok_and(|(a, b)| (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino))
     }

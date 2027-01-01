@@ -357,9 +357,12 @@ impl Listing {
         let preflight = selection
             .iter()
             .any(|&(_, scope)| scope == Scope::CheckIgnore);
+        let mut told = None;
         let (ignored, outside) = if preflight {
-            let (input, outside) =
-                walk.ignore_input(&root, ledger, &selection, watch, now, &mut rules.held)?;
+            let held = &mut rules.held;
+            let (input, outside, watched) =
+                walk.ignore_input(&root, ledger, &selection, watch, now, held)?;
+            told = watched;
             (git::ignored(&self.repo.tree()?, ledger, &input)?, outside)
         } else {
             (BTreeSet::new(), BTreeSet::new())
@@ -540,6 +543,9 @@ impl Listing {
         walk.verify(threads, &root)?;
         inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
+        if let Some(told) = told {
+            told.verify(watch)?;
+        }
         if let Some(spec) = spec {
             watch.update(spec)?;
         }

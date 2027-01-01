@@ -304,6 +304,14 @@ impl Native {
         done.map(|()| !self.refused)
     }
 
+    /// The folders of the tree that are watched, each after the one it is in. A
+    /// name in one of `noted` is no news to anybody.
+    pub fn standing(&self) -> Vec<&Path> {
+        let all = self.since.keys().filter(|p| !p.as_os_str().is_empty());
+        let all = all.filter(|p| !self.noted.contains(*p));
+        all.map(PathBuf::as_path).collect()
+    }
+
     /// Since when this folder, and each one above it, has been watched here.
     pub fn since(&self, dir: &Path) -> Option<u64> {
         let above = dir.ancestors().map(|d| self.since.get(d).copied());
@@ -458,6 +466,9 @@ impl Native {
                             }
                             if self.noted.contains(dir) {
                                 continue;
+                            }
+                            if flags.intersects(MOVED) {
+                                feed.moved_in(dir);
                             }
                             let above = feed.spec.extra_below(&path);
                             if self.behind.contains(dir) && !above && !feed.spec.extra(&path) {

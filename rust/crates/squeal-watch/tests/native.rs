@@ -631,3 +631,45 @@ fn one_more_input_after_a_mount_watches_what_is_there_now() {
         live.until(&["src/file", input]);
     }
 }
+
+/// 032-1326. A mount changes no name, and no event tells of it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_under_a_mount_does_not_stand() {
+    if !in_own_mounts("a_folder_under_a_mount_does_not_stand") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path().canonicalize().unwrap();
+    let (root, other) = (tmp.join("root"), tmp.join("other"));
+    for dir in [&root.join("src/sub"), &other] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let asked = ["src", "src/sub"].map(PathBuf::from).into();
+    let bind = ["mount", "--bind", other.to_str().unwrap()];
+    for dir in [root.join("src/sub"), root.join("src"), root.clone()] {
+        for change in [&bind[..], &["umount", "--lazy"]] {
+            for before in [true, false] {
+                let mut watch = Watch::start(&root, WatchSpec::default(), 0).unwrap();
+                watch.drain(0).unwrap();
+                if before {
+                    mount(change, &dir);
+                    assert!(watch.standing().is_none(), "{change:?} {dir:?}");
+                    mount(
+                        if change == ["umount", "--lazy"] {
+                            &bind
+                        } else {
+                            &["umount", "--lazy"]
+                        },
+                        &dir,
+                    );
+                } else {
+                    assert!(watch.standing().is_some(), "{change:?} {dir:?}");
+                    mount(change, &dir);
+                    assert!(!watch.stood(&asked), "{change:?} {dir:?}");
+                }
+                assert!(watch.standing().is_none(), "it needs another watch");
+            }
+        }
+    }
+}
