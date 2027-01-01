@@ -147,7 +147,9 @@ fn a_named_test_has_its_answer_before_the_rest_is_listed() {
             assert_eq!(v["selection"]["result"], "none");
             assert!(v["selection"]["othersListed"].is_null());
         }
+        // Until the rest is listed the answer is still the early one.
         l.signal("-CONT");
+        until(|| !l.lists());
         let (got, v, lines) = l.ask(&["--wait=20000", X]);
         assert_eq!(got, code, "{lines}");
         assert!(v["selection"]["othersListed"].is_null() && !lines.contains(OTHERS));
