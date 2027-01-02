@@ -343,6 +343,7 @@ impl Watch {
             self.limit = Some(Limit::Folders);
             self.again = self.feed.now.saturating_add(self.pause);
         }
+        self.feed.hurry();
         let mut batch = self.feed.drain(now)?;
         self.told = !more && !self.anew;
         self.anew &= !batch.reconcile;

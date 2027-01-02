@@ -528,3 +528,24 @@ fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
     }
     assert!(grown > 200 && own > 60, "{grown} {own}");
 }
+
+/// 032-1394. More names wait in the kernel's queue than one batch holds. They go
+/// out in parts, and none of them is a loss, which would cost a look at the whole
+/// tree.
+#[test]
+fn names_that_one_batch_cannot_hold_go_out_in_several() {
+    let tmp = tree();
+    let root = tmp.path();
+    let mut watch = start(root, spec(&["out"], &[]));
+    for n in 0..6_000 {
+        symlink("nowhere", root.join(format!("d0/{n}"))).unwrap();
+    }
+    let mut told = BTreeSet::new();
+    for now in 1..=300 {
+        if let Some(batch) = watch.drain(now) {
+            assert!(batch.lost.is_none(), "at {now} ms");
+            told.extend(batch.paths);
+        }
+    }
+    assert_eq!(told.iter().filter(|p| p.starts_with("d0/")).count(), 6_000);
+}
