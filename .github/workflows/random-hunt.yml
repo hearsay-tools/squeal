@@ -80,7 +80,7 @@ jobs:
       - id: plan
         env:
           # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine' || '' }}
+          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine named' || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os
@@ -165,6 +165,7 @@ jobs:
           export SQUEAL_NODE=$(command -v node)
           chmod +x "$RUNNER_TEMP/hunt/hunt"
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
+          if [ "$BUILD" = named ]; then export HUNT_LISTS=1 HUNT_ONLY=new-source,restart,edit,rest HUNT_STEPS=30; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
           if [ "$DISTURB" = true ]; then export HUNT_DISTURB=1; fi
           for seed in $SEED; do

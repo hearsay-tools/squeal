@@ -1,0 +1,13 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/shared_walks/mod.rs b/rust/crates/squeal-engine/src/assembly/shared_walks/mod.rs
+index e28f488389..19e041bfbb 100644
+--- a/rust/crates/squeal-engine/src/assembly/shared_walks/mod.rs
++++ b/rust/crates/squeal-engine/src/assembly/shared_walks/mod.rs
+@@ -308,7 +308,7 @@ fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<Print
+         return Err(print::Undecided);
+     }
+     let paths = walk.paths.iter().map(|p| &**p);
+-    let modules = walk.imports.iter().flatten().map(|i| &*i.path);
++    let modules = walk.imports.iter().flatten().map(|i| &*i.path).take(0);
+     let rules = Rules {
+         project: &p.name,
+         folder: &p.folder,

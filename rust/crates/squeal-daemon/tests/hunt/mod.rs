@@ -144,7 +144,7 @@ impl Hunt {
         self.names
     }
 
-    fn count(&mut self, what: impl Into<String>) {
+    pub fn count(&mut self, what: impl Into<String>) {
         *self.counts.entry(what.into()).or_default() += 1;
     }
 
