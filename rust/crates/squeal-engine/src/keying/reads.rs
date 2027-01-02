@@ -288,6 +288,7 @@ impl Inputs<'_> {
         let mut segments = Vec::<Cow<'_, str>>::with_capacity(file.paths.len() + 1);
         let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
+        let mut unlisted = vec![];
         let mut top = None;
         let mut loose = String::new();
         for (name, hash) in &project.environment.descriptor.files {
@@ -310,7 +311,10 @@ impl Inputs<'_> {
             };
             let entry = fact.entry.clone();
             match entry {
-                ClosurePath::Listing(_) if fact.unlisted => loose.push_str(&segment),
+                ClosurePath::Listing(dir) if fact.unlisted => {
+                    loose.push_str(&segment);
+                    unlisted.push(dir);
+                }
                 ClosurePath::Listing(dir) => {
                     listings.push((dir, fact.segment.as_deref().unwrap().into()));
                 }
@@ -328,6 +332,9 @@ impl Inputs<'_> {
         }
         for name in &file.aliases {
             inputs.push(self.id(text(name))?);
+        }
+        for name in &file.unlisted {
+            unlisted.push(directory(self.ledger, text(name))?);
         }
         if file.partial {
             segments.push(partial().into());
@@ -440,6 +447,7 @@ impl Inputs<'_> {
             runtime,
             loose,
             listings,
+            unlisted,
             top,
             bare,
             trees: vec![],

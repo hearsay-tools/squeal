@@ -35,6 +35,9 @@ const SOON: Duration = Duration::from_millis(35);
 /// processor time that the tests need. The end of a run is still shown within 250 ms.
 const LATER: Duration = Duration::from_millis(200);
 const PATIENT: Duration = Duration::from_secs(1);
+const GIVES_UP: Duration = Duration::from_secs(30);
+/// More than anybody asks for. `--wait` without a number is ten years.
+const NO_LIMIT: Duration = Duration::from_secs(31_536_000);
 /// A revision or a re-key landed between two pages of one inventory.
 pub(crate) fn moved(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Interrupted
@@ -144,6 +147,11 @@ impl Live {
         } else {
             LATER
         })
+    }
+    /// A wait that began at `since` has no limit of its own, and has lasted for so
+    /// long that it ends if only a folder in which somebody writes holds it up (032-1394).
+    pub fn gives_up(&self, since: Instant) -> bool {
+        since.elapsed() >= GIVES_UP && self.end.saturating_duration_since(since) >= NO_LIMIT
     }
     fn sleep(&self, pause: Duration) -> io::Result<()> {
         let remaining = self

@@ -428,6 +428,9 @@ impl Driver {
             return;
         }
         self.yield_look(e, &call.command, pool.now());
+        if call.command.commanded() {
+            e.somebody_asks();
+        }
         if call.waits {
             e.raise(&call.names);
         }

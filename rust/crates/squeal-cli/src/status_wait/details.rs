@@ -142,6 +142,7 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
                 Some(phases::Phase::Queued) => "queued",
                 Some(phases::Phase::Running) => "running",
                 Some(phases::Phase::Confirms) => CONFIRMS,
+                Some(phases::Phase::Folder(_)) => "waits for a folder that it lists",
                 _ => f.row.pending.map_or("pending", |p| p.as_str()),
             },
         );

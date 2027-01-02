@@ -2,9 +2,7 @@
 //! again without following a link, and each folder opened once. Path order
 //! brings a folder right before what is below it, so the way there stays open.
 //! The folders that tests list are asked in the same way (`trees.rs`, 032-1306).
-use super::inspect::{
-    Entry, MAX_PARENTS, NOFOLLOW, Root, descend, is_repository, leaf, moved, verify,
-};
+use super::inspect::{Entry, MAX_PARENTS, NOFOLLOW, Root, descend, is_repository, leaf, moved};
 use rustix::fs::{self, Stat};
 use std::{
     ffi::OsStr,
@@ -73,7 +71,7 @@ impl<'a> Way<'a> {
             (None, Some(step)) => Ok(step.stat),
             (None, None) => fs::fstat(&self.root.fd),
         };
-        verify(before, now)
+        self.root.same(before, now)
     }
 
     /// The folder that `enter` came to, which can be the worktree itself.
@@ -141,7 +139,8 @@ impl<'a> Way<'a> {
             let step = self.way.pop().unwrap();
             if step.entered {
                 let above = self.way.last().map_or(&self.root.fd, |s| &s.fd);
-                verify(&step.stat, fs::statat(above, step.name, NOFOLLOW))?;
+                let now = fs::statat(above, step.name, NOFOLLOW);
+                self.root.same(&step.stat, now)?;
                 if self.rule != Nested::Entered && is_repository(&step.fd)? != step.repository {
                     return Err(moved());
                 }

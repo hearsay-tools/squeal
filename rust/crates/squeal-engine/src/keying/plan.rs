@@ -74,6 +74,8 @@ pub(super) struct File<'a> {
     pub trees: Vec<Directory>,
     /// One of them was not listed whole, or a read has no proof.
     pub partial: bool,
+    /// The listings that are left out of `paths`, for nobody can prove them.
+    pub unlisted: Vec<Name>,
     /// Why it can keep no result: an input is in a place that git does not
     /// describe (032-767), or `inputs` name too many (032-717).
     pub outside: Option<String>,
@@ -486,6 +488,7 @@ impl<'a> Plan<'a> {
                 conflicts,
                 refused,
                 partial: outside.is_some() || trees.iter().any(|&dir| !listing.whole(dir)),
+                unlisted: vec![],
                 outside: outside.or_else(|| policy.short(applicable)),
                 strange,
                 trees,
@@ -586,8 +589,11 @@ impl Project<'_> {
                     true => !table.listing(p) && file.imports(table, p),
                     false => file.needs(table, p),
                 };
-                paths.retain(|&p| !unproved.contains(p) || stays(p));
-                file.paths = paths;
+                let out = |&p: &Name| unproved.contains(p) && !stays(p);
+                let listings = paths.iter().copied().filter(|&p| table.listing(p));
+                let unlisted = listings.filter(out).collect();
+                paths.retain(|p| !out(p));
+                (file.paths, file.unlisted) = (paths, unlisted);
                 file.partial = true;
             }
         }

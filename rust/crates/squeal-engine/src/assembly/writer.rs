@@ -337,6 +337,7 @@ impl WorktreeEngine {
                 self.later.gave_way();
             }
             self.listed.publish();
+            self.note_results_that_stand();
             self.stands = Some(self.withdrawals);
             self.bare = false;
             self.grown.clear();
@@ -509,12 +510,17 @@ impl WorktreeEngine {
             squeal_scheduler::Allocation::Remote(_) => 0,
         });
         self.listing.set_threads((self.reg.threads)(ended.sum()));
+        self.free_folders();
         let start = Instant::now();
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);
         self.looks.took = start.elapsed();
-        let pass = self.looked(pass)?;
+        if pass.is_err() {
+            self.rustles.lost_ms += self.looks.took.as_millis() as u64;
+        }
+        let mut pass = self.looked(pass)?;
+        self.note_moves(&mut pass);
         let impact = match &self.inventory.index {
             Some(i) => i.impact(&self.ledger, &pass).map(Some),
             None => {

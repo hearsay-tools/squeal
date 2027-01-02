@@ -98,6 +98,20 @@ impl Live {
         .ok()?
     }
 
+    /// A folder that holds up a test, if nothing else is left to wait for.
+    fn only_folder(&self) -> io::Result<Option<String>> {
+        let reply = self.inventory(false)?;
+        let rows = reply["files"].as_array().into_iter().flatten();
+        let mut folder = None;
+        for row in rows {
+            if matches!(row["phase"].as_str(), Some("queued" | "running")) {
+                return Ok(None);
+            }
+            folder = folder.or(row["awaitsFolder"].as_str());
+        }
+        Ok(folder.map(String::from))
+    }
+
     /// Why a file has no result, as its last run left it in the store.
     pub(in crate::run) fn reason(&self, file: &TestFileRef) -> Option<String> {
         let db = self.layout.database(StoreKind::Main).ok()?;
@@ -125,13 +139,14 @@ impl Live {
     /// one it was confirmed at. A final live refresh still has to corroborate the selected file keys.
     ///
     /// `Some` is why it ended without a verdict. The caller's read then says
-    /// which files have no result: some can still run (032-737).
+    /// which files have no result: some can still run (032-737). `folder` is one in
+    /// which somebody writes, if that held it up to the deadline.
     pub(in crate::run) fn wait_checkpoint(
         &self,
         id: &str,
         revision: i64,
-        fast: bool,
-        rests: bool,
+        (fast, rests): (bool, bool),
+        folder: &mut Option<String>,
     ) -> io::Result<Option<String>> {
         let late = |_| {
             io::Error::new(
@@ -142,7 +157,7 @@ impl Live {
         let db = self.layout.database(StoreKind::Main)?;
         let worktree = worktree_id_for(&self.root)?;
         let since = Instant::now();
-        let mut asked: Option<Instant> = None;
+        let (mut asked, mut looked) = (None::<Instant>, false);
         loop {
             let remaining = self.end.saturating_duration_since(Instant::now());
             let options = ReadOptions {
@@ -154,8 +169,10 @@ impl Live {
             })
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::NotFound)?;
+            // One that was open before this request has the revision of its own until
+            // it is complete.
             if owner != worktree
-                || row.revision < revision
+                || row.completed_at.is_some() && row.revision < revision
                 || row.lane.as_deref() != fast.then_some("fast")
             {
                 return Err(io::Error::other("checkpoint provenance changed"));
@@ -163,6 +180,10 @@ impl Live {
             // The store alone says when the run ends. Whether the daemon still answers and
             // holds nothing is asked once a second, and again at the end (032-638).
             if row.end.is_none() && asked.is_some_and(|at| at.elapsed() < PATIENT) {
+                // Who holds it up is asked once, while the daemon can still answer.
+                if remaining < PATIENT && !looked {
+                    (*folder, looked) = (self.only_folder().ok().flatten(), true);
+                }
                 self.rest(since).map_err(late)?;
                 continue;
             }
@@ -189,6 +210,11 @@ impl Live {
                         );
                     }
                     return Ok(Some(why));
+                }
+                None if self.gives_up(since)
+                    && let Some(folder) = self.only_folder()? =>
+                {
+                    return Err(io::Error::other(selection::gives_up(&folder)));
                 }
                 None => self.rest(since).map_err(late)?,
             }

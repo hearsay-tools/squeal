@@ -124,6 +124,30 @@ fn exclusions_can_change_and_never_grant_a_symlink_or_nested_checkout() {
     live.until(&["ignored/out"]);
 }
 
+/// 032-1394. No reconcile tells of a folder that stays, so the folder itself must come.
+#[test]
+fn the_live_watch_takes_what_is_left_out_no_longer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("out/deep")).unwrap();
+    let mut spec = WatchSpec::default();
+    spec.excluded.extend(["out".into(), "gone".into()]);
+    let mut live = Live::start(root, spec);
+    for name in ["out", "gone"] {
+        live.watch.exclude(Path::new(name), false).unwrap();
+    }
+    live.until(&["out"]);
+    fs::write(root.join("out/deep/file"), "1").unwrap();
+    live.until(&["out/deep/file"]);
+    fs::create_dir(root.join("gone")).unwrap();
+    live.until(&["gone"]);
+    live.watch.exclude(Path::new("out"), true).unwrap();
+    fs::write(root.join("out/deep/file"), "2").unwrap();
+    fs::write(root.join("gone/file"), "1").unwrap();
+    let seen = live.until(&["gone/file"]);
+    assert!(!seen.iter().any(|p| p.starts_with("out/deep")), "{seen:?}");
+}
+
 /// 032-603. macOS has only the periodic pass for this.
 #[cfg(target_os = "linux")]
 #[test]
