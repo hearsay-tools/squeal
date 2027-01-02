@@ -1,0 +1,56 @@
+name: Review 269 b observe
+on: {push: {branches: [probe/review-269-b-rec11]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 2}
+      - run: |
+          git log -2 --oneline
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          set -euo pipefail
+          echo '{"beta":"4f9102c8221daab40b6f3e196fd935c5a0630f44","base":"bbc8a666704d74717c615dc6576bb9bf9133b3fa","stable":"squeal--v0.1.812","pairs":1,"scene":"x.mjs"}' > "$RUNNER_TEMP/run.json"
+          bench/d17/packages.sh "$RUNNER_TEMP/run.json" "$RUNNER_TEMP/packages"
+          cat "$RUNNER_TEMP/packages/versions.txt"; sha256sum "$RUNNER_TEMP"/packages/*/bin/squeal
+          tar cf packages.tar -C "$RUNNER_TEMP" packages
+      - uses: actions/upload-artifact@v4
+        with: {name: 'built-4f9102c8221daab40b6f3e196fd935c5a0630f44', path: '${{ runner.temp }}/packages.built/4f9102c8221daab40b6f3e196fd935c5a0630f44', retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: packages.tar, retention-days: 3}
+  scenes:
+    needs: package
+    strategy: {fail-fast: false, max-parallel: 2, matrix: {what: ['vitest-5', 'jest', 'vitest-4', 'node-test']}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {name: packages}
+      - run: |
+          set -euo pipefail
+          tar xf packages.tar -C "$RUNNER_TEMP"
+          export PACKAGES=$RUNNER_TEMP/packages DEPS=$RUNNER_TEMP/deps
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/peer" node@22.19.0
+          export SQUEAL_PEER_NODE=$RUNNER_TEMP/peer/node_modules/node/bin/node
+          for one in vitest-5:vitest@5.0.3 vitest-4:vitest@4.1.10 jest:jest@30.2.0; do
+            mkdir -p "$DEPS/${one%%:*}"; echo '{"name":"p","private":true}' > "$DEPS/${one%%:*}/package.json"
+            (cd "$DEPS/${one%%:*}" && npm install --silent --no-audit --no-fund "${one#*:}")
+          done
+          cp -a "$DEPS" "$DEPS-hand"
+          for a in repair base stable; do "$PACKAGES/$a/bin/squeal" --version; done
+          nproc; node --version
+          python3 -u .github/observe.py '${{ matrix.what }}' 'leave;copy;copy, leaves;copy, cleans up;copy by promise, leaves;copy by promise, cleans up;copy to the temp folder, leaves;copy to the temp folder, cleans up;copy with a filter, leaves;copy file by file, leaves;callback cp, leaves;cp through a link, leaves;an ignored folder copied, leaves;count;project copy, filter;copy, logs left out;rename a folder, cleans up;rename a folder, leaves;rename a file, cleans up;rename a file, leaves;a tool builds, the test moves it;atomic write;a name in node_modules;blob, leaves;blob, cleans up;tar, leaves;cp -r, leaves;hard link, leaves;upgrade'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'table-${{ strategy.job-index }}', path: '${{ runner.temp }}/table.json', if-no-files-found: ignore}
