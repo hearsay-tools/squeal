@@ -1,0 +1,60 @@
+name: Trace for 1439
+on:
+  push:
+    branches: ["probe/late-dormant-1439-trace"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  turns:
+    name: turns-${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - name: Build
+        run: |
+          uname -r; lscpu | grep "Model name"; mkdir -p ~/w
+          cat > /tmp/trace.py <<'X'
+          import sys
+          p='crates/squeal-cli/src/status_wait/look.rs'; s=open(p).read()
+          def sub(a,b):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,1)
+          sub("let by = end.min(Instant::now() + SETTLE);", ("let by = end;" if sys.argv[1]=="end" else "let by = end.min(Instant::now() + SETTLE);")+' eprintln!("TRACE looked {:?}", (end-LOOK).elapsed());')
+          sub("return Some(match seen {",'eprintln!("TRACE told {:?} {:?}", (end-LOOK).elapsed(), seen.as_ref().map(|s|(s["stuck"].clone(),s["lookFailed"].clone())).map_err(|e|e.to_string())); return Some(match seen {')
+          sub("return Some(Edits::Unseen);",'eprintln!("TRACE gave up {:?}", (end-LOOK).elapsed()); return Some(Edits::Unseen);')
+          open(p,'w').write(s)
+          X
+          for x in settle end; do git worktree add -q --detach ~/w/$x 28d0856276b5908d20e6bbf0bf067a2c4698d6fa; cp -r rust/target ~/w/$x/rust/target 2>/dev/null || true
+            (cd ~/w/$x && pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null && cd rust && python3 /tmp/trace.py $x && cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run 2>&1 | tail -2) || exit 1
+          done
+      - name: Turns
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; mkdir -p /tmp/o; set +e
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          F=daemon::first_look::a_start_with_nothing_changed_says_all_current_without_a_run
+          one() { f=/tmp/o/$1-$2; cd ~/w/$1/rust/crates/squeal-cli
+            T=$(ls -t ../../target/debug/deps/cli-* ../../target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1)
+            timeout 200 taskset -c $cpu $T --exact $F > $f 2>&1; }
+          for r in 1 2 3 4 5 6 7 8; do for arm in settle end; do for k in 1 2 3; do (one $arm $r-$k) & done; wait; done; done
+          for arm in settle end; do echo "COUNT $arm red $(cat /tmp/o/$arm-* | grep -cE "^test .*FAILED") ok $(cat /tmp/o/$arm-* | grep -cE "^test .*ok")"
+            for f in /tmp/o/$arm-*; do echo "$arm $(grep -cE '^test .*FAILED' $f) $(grep -h TRACE $f | head -2 | tr '\n' ' ')"; done; done
