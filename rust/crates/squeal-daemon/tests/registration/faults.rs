@@ -35,7 +35,7 @@ use squeal_engine::assembly::Write;
 use std::{
     fs,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
 };
@@ -324,12 +324,14 @@ fn peer_growth_after_hook_projection_forces_another_reconciliation() {
 }
 
 type Observed<K> = (String, bool, Option<K>, Option<u64>);
+/// It loads a file that only the peer's tree can have.
+const BY_TREE: &str = r#"import test from 'node:test';import path from 'node:path';
+    test('loads',async()=>{const name=path.basename(process.cwd()); await import('./'+name+'.mjs');});"#;
+
 fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     observe: fn(&Handle, bool) -> Observed<K>,
 ) {
-    let there = r#"import test from 'node:test';import path from 'node:path';
-    test('loads',async()=>{const name=path.basename(process.cwd()); await import('./'+name+'.mjs');});"#;
-    grown_by_peer(observe, there, true);
+    grown_by_peer(observe, BY_TREE, true);
     // A name that is nowhere here gives no other key (032-1220).
     let nowhere = r#"import test from 'node:test';import path from 'node:path';
     test('loads',async()=>{const name=path.basename(process.cwd());
@@ -337,74 +339,108 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     grown_by_peer(observe, nowhere, false);
 }
 
+/// A worktree with a current result, and a peer that has run nothing yet.
+struct Beside {
+    repo: Repo,
+    peer: std::path::PathBuf,
+    pool: Owners,
+    a: Handle,
+    armed: Arc<AtomicBool>,
+    fresh: mpsc::Receiver<()>,
+    resume: mpsc::Sender<()>,
+    kept: Arc<AtomicBool>,
+}
+
+impl Beside {
+    fn new(test: &str) -> Self {
+        let repo = Repo::live(test, false);
+        let peer = repo.linked();
+        let (mut pool, _) = single_slot(&repo);
+        let (pause, resume) = gate();
+        let (signal, fresh) = mpsc::channel();
+        let armed = Arc::new(AtomicBool::new(false));
+        let trigger = armed.clone();
+        let id = layout::worktree_id_for(&repo.root).unwrap();
+        let kept = Arc::new(AtomicBool::new(false));
+        let seen = kept.clone();
+        install(&mut pool, move |cut, j| {
+            if matches!(j.engine().pending(), Some((_, Write::Kept(..))))
+                && j.engine().worktree() == id
+            {
+                seen.store(true, Ordering::SeqCst);
+            }
+            if matches!(cut, Cut::Fresh)
+                && j.engine().worktree() == id
+                && trigger.swap(false, Ordering::SeqCst)
+            {
+                signal.send(()).unwrap();
+                pause();
+            }
+        });
+        let a = pool.start(settings(&repo.root)).unwrap();
+        settle(&a);
+        Self {
+            repo,
+            peer,
+            pool,
+            a,
+            armed,
+            fresh,
+            resume,
+            kept,
+        }
+    }
+
+    /// The reply of `a`, whose peer stores its first run between the projection and the last
+    /// check of it.
+    fn ask<T: Send + 'static>(&mut self, ask: impl FnOnce(&Handle) -> T + Send + 'static) -> T {
+        let stamp = self.repo.read(crate::inventory::stamp);
+        self.armed.store(true, Ordering::SeqCst);
+        let waiter = self.a.clone();
+        let reply = thread::spawn(move || ask(&waiter));
+        self.fresh.recv_timeout(Duration::from_secs(10)).unwrap();
+        // No engine step or ordinary sync between the peer write and our reply.
+        let b = self.pool.start(settings(&self.peer)).unwrap();
+        settle(&b);
+        let compact = self.a.status(false, end()).unwrap();
+        assert!(compact.detail.is_none());
+        let projected = self.a.projected_status(false, end()).unwrap();
+        assert!(projected.detail.is_none());
+        assert!(self.repo.read(crate::inventory::stamp) > stamp);
+        self.resume.send(()).unwrap();
+        let said = reply.join().unwrap();
+        b.retire(end()).unwrap();
+        said
+    }
+}
+
+fn settle(h: &Handle) {
+    wait(|| h.last().is_ok_and(|o| o.ready));
+    let file = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
+    h.request(vec![file], 2000, end()).unwrap();
+    wait(|| h.status(true, end()).unwrap().detail.unwrap().files[0].current);
+}
+
 fn grown_by_peer<K: Send + PartialEq + std::fmt::Debug + 'static>(
     observe: fn(&Handle, bool) -> Observed<K>,
     test: &str,
     other: bool,
 ) {
-    let repo = Repo::live(test, false);
-    let peer = repo.linked();
-    let (mut pool, _) = single_slot(&repo);
-    let (pause, resume) = gate();
-    let (signal, rx) = mpsc::channel();
-    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let trigger = armed.clone();
-    let id = layout::worktree_id_for(&repo.root).unwrap();
-    let kept = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen = kept.clone();
-    install(&mut pool, move |cut, j| {
-        if matches!(j.engine().pending(), Some((_, Write::Kept(..)))) && j.engine().worktree() == id
-        {
-            seen.store(true, Ordering::SeqCst);
-        }
-        if matches!(cut, Cut::Fresh)
-            && j.engine().worktree() == id
-            && trigger.swap(false, Ordering::SeqCst)
-        {
-            signal.send(()).unwrap();
-            pause();
-        }
-    });
-    let settle = |h: &Handle| {
-        wait(|| h.last().is_ok_and(|o| o.ready));
-        h.request(
-            vec![squeal_store::repos::TestFileRef::new("app", "x.test.mjs")],
-            2000,
-            end(),
-        )
-        .unwrap();
-        wait(|| h.status(true, end()).unwrap().detail.unwrap().files[0].current);
-    };
-    let a = pool.start(settings(&repo.root)).unwrap();
-    settle(&a);
-    let (key, current, history, growth) = observe(&a, false);
+    let mut beside = Beside::new(test);
+    let (key, current, history, growth) = observe(&beside.a, false);
     assert!(current && history.is_some());
-    let stamp = repo.read(crate::inventory::stamp);
-    armed.store(true, Ordering::SeqCst);
-    let waiter = a.clone();
-    let reply = thread::spawn(move || observe(&waiter, true));
-    rx.recv_timeout(Duration::from_secs(10)).unwrap();
-    // No engine step or ordinary sync between the peer write and our reply.
-    let b = pool.start(settings(&peer)).unwrap();
-    settle(&b);
-    let compact = a.status(false, end()).unwrap();
-    assert!(compact.detail.is_none());
-    assert!(a.projected_status(false, end()).unwrap().detail.is_none());
-    assert!(repo.read(crate::inventory::stamp) > stamp);
-    resume.send(()).unwrap();
-    let (new_key, current, new_history, new_growth) = reply.join().unwrap();
+    let (new_key, current, new_history, new_growth) = beside.ask(move |h| observe(h, true));
     if let Some(before) = growth {
-        let stamp = repo.read(crate::inventory::stamp);
+        let stamp = beside.repo.read(crate::inventory::stamp);
         assert!(stamp > before);
         assert_eq!(new_growth, Some(stamp));
     }
     assert_eq!(key != new_key, other);
     assert_eq!(current, !other);
-    assert_eq!(kept.load(Ordering::SeqCst), !other);
+    assert_eq!(beside.kept.load(Ordering::SeqCst), !other);
     assert_eq!(history, new_history);
-    a.retire(end()).unwrap();
-    b.retire(end()).unwrap();
-    let restarted = pool.start(settings(&repo.root)).unwrap();
+    beside.a.retire(end()).unwrap();
+    let restarted = beside.pool.start(settings(&beside.repo.root)).unwrap();
     assert_eq!(
         restarted
             .refresh(true, end())

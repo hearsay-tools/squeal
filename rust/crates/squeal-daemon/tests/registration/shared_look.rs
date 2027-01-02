@@ -73,3 +73,16 @@ fn a_comparison_answers_nobody_who_asked_after_it_began() {
     });
     assert!(!told.iter().any(|t| matches!(t, Ok(true))), "{told:?}");
 }
+
+/// Another worktree lets the imports grow between the projection and the last check of it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_comparison_that_a_peer_outdates_is_refused() {
+    let last = |h: &Handle| h.last_look(vec![NAME.into()], end()).map(|s| current(&s));
+    let mut beside = Beside::new(BY_TREE);
+    wait(|| last(&beside.a).is_ok_and(|current| current));
+    let said = beside.ask(last);
+    beside.a.retire(end()).unwrap();
+    let refused = matches!(&said, Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+    assert!(refused, "{said:?}");
+}
