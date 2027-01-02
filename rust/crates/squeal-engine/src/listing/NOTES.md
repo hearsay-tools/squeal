@@ -256,18 +256,27 @@ as does what the recorder does not know.
 | does anything in the folder itself or below, as long as no link there leads out of it | yes |
 | `mkdir` of a folder that stands, `mkdtemp` anywhere | yes |
 | reads or copies a file, asks with `exists`, `access` or `realpath`, loads a module | yes, anywhere |
-| `stat`, `lstat`, `fstat`, `readdir`, `opendir` of a folder that is not above it | yes |
+| `stat`, `lstat`, `fstat`, `readdir`, `opendir`, `cp` of a folder that is not above it | yes |
 | any of these of a folder above it, the worktree too, by any name or through a link, before or after | no: the names, the number of links or the times show it |
 | makes, writes, moves, links or removes anything elsewhere in the worktree (`latest`, `latest.txt`) | no: that can hold the name |
-| copies a folder with `cp`, except one in the folder itself, and there none with `dereference` | no: the row does not have the names and bytes that the copy brings |
 | `glob`, `watch`, and a function of `fs` that the recorder does not know | no |
 | starts a process or a thread, whatever that does | no |
 
 What Node itself asks of `stat` for a `realpath` or a `cp` counts for nothing. With these
-a test keeps its result: `fs.rm`, `fs.cp` of a file into the folder, `mkdirp`, `make-dir`, `rimraf`,
+a test keeps its result: `fs.rm`, `fs.cp` into the folder, `mkdirp`, `make-dir`, `rimraf`,
 `fs-jetpack`, and of `fs-extra` all but `copy` and `move` into the folder, which ask for
 the `stat` of each folder above it. `del` asks for that of the worktree, and `tmp` makes
 names that nobody here can tell from fixed ones.
+
+*A copied folder.* Node asks for what `fs.cp`, `cpSync` and `promises.cp` bring below `fs`, so
+the recorder lists the source itself (`copies`): each folder in it is listed and each file
+read, as if the test had done that, with a link's target only if the copy follows links.
+What the run made itself is left out. `openAsBlob` reads its file. A wrong pass of such a test
+that an older version has saved stays until an input of that test changes: `RECORDER_VERSION`
+is raised once, with the last beta before the stable release that changes what is recorded.
+Not seen: what `rename` moves with a folder that was there, and what a program copies
+(`cp -r`, `tar`). If such a test leaves its folder, it gets no result. If it cleans up, its
+pass stays after a change in the source, in 0.1.812 as well.
 
 No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
 `process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
