@@ -1,0 +1,41 @@
+name: Review 268 timing
+on: {push: {branches: [probe/review-268-timing]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  review:
+    strategy: {fail-fast: false, max-parallel: 4, matrix: {kind: [drop,unlisted], mode: [single,competing]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 11feca8f070a2c3bf547d218b6aaa466f64eb065
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: {ref: squeal--v0.1.812, persist-credentials: false, path: stable, sparse-checkout: plugins/claude-code}
+      - uses: actions/checkout@v4
+        with: {ref: squeal--v0.2.0-beta.267, persist-credentials: false, path: prev, sparse-checkout: plugins/claude-code}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          test "$(git -C prev rev-parse HEAD)" = 42c5c4bf2f27b14638229819ff1e3c0a6238b37d
+          test "$(git -C stable rev-parse HEAD)" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53231158796
+          pattern: pair-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR/bins/head" "$TMPDIR/bins/base"
+          sha256sum "$TMPDIR/bins/head" "$TMPDIR/bins/base"
+          "$TMPDIR/bins/head" --version
+          "$TMPDIR/bins/base" --version
+          python3 -u .github/timing.py ${{ matrix.kind }} ${{ matrix.mode }}
