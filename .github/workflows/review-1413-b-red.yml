@@ -37,6 +37,6 @@ jobs:
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
           set +e
           cargo test --locked -p squeal-engine --lib --test assembly -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/a; a=${PIPESTATUS[0]}
-          cargo test --locked -p squeal-cli --test run -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/b; b=${PIPESTATUS[0]}
+          cargo test --locked -p squeal-cli --test cli -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/b; b=${PIPESTATUS[0]}
           cargo test --locked -p squeal-daemon --lib -- --test-threads=3 walks packed 2>&1 | tee $RUNNER_TEMP/c; c=${PIPESTATUS[0]}
           echo "SUMMARY ${{ matrix.m }} engine=$a cli=$b daemon=$c"; grep -hE "^test .*FAILED|^test result|^error" $RUNNER_TEMP/{a,b,c} | sed 's/^/SUMMARY /'
