@@ -1,0 +1,53 @@
+name: Validate writer precondition
+on: {push: {branches: [probe/review-268-delta-hunt-controls]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HUNT_GROUPS: '1'
+  HUNT_BESIDE: '1'
+  HUNT_STEPS: '28'
+jobs:
+  check:
+    strategy: {fail-fast: false, matrix: {seed: [3725, 3722]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env: {HUNT_SEED: '${{ matrix.seed }}'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: c42d032e1d35367bbb154427602bb0d9b1d42e38, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile && pnpm run build
+          git diff --exit-code
+      - uses: actions/download-artifact@v4
+        if: matrix.seed == 3725
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53238858866
+          name: hunt-clean
+          path: ${{ runner.temp }}/hunt
+      - if: matrix.seed == 3722
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path('crates/squeal-daemon/tests/hunt/beside.rs')
+          t=f.read_text().replace('200 + r.below(500) as u64','{ let before=200 + r.below(500) as u64; eprintln!("WRITER pause {pause} before {before}"); before.max(350) }').replace('r.below(900) as u64','{ let after=r.below(900) as u64; eprintln!("WRITER after {after}"); after }')
+          f.write_text(t)
+          PY
+          git diff
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+      - working-directory: rust/crates/squeal-daemon
+        run: |
+          chmod +x "$RUNNER_TEMP/hunt/hunt"
+          "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture
