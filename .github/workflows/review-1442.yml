@@ -1,0 +1,49 @@
+name: Review 1442
+on: {push: {branches: [probe/review-1442-391-b]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/workflows}
+      - uses: actions/checkout@v4
+        with: {path: source, persist-credentials: false, ref: 567805364ccd1f45ffb7764754665e03b92628ea, fetch-depth: 2}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: source/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: source/.node-version}
+      - name: Environment
+        working-directory: source
+        run: |
+          git rev-parse HEAD; git cat-file -t e1b56858732e4823eefba8e5d677f53776ea4aa0
+          mkdir -m700 "$RUNNER_TEMP/r"
+          export TMPDIR="$RUNNER_TEMP/r"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          cd rust; rustup toolchain install
+      - name: Check stored results after step 27
+        working-directory: source
+        run: |
+          pnpm run build
+          export HUNT_LISTS=1 HUNT_SHADOW=1 HUNT_STEPS=28 HUNT_SEED=4
+          for sha in e1b56858732e4823eefba8e5d677f53776ea4aa0 567805364ccd1f45ffb7764754665e03b92628ea; do
+            git switch --detach "$sha"
+            git rev-parse HEAD; git status --short; test -z "$(git status --porcelain)"
+            cd rust
+            cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run
+            for i in 1 2; do
+              result=0
+              cargo test --locked -p squeal-daemon --features dev-harness --lib -- hunt::random_steps --exact --ignored --nocapture > "$TMPDIR/result" 2>&1 || result=$?
+              echo "sha=$sha run=$i code=$result"
+              grep -aE 'HUNT (FOUND|CLEAN)|test result:|step 27|panicked' "$TMPDIR/result" | cut -c1-350 || tail -25 "$TMPDIR/result"
+            done
+            cd ..
+            git status --short; git diff --exit-code; test -z "$(git status --porcelain)"
+          done
