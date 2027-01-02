@@ -1,0 +1,36 @@
+name: Review 1424 tests
+on:
+  push:
+    branches: [probe/review3-1424-r2obs]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['26.13.0', '22.19.0']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - run: pnpm install --frozen-lockfile && git fetch -q origin tag squeal--v0.1.812
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: 0.12.2}
+      - run: uv python install 3.10 3.13
+      - run: pnpm run build && git status --short && git diff --exit-code
+      - run: node --version && node_modules/.bin/vitest run test/runners/observe test/keys
+      - if: matrix.node == '26.13.0' && !cancelled()
+        run: |
+          R=src/runners/observe/recorder.cjs; J=src/runners/jest/runtime/observe-runtime.cjs
+          for m in lower second mark two former reset told proof; do
+            git checkout -q -- src plugins; python3 probe/mut.py $m $R $J || continue
+            pnpm run build > /dev/null 2>&1 || echo "$m: build failed"
+            echo "MUTANT $m"; node_modules/.bin/vitest run test/runners/observe/timed.test.ts test/runners/jest/time-names.test.ts test/runners/vitest/time-names.test.ts 2>&1 | grep -aE "^ *(×|FAIL|Tests|Test Files)|✗" | sort -u | head -30
+          done; true
