@@ -15,6 +15,7 @@ Head `1b24ba4f09f25216b9cbd382683503026ec7760a`, base `1d12f53e0c415cae38bbedbb6
 | A second test counts the folders that the first one leaves, by `readdir` and by `glob`, asked again after each new run of the first, after a restart, and with one more folder made while Squeal was stopped; also on `b1af41a6a6`; Vitest 5 and Jest | 240 answers, 0 wrong on both versions |
 | Lint, typecheck and build of the head ([53283220530](https://github.com/hearsay-tools/squeal/actions/runs/53283220530), job `checks`) | 0 errors, 28 warnings, tree clean |
 | 1401 on macOS 26 in the same run, 70 moves and swaps, Vitest 5 | 0 wrong passes, 0 other faults on the head and the base. The other scenes of that run failed by my own workflow and ran again |
+| 12 scenes of left folders and restarts on macOS 26, Vitest 5 and Jest ([53286052927](https://github.com/hearsay-tools/squeal/actions/runs/53286052927)) | as on Linux: the only steps wrong on the head and not on the base are those of the copied folder. Left folders keep their pass over restarts and a new worktree; a changed, added or aliased import while stopped is told. Stable gave no answer in this setup, so it is not compared here |
 | 20 edits with 8 worktrees, 3 rounds by turns on one machine ([53278601652](https://github.com/hearsay-tools/squeal/actions/runs/53278601652)) | see Cost; 20 of 20 answers right on every version |
 
 ## Blocker
@@ -95,3 +96,11 @@ The price: a `cpSync` with a `filter` that stays is not saved now. Its files are
 ## First look: the full repair, `10c35341e4`
 
 For the next beta. No full review; only the same 14 scenes ([53282904189](https://github.com/hearsay-tools/squeal/actions/runs/53282904189)) on Vitest 5, Vitest 4 and Jest. **0 wrong passes on all three**, also for copies that are cleaned up or lie in the temporary folder, where beta.268 and stable are wrong. The pass of a test with a folder copy is saved again with one run, and comes back without a new run when the source is put back. A copy through a link that the test makes itself is still not saved, as before. The code of this commit is not read here, and its cost for large folders is not measured here.
+
+## Not tested
+
+- `git clone` or `git worktree add` from the worktree into the left folder: my scene has no `.git` in the run by hand, so it proves nothing.
+- Packages that copy folders themselves, such as `fs-extra`; native addons and SQLite files in a left folder.
+- Containers, pytest, tests on a remote machine.
+- The memory of the daemon alone: only the sum of all processes was measured.
+- Stable on macOS. Vitest 3; Vitest 4 was used in its place.
