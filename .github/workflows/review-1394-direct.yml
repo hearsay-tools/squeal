@@ -1,0 +1,130 @@
+name: Review 1394 compare
+on:
+  push:
+    branches: ['probe/review-1394-305246cd-direct']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  focus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41f54cce8a1b18d56ac4d3caa26d7baed326b1b1
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) TMPDIR=$RUNNER_TEMP
+          rustup toolchain install
+          t=crates/squeal-engine/src/listing/subscription/rounds.rs
+          p=crates/squeal-engine/src/listing/restless.rs
+          tests(){
+          cat >> "$t" <<'RS'
+          #[test]
+          fn review_unignore() -> io::Result<()> {
+              let mut t = Tree::new("after-empty")?;
+              let root = t.dir.join("repo");
+              sh(&root, "mkdir a/out.dir; touch a/out.dir/first.tmp");
+              t.watch.request_reconcile();t.follow();
+              let dir = t.ledger.intern(b"a")?;
+              t.listing.hide(Some(dir));
+              t.watch.request_reconcile();t.follow();
+              println!("before {:?}",t.listing.synced.as_ref().unwrap().excluded);
+              sh(&root,"sleep 0.02; printf 'out/\n*.tmp\n' > .gitignore");
+              t.follow();
+              println!("after {:?}",t.listing.synced.as_ref().unwrap().excluded);
+              sh(&root, "sleep 0.02; echo x > a/out.dir/new.test.js");
+              let hints = t.hints();
+              println!("hint {:?}",hints);
+              assert!(hints.is_some_and(|h|h.reconcile||h.paths.iter().any(|p|p==Path::new("a/out.dir/new.test.js"))));
+              Ok(())
+          }
+          RS
+          }
+          tests
+          cat >> "$p" <<'RS'
+          #[cfg(test)]
+          impl Listing {
+              pub(in crate::listing) fn review_hide(&mut self, dir:Directory, now:u64) {
+                  let mut f=Folder::new(now);
+                  f.hidden=true;
+                  f.seen=now_read(&Root::open(&self.repo.root).unwrap(),"a").unwrap();
+                  self.restless.0.insert(dir,f);
+              }
+          }
+          RS
+          cat >> "$t" <<'RS'
+          fn review_tree(name:&str)->io::Result<(Tree,PathId)> {
+              let mut t=Tree::new(name)?;
+              let dir=t.ledger.intern(b"a")?;
+              t.listing.review_hide(Some(dir),1000);
+              Ok((t,dir))
+          }
+          #[test]
+          fn review_reader() -> io::Result<()> {
+              let (mut t,dir)=review_tree("reader")?;
+              sh(&t.dir.join("repo"),"touch a/new.tmp");
+              t.watch.request_reconcile();t.follow();
+              assert!(t.listing.restless.hides(Some(dir)));
+              assert!(!t.listing.view_of(&t.ledger,"a/").unwrap().listed(),"reader received listing");
+              assert!(!t.listing.whole(Some(dir)));
+              Ok(())
+          }
+          #[test]
+          fn review_release() -> io::Result<()> {
+              let (mut t,dir)=review_tree("release")?;
+              t.watch.request_reconcile();t.follow();
+              let found=t.listing.stand_still(&t.ledger,1250)?;
+              assert_eq!(found,vec![Some(dir)],"no look requested");
+              assert!(t.listing.restless.hides(Some(dir)),"freed before new listing");
+              Ok(())
+          }
+          #[test]
+          fn review_straddle() -> io::Result<()> {
+              let (mut t,dir)=review_tree("straddle")?;
+              t.watch.request_reconcile();t.follow();
+              assert!(t.listing.restless.hides(Some(dir)));
+              t.listing.set_frees(true);
+              let h=Hints{lost:None,reconcile:false,paths:vec![]};
+              let mut pass=t.listing.stage_attached(&mut t.ledger,&mut t.watch,&h,1180,wall())?;
+              t.listing.note_moves(&t.ledger,&mut pass,1245,(0,0,false),|_|false);
+              t.listing.accept(&mut t.ledger,pass)?;
+              let listed=t.listing.view_of(&t.ledger,"a/").unwrap().listed();
+              let hides=t.listing.restless.hides(Some(dir));
+              let due=t.listing.restless_due();
+              println!("listed {listed} hidden {hides} due {due}");
+              assert!(listed||hides,"forgot before it was listed");
+              Ok(())
+          }
+          RS
+          run(){ cargo test --locked -p squeal-engine --lib "$1" -- --test-threads=1 --nocapture; }
+          run review_ || true
+          sed -i '/still.push(dir);/i\                if folder.hidden { folder.free(now); continue; }' "$p"
+          run review_release || true
+          sed -i '/if folder.hidden { folder.free(now); continue; }/d;s/let shown = read.clone().filter(|_| free);/let shown = if free { read.clone() } else { self.0[\&dir].seen.clone() };/' "$p"
+          run review_reader || true
+          git restore -- "$p" "$t"
+          git checkout --detach 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
+          tests
+          sed -i '/t.listing.hide(Some(dir));/d' "$t"
+          run review_unignore
