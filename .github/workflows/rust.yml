@@ -7,6 +7,7 @@ on:
       start: {default: ""}
       marks: {default: ""}
       parts: {default: "none"}
+      adapter: {default: ""}
       filter: {default: "test_news ledger"}
       shards: {default: "registration boundary"}
 permissions: {contents: read, actions: read}
@@ -97,6 +98,19 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: rust
         run: cargo clippy --locked -p squeal-engine -p squeal-daemon -p squeal-cli --features squeal-daemon/dev-harness --all-targets -- -D warnings 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+      - name: The adapter
+        if: ${{ !cancelled() && inputs.adapter != '' }}
+        run: |
+          rc=0
+          pnpm run build > $RUNNER_TEMP/build 2>&1 || { rc=1; tail -30 $RUNNER_TEMP/build; }
+          git diff --stat; git diff --binary > $RUNNER_TEMP/bundles.patch
+          pnpm run typecheck || rc=1; pnpm run lint || rc=1
+          F="test/runners/vitest/shared-walk.test.ts $(git ls-files 'test/keys/*.test.ts')"
+          for n in $(command -v node) $FLOOR_NODE; do echo "=== adapter tests, $($n --version)"; PATH=$(dirname $n):$PATH pnpm exec vitest run $F > $RUNNER_TEMP/js 2>&1 || rc=1; grep -E "FAIL|Error:|✗|×|Tests |Test Files|expected|received" $RUNNER_TEMP/js | head -60; done
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.adapter != '' }}
+        with: {name: bundles, path: "${{ runner.temp }}/bundles.patch"}
       - name: Tests
         if: ${{ !cancelled() }}
         working-directory: rust
@@ -114,6 +128,9 @@ jobs:
           export L=14; M=crates/squeal-engine/src/assembly/shared_walks
           red() { n=$1; shift; git diff --stat -- crates | tail -1; git diff --quiet -- crates && { echo "NO MUTATION $n"; rc=1; }; t "MUTATION $n" "$@" && { echo "NOT RED $n"; rc=1; }; git checkout -q -- crates; }
           if [ -f crates/squeal-engine/tests/assembly/shared_walks/sampled.rs ]; then
+            sed -i 's/taken.doubted.insert(p.name.clone());//' $M/mod.rs; red "NO DOUBT" $E --test assembly -- $I shared_walks::only_here
+            sed -i 's/let print = print(tree, &walk, p);/let print = print(tree, \&walk, p);/; s/open.push(self.id(Ask::Near(path.to_owned())));//' $M/print.rs; red "NO NEAR NAMES" $E --test assembly -- $I shared_walks::only_here
+            sed -i 's/, &runs, &p.said/, \&p.said/' $M/mod.rs; red "ANY NODE" $E --lib -- shared_walks
             sed -i 's/files.iter().take(many)/files.iter().take(0)/' $M/confirm.rs; red "NO SAMPLE" $E --test assembly -- $I shared_walks::sampled
             sed -i '361s/unconfirmed.want_all();//' $M/confirm.rs; red "ONE THAT DIFFERS ALONE" $E --test assembly -- $I shared_walks::sampled
             sed -i 's/MANY.. => self.walks.unconfirmed.want_all(),/MANY.. => (),/; 156s/.*//' $M/confirm.rs; red "NOBODY WAITS" $E --test assembly -- $I shared_walks::sampled
