@@ -88,11 +88,11 @@ squeal(["stop"]); await wait(1500);
 // The forms with a hold differ in the wait without a name only.
 const holds = arm.endsWith("hold");
 const few = (all) => all.filter((what) => !holds || what === "all");
-for (const what of few(["named", "source", "all", "plain", "source"])) {
+for (const what of few(["named", "named", "source", "all", "plain", "source", "all"])) {
   await ask("restart", what);
   squeal(["stop"]); await wait(1500);
 }
-for (const what of few(["named"])) {
+for (const what of few(["named", "all"])) {
   put(TEST, testText(++broken));
   await ask("edit while stopped", what);
   squeal(["stop"]); await wait(1500);
