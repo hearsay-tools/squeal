@@ -1,0 +1,24 @@
+[
+{
+"name": "stop hook rate",
+"lines": "hooks.mjs route stop 12 401\nhooks.mjs route update 12 402\nhooks.mjs route stop 12 403\nhooks.mjs route update 12 404\nhooks.mjs route stop 12 405\nhooks.mjs route update 12 406\nhooks.mjs route stop 12 407\nhooks.mjs route update 12 408\nhooks.mjs route stop 12 409\nhooks.mjs route update 12 410\nhooks.mjs route stop 12 411\nhooks.mjs route update 12 412\nhooks.mjs route stop 12 413\nhooks.mjs route update 12 414"
+},
+{
+"name": "hooks large",
+"lines": "hooks.mjs edit update 600 415\nhooks.mjs same update 600 416\nhooks.mjs edit update 600 417\nhooks.mjs edit stop 600 418\nhooks.mjs setup update 600 419\nhooks.mjs edit kill 600 420\nhooks.mjs same update 600 421"
+},
+{
+"name": "moved and alone",
+"lines": "scene.mjs edit fail pass move solo 422\nscene.mjs branch fail pass move solo 423\nscene.mjs edit fail pass remake solo 424\nscene.mjs branch fail pass remake solo 425\nscene.mjs edit fail pass stop solo 426\nscene.mjs branch fail pass stop solo 427\nscene.mjs edit fail pass update solo 428\nscene.mjs branch fail pass update solo 429\nscene.mjs edit fail pass move solodir 430\nscene.mjs branch fail pass move solodir 431\nscene.mjs edit fail pass remake solodir 432\nscene.mjs branch fail pass remake solodir 433\nscene.mjs edit fail pass stop solodir 434\nscene.mjs branch fail pass stop solodir 435\nscene.mjs edit fail pass update solodir 436\nscene.mjs branch fail pass update solodir 437\nscene.mjs edit fail pass move none 438\nscene.mjs branch fail pass move none 439\nscene.mjs edit fail pass move none 440\nscene.mjs branch fail pass move none 441\nscene.mjs edit fail pass move none 442\nscene.mjs branch fail pass move none 443\nscene.mjs edit fail pass move none 444\nscene.mjs branch fail pass move none 445\nscene.mjs edit fail pass move none 446\nscene.mjs branch fail pass move none 447\nscene.mjs edit fail pass move none 448\nscene.mjs branch fail pass move none 449\nscene.mjs edit fail pass move none 450\nscene.mjs branch fail pass move none 451\nscene.mjs edit fail pass move none 452\nscene.mjs branch fail pass move none 453"
+},
+{
+"name": "mac moved",
+"os": "macos-15",
+"lines": "scene.mjs edit fail pass move none 454\nscene.mjs edit pass fail move none 455\nscene.mjs edit fail pass move none 456\nscene.mjs edit pass fail move none 457\nscene.mjs edit fail pass move none 458\nscene.mjs edit pass fail move none 459\nscene.mjs edit fail pass move none 460\nscene.mjs edit pass fail move none 461\nscene.mjs edit fail pass move none 462\nscene.mjs edit pass fail move none 463\nscene.mjs branch fail pass move none 464\nscene.mjs branch pass fail move none 465\nscene.mjs branch fail pass move none 466\nscene.mjs branch pass fail move none 467\nscene.mjs branch fail pass move none 468\nscene.mjs branch pass fail move none 469\nscene.mjs branch fail pass move none 470\nscene.mjs branch pass fail move none 471\nscene.mjs branch fail pass move none 472\nscene.mjs branch pass fail move none 473\nscene.mjs edit fail pass move solo 474\nscene.mjs edit fail pass move solo 475\nscene.mjs edit fail pass move solodir 476\nscene.mjs edit fail pass move solodir 477"
+},
+{
+"name": "mac hooks",
+"os": "macos-15",
+"lines": "hooks.mjs route stop 12 478\nhooks.mjs route update 12 479\nhooks.mjs route stop 12 478\nhooks.mjs route update 12 479\nhooks.mjs route stop 12 478\nhooks.mjs route update 12 479\nhooks.mjs edit update 400 480\nhooks.mjs same update 400 481\nhooks.mjs edit stop 400 482"
+}
+]
