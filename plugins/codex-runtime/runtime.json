@@ -164,7 +164,7 @@
       "mode": 420
     },
     "dist/observe/fs.cjs": {
-      "sha256": "cc100fa4991b343cfbe64058fc76bfe13628b3d2dd9424ab4b4318b5b2fde72a",
+      "sha256": "2a83142d56617e563ebfb5f279a29d91efabde15eac9da8a245c9a7b18daed58",
       "mode": 420
     },
     "dist/observe/preloads.cjs": {
