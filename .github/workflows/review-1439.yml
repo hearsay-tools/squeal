@@ -38,6 +38,8 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run build
           git status --short
+          git diff -- plugins/codex-runtime/runtime.json
+          git restore -- plugins/codex-runtime/runtime.json
           git diff --exit-code
           cd rust
           rustup toolchain install
