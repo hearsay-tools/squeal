@@ -72,8 +72,30 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [`${make} fs.mkdtempSync(d + "/u-"); fs.statSync(d);`, true],
     // Node asks for its own use, and the test gets no result.
     [`${make} await new Promise((r) => fs.realpath(d, r));`, true],
-    [`${make} await fs.promises.cp("src", d, { recursive: true });`, true],
-    [`${make} await new Promise((r) => fs.cp("src", d + "/b", { recursive: true }, r));`, true],
+    [`${make} await fs.promises.cp("src/a", d + "/a");`, true],
+    [`${make} await new Promise((r) => fs.cp("src/a", d + "/a", {}, r));`, true],
+    // A copy of a folder brings all that is in it, and the row does not have that.
+    [`${make} fs.cpSync("src", d + "/b", { recursive: true });`, undefined],
+    [`fs.cpSync("src", "src2", { recursive: true }); ${make}`, undefined],
+    [`${make} await fs.promises.cp("src", d, { recursive: true });`, undefined],
+    [
+      `${make} await new Promise((r) => fs.cp("src", d + "/b", { recursive: true }, r));`,
+      undefined,
+    ],
+    [`${make} fs.cpSync("src", d + "/b", { recursive: true, filter: () => true });`, undefined],
+    [`${make} fs.cpSync("linked/", d + "/b", { recursive: true });`, undefined],
+    [
+      `${make} fs.symlinkSync("../../../src", d + "/l"); fs.cpSync(d + "/l/", d + "/b", { recursive: true });`,
+      undefined,
+    ],
+    [
+      `${make} fs.mkdirSync(d + "/a"); fs.symlinkSync("../../../../src", d + "/a/l"); fs.cpSync(d + "/a", d + "/b", { recursive: true, dereference: true });`,
+      undefined,
+    ],
+    [
+      `${make} fs.mkdirSync(d + "/a/b", { recursive: true }); fs.cpSync(d + "/a", d + "/c", { recursive: true });`,
+      true,
+    ],
     // And for the test.
     [`${make} await promisify(fs.stat)("out/in");`, undefined],
     [
@@ -183,7 +205,7 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
         "src/a": "1",
       },
       "main.mjs",
-      { links: { link: "out/in" } },
+      { links: { link: "out/in", linked: "src", "src/l": "../main.mjs" } },
     );
     expect(seen.inputs[0]?.temporary).toContain(seen.stdout);
     expect(seen.inputs[0]?.unshown).toBe(unshown);
