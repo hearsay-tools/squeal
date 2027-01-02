@@ -1,0 +1,59 @@
+name: Probe 1394 line
+on: {push: {branches: ['probe/1394-line']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', GH_TOKEN: '${{ github.token }}', LINE: bc6f11afbded2e3a87c22a11cc11f62fdef90a10, STAMP: baef04f6c08b25139c650c8fd974e26a715f1b8c}
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: probe/1394-writer}
+      - uses: actions/download-artifact@v4
+        with: {name: packages, run-id: 53212185322, github-token: '${{ github.token }}', path: '${{ runner.temp }}/got'}
+      - run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/p"; mkdir "$p" "$RUNNER_TEMP/x"; tar -C "$RUNNER_TEMP/x" -xf "$RUNNER_TEMP/got/packages.tar"
+          cp -a "$RUNNER_TEMP/x/packages/beta" "$p/line"; "$p/line/bin/squeal" --version
+          git fetch -q --depth 1 origin "$LINE" "$STAMP" f4c7d60fffdebbb73ebe0e133e58d64423919616 8e9bcf1c19d65ed310f2ec36bb24e61fafc62443
+          rustup toolchain install 1>/dev/null 2>&1 || true
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          for x in small:8e9bcf1c19d65ed310f2ec36bb24e61fafc62443 whole:f4c7d60fffdebbb73ebe0e133e58d64423919616; do n=${x%%:*} at=${x#*:}
+            cp -a "$p/line" "$p/$n"; git worktree add -q "$RUNNER_TEMP/$n" "$at"
+            git diff "$LINE" "$STAMP" | git -C "$RUNNER_TEMP/$n" apply
+            (cd "$RUNNER_TEMP/$n/rust"; rustup toolchain install; cargo build --release --locked -p squeal-cli)
+            cp "$CARGO_TARGET_DIR/release/squeal" "$p/$n/bin/squeal"; [ "$("$p/$n/bin/squeal" --version)" = "$("$p/line/bin/squeal" --version)" ]
+          done
+          sha256sum "$p"/*/bin/squeal; tar -C "$p" -czf "$RUNNER_TEMP/p.tgz" .
+      - uses: actions/upload-artifact@v4
+        with: {name: packages-all, path: '${{ runner.temp }}/p.tgz', retention-days: 2, compression-level: 0}
+  writer:
+    needs: package
+    name: machine ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: {include: [{n: 1, order: line small whole}, {n: 2, order: whole line small}, {n: 3, order: small whole line}, {n: 4, order: whole small line}]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: probe/1394-writer}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'packages-*', path: '${{ runner.temp }}/got'}
+      - run: |
+          set -uo pipefail
+          lscpu | grep "Model name"; nproc
+          mkdir "$RUNNER_TEMP/p"; for a in "$RUNNER_TEMP"/got/*/p.tgz; do tar -C "$RUNNER_TEMP/p" -xzf "$a"; done; ls "$RUNNER_TEMP/p"; sha256sum "$RUNNER_TEMP"/p/*/bin/squeal
+          sed -i 's/watch(200)/watch(60)/g; s/"200000"/"60000"/' bench/d17/scenes.mjs
+          mkdir -p "$HOME/deps/writer" "$RUNNER_TEMP/out"; echo '{"name":"p","private":true}' > "$HOME/deps/writer/package.json"
+          (cd "$HOME/deps/writer" && npm install --silent --no-audit --no-fund vitest@5.0.3)
+          export D17_CGROUP=/sys/fs/cgroup/d17 ASK=yes
+          sudo mkdir -p "$D17_CGROUP/harness"; sudo chown -R "$(id -u):$(id -g)" "$D17_CGROUP"; echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
+          (while sleep 15; do grep -rhoaE --include='*.log' "a run or a runner was dropped: .*" "$RUNNER_TEMP" "$HOME" /tmp 2>/dev/null | sort | uniq -c > "$RUNNER_TEMP/dropped.new" && mv "$RUNNER_TEMP/dropped.new" "$RUNNER_TEMP/dropped.txt"; find "$RUNNER_TEMP" "$HOME" /tmp -path '*squeal*' -name '*.log' -newer "$RUNNER_TEMP/out" 2>/dev/null | head -5 > "$RUNNER_TEMP/logs.txt"; done) &
+          for arm in ${{ matrix.order }}; do
+            echo "== $arm"; : > "$RUNNER_TEMP/dropped.txt"
+            timeout 1500 node bench/d17/scenes.mjs beta "$RUNNER_TEMP/p/$arm" writer 1600 "$RUNNER_TEMP/out/$arm.json" || echo "ended with $?"
+            echo "DROPPED $arm:"; cat "$RUNNER_TEMP/dropped.txt"; echo "LOGS:"; cat "$RUNNER_TEMP/logs.txt"
+          done
