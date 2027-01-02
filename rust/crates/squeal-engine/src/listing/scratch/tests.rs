@@ -334,26 +334,32 @@ fn a_failed_pass_leaves_no_knowledge() {
     t.launch();
 }
 
+/// A folder that git ignores may have fewer entries than one of the project's own files
+/// (032-1423), and one that is too large leaves enough to the others.
 #[test]
 fn a_directory_too_costly_to_read_at_launch_proves_nothing() {
-    let new = [row("a", &[], &[], &["d.x/new", "src/new", "new"])];
-    let files: Vec<_> = (0..ENTRIES).map(|i| format!("d.x/{i}")).collect();
+    let new = [row("a", &[], &[], &["d.x/new", "src/new", "new", "b/new"])];
+    let files: Vec<_> = (0..ENTRIES)
+        .flat_map(|i| [format!("d.x/{i}"), format!("src/{i}")])
+        .collect();
     let files: Vec<_> = files.iter().map(String::as_str).collect();
     let t = Tree::new("wide", "*.x/\n", &files);
-    put(&t.root(), "src/f");
-    assert_eq!(
-        t.own(&t.launch(), &new),
-        ["a d.x/new", "a new", "a src/new"]
-    );
+    put(&t.root(), "b/f");
+    let launch = |total| t.listing.read_launch(total, None).unwrap().unwrap();
+    let all = ["a b/new", "a d.x/new", "a new", "a src/new"];
+    assert_eq!(t.own(&launch(TOTAL), &new), all);
     put(&t.root(), "d.x/one-more");
-    assert_eq!(t.own(&t.launch(), &new), ["a new", "a src/new"]);
-    // .gitignore, d.x and src, then nothing below them.
-    let launch = t.listing.read_launch(3, None).unwrap().unwrap();
-    assert_eq!(t.own(&launch, &new), ["a new"]);
-    assert!(
-        t.own(&t.listing.read_launch(2, None).unwrap().unwrap(), &new)
-            .is_empty()
-    );
+    put(&t.root(), "src/one-more");
+    let small = ["a b/new", "a new", "a src/new"];
+    assert_eq!(t.own(&launch(TOTAL), &new), small);
+    // Now more than half of what there is for all.
+    for i in 0..ENTRIES {
+        put(&t.root(), &format!("src/more-{i}"));
+    }
+    assert_eq!(t.own(&launch(4 * ENTRIES), &new), ["a b/new", "a new"]);
+    // The four names of the root, then nothing below them.
+    assert_eq!(t.own(&launch(4), &new), ["a new"]);
+    assert!(t.own(&launch(3), &new).is_empty());
 }
 
 #[test]
