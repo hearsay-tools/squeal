@@ -36,6 +36,9 @@ on:
         description: How many seeds at the same time
         type: string
         default: "20"
+      disturb:
+        type: boolean
+        default: false
       beside:
         description: Write in ignored folders beside the steps, and compare after the news alone
         type: boolean
@@ -61,6 +64,7 @@ env:
   MACHINE: ${{ inputs.machine }}
   HUNT_GROUPS: ${{ inputs.groups && '1' || '' }}
   HUNT_BESIDE: ${{ inputs.beside && '1' || '' }}
+  HUNT_DISTURB: ${{ inputs.disturb && '1' || '' }}
   HUNT_LISTS: ${{ inputs.lists && '1' || '' }}
 
 jobs:
@@ -81,7 +85,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = [{"build": "clean", "seed": str(n+14290)} for n in range(1, seeds + 1)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))

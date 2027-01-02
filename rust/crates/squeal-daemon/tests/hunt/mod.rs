@@ -33,6 +33,7 @@ use std::{
 use steps::{STEPS, Step};
 
 mod beside;
+mod disturb;
 mod extra;
 mod groups;
 mod known;
@@ -352,6 +353,7 @@ impl Hunt {
         for _ in 0..r.below(4) {
             self.trees[at].turn();
         }
+        if disturb::asked() && disturb::STEPS.contains(&step.name) { self.disturb(at); }
         let narrow = self.trees[at].look();
         self.count(format!(
             "{} {}",
@@ -433,6 +435,7 @@ fn random_steps() {
     let seed = number("HUNT_SEED", 1) as u64;
     let mut r = Random::seeded(seed);
     let mut h = Hunt::new(seed);
+    if disturb::asked() { h.disturb(0); h.check(0, "after the first writer", false); }
     let mut first = steps.clone();
     let bag: Vec<&Step> = steps
         .iter()
