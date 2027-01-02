@@ -1,0 +1,100 @@
+name: Review 1413 off1413
+on:
+  push:
+    branches: [probe/review-269-a-off1413]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: restart, seed: 319, ref: e0118c6254984cad09ad19956b314a61978683b2}
+          - {which: worktree, seed: 407, ref: e0118c6254984cad09ad19956b314a61978683b2}
+          - {which: marks, old: 1b24ba4f09f25216b9cbd382683503026ec7760a, ref: e0118c6254984cad09ad19956b314a61978683b2}
+          - {which: previous, old: 4dda60178d5971c2a4a24f14cf3bdd29312b2582, ref: e0118c6254984cad09ad19956b314a61978683b2}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/probe}
+      - uses: actions/checkout@v4
+        with: {path: source, persist-credentials: false, ref: '${{ matrix.ref }}'}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: source/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: source/.node-version}
+      - name: Clean checkout
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.ref }}'
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          cd rust && rustup toolchain install
+          git status --short; git diff --exit-code
+      - name: Build CLI
+        working-directory: source/rust
+        run: cargo build --locked -p squeal-cli --bin squeal
+      - uses: actions/checkout@v4
+        if: matrix.old
+        with: {path: old, persist-credentials: false, ref: '${{ matrix.old }}'}
+      - name: Build the earlier daemon for its own store
+        if: matrix.old
+        working-directory: old
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.old }}'
+          pnpm install --frozen-lockfile
+          cd rust && rustup toolchain install
+          cargo build --locked -p squeal-cli --bin squeal
+          echo "OLD=$PWD/target/debug/squeal" >> "$GITHUB_ENV"
+          git status --short; git diff --exit-code
+      - name: Replays
+        working-directory: source
+        run: |
+          echo "Node $(node -v)"
+          scenes='rates same alias-query const js-comes link-inside'
+          if [ -n "$OLD" ]; then scenes='rates same alias-query'; fi
+          failed=0
+          for scene in $scenes; do
+            python3 -u ../probe/.github/probe/off1413.py "$scene" '${{ matrix.which }}' || { echo "Check $scene"; failed=1; }
+          done
+          if [ '${{ matrix.which }}' = worktree ]; then
+            for scene in rates alias-query const js-comes link-inside; do
+              python3 -u ../probe/.github/probe/off1413.py "$scene" newcold || { echo "Check $scene newcold"; failed=1; }
+            done
+          fi
+          git status --short; git diff --exit-code
+          exit "$failed"
+      - name: Author test
+        if: always() && matrix.which == 'marks'
+        working-directory: source/rust
+        run: cargo test --locked -p squeal-cli --test cli -- run::shared_walks::named::a_new_file_that_takes_an_import_over_is_found_by_the_next_daemon --ignored --exact --test-threads=1
+      - name: Candidate checks
+        if: always() && matrix.which == 'previous'
+        working-directory: source
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short; git diff --exit-code
+      - name: Hunt
+        if: always() && matrix.seed
+        working-directory: source
+        run: |
+          pnpm run build
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+          cd crates/squeal-daemon
+          export HUNT_LISTS=1 HUNT_SHADOW=1 SQUEAL_NODE=$(command -v node) HUNT_STEPS=40 HUNT_SEED=${{ matrix.seed }}
+          set -o pipefail
+          "$program" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/said"
+          grep 'HUNT CLEAN' "$TMPDIR/said"
+          git status --short; git diff --exit-code
