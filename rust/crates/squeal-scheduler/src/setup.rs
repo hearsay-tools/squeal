@@ -3,10 +3,8 @@
 //! else is queued behind it does not try it again.
 use super::*;
 
-/// How often in a row a broken setup starts again for what changed during its
-/// last start. An edit made then must get its start, but the setup can write
-/// files itself, and would start itself for ever.
-const CATCH_UPS: u8 = 3;
+/// Project and check.
+pub(super) type Setup = (u32, Option<u32>);
 
 /// What a run said of the setups of its projects.
 pub(super) struct Setups {
@@ -64,13 +62,18 @@ impl Scheduler {
             {
                 e.end_rest();
             }
-        }
-        for &project in &said.started {
-            self.broken.remove(&(project, group));
-            self.caught_up.remove(&project);
+            // Its project can also have no setup at all.
+            let told = e.phase == Phase::Settled && f.selected.contains_key(id);
+            if told || said.started.contains(&id.project) {
+                self.works.insert((id.project, group));
+            }
         }
         for &project in &said.failed {
-            self.broken.insert((project, group));
+            // What took this one away can have taken the others too.
+            if self.works.remove(&(project, group)) {
+                self.works.clear();
+            }
+            self.marked |= self.changes != f.changes;
         }
     }
 
@@ -81,61 +84,50 @@ impl Scheduler {
         held.filter(|(_, e)| !e.work.second).map(|(&id, _)| id)
     }
 
-    /// All that changed while it ran gets one start together. After `end_setups`, for a run that says nothing of its setups too.
-    pub(super) fn catch_up_setups(&mut self, f: &Flight) {
-        if self.changes == f.changes {
+    /// The files changed. `sure`: after the last broken setup ended. Each broken
+    /// setup gets a start. But a setup can write files before it fails, so what
+    /// changes while one may do so sets only a mark.
+    pub(super) fn change_setups(&mut self, sure: bool) {
+        self.changes += 1;
+        if sure && !self.may_fail() {
+            self.second.clear();
+            self.marked = false;
+            self.retry_setups();
+        } else {
+            self.marked = true;
+            self.second_start();
+        }
+    }
+
+    /// One more start for all that changed during the starts before it. What
+    /// changes during this one brings no third: that would go on for ever.
+    pub(super) fn second_start(&mut self) {
+        if !self.marked || self.may_fail() {
             return;
         }
-        let projects: BTreeSet<u32> = f.tier.files.iter().map(|id| id.project).collect();
-        for project in projects {
-            let failed = (f.setups.as_ref()).is_some_and(|s| s.failed.contains(&project));
-            if !failed || self.catches_up(project) {
-                self.retry_setups(|p| p == project);
-            }
-        }
+        self.marked = false;
+        let again = self.retry_setups();
+        self.second.extend(again);
     }
 
-    fn catches_up(&mut self, project: u32) -> bool {
-        let starts = self.caught_up.entry(project).or_default();
-        *starts = starts.saturating_add(1);
-        *starts <= CATCH_UPS
+    /// Is there a run whose setup has not worked the last time?
+    fn may_fail(&self) -> bool {
+        let mut runs = self.flights.values().chain(self.waiting.values());
+        runs.any(|f| {
+            let mut of = f.tier.files.iter().map(|id| (id.project, f.group()));
+            of.any(|of| !self.works.contains(&of))
+        })
     }
 
-    /// The files changed, so each broken setup gets one more start. While one
-    /// runs, the change can be its own, and waits for its end.
-    pub(super) fn change_setups(&mut self) {
-        self.changes += 1;
-        let runs = self.broken_runs();
-        self.caught_up.retain(|p, _| runs.contains(p));
-        self.retry_setups(|p| !runs.contains(&p));
-    }
-
-    /// Projects with an open run whose setup failed the last time.
-    fn broken_runs(&self) -> BTreeSet<u32> {
-        (self.flights.values().chain(self.waiting.values()))
-            .flat_map(|f| f.tier.files.iter().map(|id| (id.project, f.group())))
-            .filter(|of| self.broken.contains(of))
-            .map(|(project, _)| project)
-            .collect()
-    }
-
-    /// As if the revision had come before the end of that run.
-    pub(super) fn change_late(&mut self) {
-        self.changes += 1;
-        let runs = self.broken_runs();
-        let broken: BTreeSet<u32> = self.broken.iter().map(|&(project, _)| project).collect();
-        for project in broken.difference(&runs) {
-            if self.catches_up(*project) {
-                self.retry_setups(|p| p == *project);
-            }
-        }
-    }
-
-    fn retry_setups(&mut self, of: impl Fn(u32) -> bool) {
+    fn retry_setups(&mut self) -> BTreeSet<Setup> {
+        let mut again = BTreeSet::new();
         for (id, e) in &mut self.files {
-            if e.blocked() && of(id.project) {
+            let of = (id.project, e.work.group);
+            if e.blocked() && !self.second.contains(&of) {
                 e.end_rest();
+                again.insert(of);
             }
         }
+        again
     }
 }

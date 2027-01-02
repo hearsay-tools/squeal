@@ -3,6 +3,9 @@
 use squeal_scheduler::*;
 use std::collections::BTreeSet;
 
+#[path = "setup/two.rs"]
+mod two;
+
 const FAST: Option<u32> = None;
 
 fn id(n: u32) -> FileId {
@@ -80,57 +83,45 @@ fn changes_during_a_start_get_one_start_together() {
         let tier = next(&mut s, now).unwrap();
         (1..6).for_each(|n| s.note_revision(now + n));
         fails(&mut s, &tier);
-        // An edit during that start counts as well. But it can be the setup
-        // that writes a file each time, so this ends.
-        for n in 1..4 {
-            let tier = next(&mut s, now + 10 * n).expect("for the last state");
-            s.note_revision(now + 10 * n + 1);
-            fails(&mut s, &tier);
-        }
+        let tier = next(&mut s, now + 10).expect("for the last state");
+        // It can be the setup that writes a file each time, so this ends.
+        s.note_revision(now + 11);
+        fails(&mut s, &tier);
         assert_eq!(next(&mut s, now + 50), None);
         s.note_revision(now + 60);
     }
 }
 
-/// Each writes a file while the other one runs or waits.
+/// It worked before, so nobody waited for it. The edit during it still counts.
 #[test]
-fn two_broken_setups_that_write_files_do_not_start_each_other() {
-    let mut s = Scheduler::new(Policy::new(2, 2, None));
-    s.configure_group(1, Group::slow(Moment::Edit { quiet_ms: 0 }, 2));
-    s.enqueue(0, work(4, Some(1)), Origin::Edit);
-    let (mut open, mut starts, mut most) = (Vec::<Tier>::new(), 0, 0);
-    for now in 1..200 {
-        if let Some(tier) = next(&mut s, now) {
-            s.note_revision(now);
-            open.push(tier);
-            starts += 1;
-            if starts == 1 {
-                (0..2).for_each(|n| s.enqueue(now, work(n, FAST), Origin::Edit));
-            }
-        }
-        most = most.max(open.len());
-        if now % 3 == 0 && !open.is_empty() {
-            fails(&mut s, &open.remove(0));
-        }
-    }
-    assert_eq!(most, 2, "they never ran beside each other");
-    assert!(starts <= 6, "{starts}");
-    assert!(open.is_empty());
-    // And the next change brings every file back.
-    s.note_revision(300);
-    assert_eq!(queued(&s), [0, 1, 4]);
-}
-
-/// A long run that works holds up no broken one.
-#[test]
-fn a_change_during_a_run_that_works_frees_the_files_at_once() {
+fn an_edit_during_the_start_that_breaks_gets_a_start() {
     let mut s = scheduler();
     s.enqueue(0, work(0, FAST), Origin::Edit);
     let tier = next(&mut s, 1).unwrap();
+    passes(&mut s, &tier, false);
+    let mut edited = work(0, FAST);
+    edited.key = "new".into();
+    s.enqueue(1, edited, Origin::Edit);
+    let tier = next(&mut s, 2).unwrap();
+    s.note_revision(3);
     fails(&mut s, &tier);
-    s.enqueue(2, work(1, Some(1)), Origin::Edit);
+    assert_eq!(queued(&s), [0]);
+}
+
+/// A long run holds up no broken one. Its setup worked, or it has none.
+#[test]
+fn a_change_during_a_run_that_works_frees_the_files_at_once() {
+    let mut s = scheduler();
+    s.enqueue(0, work(101, Some(1)), Origin::Edit);
+    let tier = next(&mut s, 0).unwrap();
+    s.note_setups(tier.id, BTreeSet::new(), BTreeSet::new(), true);
+    assert!(s.finish(tier.id, End::Completed, [(id(101), Report::Accepted)]));
+    s.enqueue(0, work(0, FAST), Origin::Edit);
+    let tier = next(&mut s, 1).unwrap();
+    fails(&mut s, &tier);
+    s.enqueue(2, work(102, Some(1)), Origin::Edit);
     let long = next(&mut s, 2).unwrap();
-    assert_eq!(long.files, [id(1)]);
+    assert_eq!(long.files, [id(102)]);
     s.note_revision(3);
     assert_eq!(queued(&s), [0]);
 }
@@ -149,7 +140,7 @@ fn what_a_broken_setup_wrote_does_not_start_it_for_ever() {
                 s.note_late_revision(now);
             }
         }
-        assert_eq!(starts, 4);
+        assert_eq!(starts, 2);
         s.note_revision(round * 100 + 60);
         assert_eq!(queued(&s), [0, 1, 2, 3]);
     }

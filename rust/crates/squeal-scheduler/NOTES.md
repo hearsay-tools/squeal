@@ -180,11 +180,16 @@ the project are `Unknown` with `Rest::Setup`. No time ends that.
 - `held_by_setup`: after a failed run the engine settles those of them that
   have a result at their present key (`settle_held`). Else a forced run that did
   not start would leave a pass in the store that no count agrees with.
-- Revisions during such a run get one start together, after it. So do those
-  during that start, up to `CATCH_UPS` in a row: the setup can write files, and
-  two broken ones would start each other.
+- A setup can write files before it fails, and then starts itself, or another
+  broken one, for ever. So only a revision while no setup may fail is sure, and
+  gives each broken setup a start. Any other sets one mark (`marked`). After the
+  last of those runs the mark gives each one more start (`second`), and what
+  comes during that one gives none. Two starts at most for each sure revision.
+- A run may fail if its setup has not worked the last time, or not yet
+  (`works`). If one that worked breaks, no other one counts as working.
 - `note_late_revision` is for a revision that the engine hears of after the
   run, all of it written before its end (`squeal-engine`, `run/setups.rs`).
+  It is not sure.
 - A setup that works brings the project's other files back. Only a process that
   this run started proves that for another check.
 - The failed setup of a check does not hold up the tests outside the checks.

@@ -292,6 +292,8 @@ mod beside_hung;
 mod beyond_boundary;
 #[path = "assembly/broken_setup.rs"]
 mod broken_setup;
+#[path = "assembly/broken_setups.rs"]
+mod broken_setups;
 #[path = "assembly/cancel.rs"]
 mod cancel;
 #[path = "assembly/edit_first.rs"]

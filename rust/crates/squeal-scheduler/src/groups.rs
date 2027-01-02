@@ -134,14 +134,14 @@ impl Scheduler {
     pub fn note_revision(&mut self, at: u64) {
         self.revision_at = Some(at);
         self.note_edit();
-        self.change_setups();
+        self.change_setups(true);
     }
 
     /// A revision that was made before the last broken setup ended.
     pub fn note_late_revision(&mut self, at: u64) {
         self.revision_at = Some(at);
         self.note_edit();
-        self.change_late();
+        self.change_setups(false);
     }
 
     /// A narrow explicit ask. A re-key invalidates it.
