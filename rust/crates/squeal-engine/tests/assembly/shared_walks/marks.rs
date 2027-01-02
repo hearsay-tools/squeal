@@ -119,6 +119,37 @@ fn a_list_that_changed_in_the_store_is_found() {
     assert_eq!(again, keys);
 }
 
+/// What a status reads meanwhile (032-1425): a list that counted as confirmed does
+/// not any more, and the number that moves with it says so.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_confirmed_list_that_turns_back_is_told() {
+    let (t, store) = (worktree("marks-back"), Arc::new(Store::default()));
+    ended(&t, &store);
+    for (_, _, walk) in store.rows.lock().unwrap().iter_mut() {
+        if walk.test_file.path == "t0.test.mjs" {
+            let modules = walk.imports.as_mut().unwrap();
+            modules.retain(|i| &*i.path != "src/all.mjs");
+        }
+    }
+    let (mut e, _) = start(&t, Some(&store));
+    let mut seen = vec![];
+    until_in(30, || {
+        pump(&mut e, 0);
+        let c = e.control();
+        let now = (c.unconfirmed, c.walks_taken);
+        if c.ready && seen.last() != Some(&now) {
+            seen.push(now);
+        }
+        seen.len() > 1 && now.0 == 0
+    });
+    e.shutdown().unwrap();
+    let back = seen.windows(2).find(|w| w[1].0 > w[0].0);
+    let back = back.unwrap_or_else(|| panic!("{seen:?}"));
+    assert_eq!(back[0].0, 1, "{seen:?}");
+    assert!(back[1].1 > back[0].1, "{seen:?}");
+}
+
 /// Two worktrees that nothing we compare tells apart: the second one has put its
 /// lists in the place of those that the first one made.
 #[test]
