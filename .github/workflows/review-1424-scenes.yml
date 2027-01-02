@@ -1,0 +1,62 @@
+name: Review 1424 scenes
+on:
+  push:
+    branches: [probe/review3-1424-r2]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  scenes:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        which: [head, base]
+        part: [all]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        if: matrix.which != 'stable'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile
+      - name: The program
+        run: |
+          W=${{ matrix.which }}; T="$RUNNER_TEMP/r2"; mkdir -m 700 "$T"
+          { echo "TMPDIR=$T"; echo "NODEBIN=$(dirname "$(which node)")"; echo "ROOT=$PWD"; } >> "$GITHUB_ENV"
+          cp probe/scene.py "$T/scene.py"
+          mkdir "$T/extra"; (cd "$T/extra" && echo '{}' > package.json && npm install --ignore-scripts --no-audit --no-fund --before=2026-12-01 jest@30 jsdom happy-dom)
+          put() { C=$(git rev-parse "$2^{commit}"); echo "$1 is $C"; mkdir "$T/$1-src"; git archive "$C" | tar -x -C "$T/$1-src"; }
+          build() { git checkout -q "$C" -- rust plugins && (cd rust && rustup toolchain install && cargo build --locked -p squeal-cli) && cp rust/target/debug/squeal "$T/$1"; }
+          if [ $W = head ]; then put head 706f5a901f1c4fa386932ab86bea690490d8bfb5; build head
+          else put stable squeal--v0.1.812; put old b22b772572c99a0346518d30d4695fb507a4b1ec; build old; put base 1b24ba4f09; build base; fi
+      - if: matrix.which == 'head'
+        run: |
+          s() { python3 "$TMPDIR/scene.py" head "$@"; }
+          s jest w z & s vitest w z & wait; s vitest4 w z
+          s jest core new j & s vitest p y & wait
+          s vitest core new & s vitest4 T-gain T-gaincov T-threadsgain T-edit T-stay T-tree2 T-rmparent T-minute T-minuterec T-make-rec T-make-prom T-make-cb T-fakereal p & wait
+      - if: matrix.which == 'base'
+        run: |
+          s() { python3 "$TMPDIR/scene.py" "$@"; }
+          B="T-minute T-minuterec J-gsenv J-p-exec J-p-tear J-p-sqlite z"
+          s old jest $B & s old vitest $B & s old vitest4 $B & wait
+          s base jest $B w & s base vitest $B w & wait; s base vitest4 w
+          s stable jest w & s stable vitest w & wait
+          s base vitest T-gain P-gaintop; s base jest T-gain J-p-gaintop
