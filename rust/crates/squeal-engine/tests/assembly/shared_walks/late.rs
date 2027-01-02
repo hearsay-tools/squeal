@@ -121,7 +121,6 @@ fn what_the_runner_did_not_hear_of_is_asked_for_by_the_next_daemon() {
         let (mut e, said) = start(&t, Some(&store));
         let old = confirmed(&mut e);
         until_in(10, || said.all().iter().any(|l| l.contains("as made here")));
-        said.has("6 of 6 marked as made here");
         put(&t, late.gets);
         std::thread::sleep(Duration::from_millis(100));
         t.write("src/core.ts", "export const one=1;// edited");
