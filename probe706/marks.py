@@ -21,5 +21,6 @@ for f in sys.argv[1:]:
             whole = s['whole'] - z['whole']
             io = {k: (s['io'].get(k, 0) - z['io'].get(k, 0)) / 1e6 for k in ('syscr', 'rchar', 'syscw', 'wchar')}
             print(f"  reads {io['syscr']:.3f} M of {io['rchar']:.0f} MB, writes {io['syscw']:.3f} M of {io['wchar']:.0f} MB")
-            print(f"{scene} {m['what']:10} {m['at'] - a['at']:6.1f} s | daemon {whole:6.1f}, children {s['children'] - z['children']:6.1f}"
+            every = s.get('all', 0) - z.get('all', 0)
+            print(f"{scene} {m['what']:10} {m['at'] - a['at']:6.1f} s | ALL {every:6.1f} = daemon {whole:6.1f} + rest {every - whole:6.1f} | processes {s.get('processes')}, children {s['children'] - z['children']:6.1f}"
                   f" | engines alive {engines:5.1f}, all threads alive {sum(d.values()):6.1f} | {top}")

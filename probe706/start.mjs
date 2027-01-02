@@ -103,28 +103,28 @@ function about(step) {
   for (const line of slow.slice(-2)) kit.note(line.slice(0, 300));
 }
 
-/** Processor time so far: the daemon, its children (reaped and alive), and its living threads by name. */
-function spent() {
+/** The last look at each daemon and store process, also of those that ended: stable has a daemon per worktree. */
+const roots = new Map();
+const ROOT = /--serve-live-inherited| daemon @|^squeal \S+ (store|check) |store-process/;
+
+function processes() {
   const all = new Map();
   for (const p of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
     try {
       const text = readFileSync(`/proc/${p}/stat`, "utf8");
       const rest = text.slice(text.lastIndexOf(")") + 2).split(" ").map(Number);
       const line = readFileSync(`/proc/${p}/cmdline`, "utf8").replaceAll("\0", " ");
-      all.set(Number(p), { parent: rest[1], own: (rest[11] + rest[12]) / 100, reaped: (rest[13] + rest[14]) / 100, line });
+      const own = (rest[11] + rest[12]) / 100;
+      const reaped = (rest[13] + rest[14]) / 100;
+      all.set(Number(p), { parent: rest[1], own, reaped, born: rest[19], root: ROOT.test(line), line });
     } catch {
       // it ended
     }
   }
-  const found = [...all].find(([, p]) => p.line.includes("--serve-live-inherited") || / daemon @/.test(p.line));
-  if (!found) return null;
-  const [pid, daemon] = found;
-  const below = (p) => {
-    for (let at = all.get(p), n = 0; at && n < 20; at = all.get(at.parent), n++) if (at.parent === pid) return true;
-    return false;
-  };
-  let children = daemon.reaped;
-  for (const [p, of] of all) if (below(p)) children += of.own + of.reaped;
+  return all;
+}
+
+function threadsOf(pid) {
   const threads = {};
   for (const t of readdirSync(`/proc/${pid}/task`)) {
     try {
@@ -136,16 +136,42 @@ function spent() {
       // it ended
     }
   }
-  const io = {};
-  try {
-    for (const line of readFileSync(`/proc/${pid}/io`, "utf8").split("\n")) {
-      const [name, n] = line.split(": ");
-      if (name) io[name] = Number(n);
+  return threads;
+}
+
+function ioOf(pid) {
+  const lines = readFileSync(`/proc/${pid}/io`, "utf8").trim().split("\n");
+  return Object.fromEntries(lines.map((l) => l.split(": ")).map(([name, n]) => [name, Number(n)]));
+}
+
+/** Processor time so far of every daemon and store process, and of what they started (reaped and alive). */
+function spent() {
+  const all = processes();
+  for (const [pid, of] of all) {
+    if (!of.root) continue;
+    const seen = { line: of.line.slice(0, 90), whole: of.own, children: of.reaped, threads: {}, io: {} };
+    for (const [p, below] of all) {
+      if (p === pid || below.root) continue;
+      let at = below;
+      for (let n = 0; at && !at.root && at.parent !== pid && n < 20; n++) at = all.get(at.parent);
+      if (at && !at.root && at.parent === pid) seen.children += below.own + below.reaped;
     }
-  } catch {
-    // it ended
+    try {
+      seen.threads = threadsOf(pid);
+      seen.io = ioOf(pid);
+    } catch {
+      // it ended
+    }
+    roots.set(`${pid} ${of.born}`, seen);
   }
-  return { pid, whole: daemon.own, children, threads, io };
+  const sum = { pid: 0, processes: roots.size, all: kit.meter.seconds(), whole: 0, children: 0, threads: {}, io: {} };
+  for (const seen of roots.values()) {
+    sum.whole += seen.whole;
+    sum.children += seen.children;
+    for (const kind of ["threads", "io"])
+      for (const [name, n] of Object.entries(seen[kind])) sum[kind][name] = (sum[kind][name] ?? 0) + n;
+  }
+  return sum;
 }
 
 const mark = (scene, what) =>
@@ -181,6 +207,7 @@ async function scene(name, began, withHooks) {
     if (k % 5 === 0) mark(n, "on the way");
   }
   mark(n, "calm");
+  for (const [id, r] of roots) kit.note(`${n}: process ${id}: ${r.whole.toFixed(1)} + ${r.children.toFixed(1)} s, ${r.line}`);
   if (perf) {
     execFileSync("sudo", ["pkill", "-INT", "perf"]);
     await new Promise((end) => perf.on("close", end));
