@@ -32,9 +32,11 @@ mod words;
 pub(super) const GIT: &str = r#"#!/bin/sh
 umask 077
 while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done
-if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
-if [ -e "$0.crawl" ]; then /bin/sleep 0.9; fi
-if [ -e "$0.slower" ]; then /bin/sleep 0.35; fi
+case "$*" in *get-regexp*) ;; *) # the settings are one small file (032-1422)
+    if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
+    if [ -e "$0.crawl" ]; then /bin/sleep 0.9; fi
+    if [ -e "$0.slower" ]; then /bin/sleep 0.35; fi
+esac
 if [ -e "$0.armed" ]; then
     echo call >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
@@ -317,10 +319,11 @@ impl Pair {
 }
 
 const BUDGET: Duration = Duration::from_millis(1800);
-/// Git calls of one read: its publication's comparison, then its recheck. A
+/// Git calls of one read: its publication's comparison, then its recheck, each
+/// with the settings, the status and the ignored names (032-1422). A
 /// tool or prompt hook without an edit makes the second only (032-691), and so
 /// does the first read of a start (032-1018).
-const READ: usize = 4;
+const READ: usize = 6;
 const FIRST: usize = READ / 2;
 /// More than fit into `BUDGET`.
 const READS: usize = 64;
@@ -389,7 +392,7 @@ fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() 
     // Its key leaves the target's and returns, so every recheck sees a move.
     let (reply, took) = p.run(&hook, &held, |n| {
         published += 1;
-        p.publish(if n % 8 == 1 { n } else { 0 })
+        p.publish(if n % (2 * READ) == 1 { n } else { 0 })
     });
     assert!(reply.is_err(), "{published} publications in {took:?}");
     assert!(took < BUDGET + Duration::from_millis(50), "{took:?}");
@@ -442,8 +445,8 @@ fn results_that_catch_up_with_the_publication_are_read_again() {
     };
     set("fail");
     // The first read ends at its projection, without a call, and the second
-    // at its own, two calls in.
-    let (reply, _) = p.run(&hook, &[3], |_| set("pass"));
+    // at its own, one comparison in.
+    let (reply, _) = p.run(&hook, &[FIRST + 1], |_| set("pass"));
     let (_, text) = told(reply.unwrap());
     // The rewrite moved the states marker, so the seed is not confirmed.
     assert!(text.contains(RECORDED), "{text}");

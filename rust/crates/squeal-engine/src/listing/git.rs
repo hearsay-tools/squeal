@@ -270,6 +270,10 @@ impl super::Listing {
         same.then(|| (raw.clone(), shut.clone()))
     }
 
+    /// `settings`: read before this, or None for a comparison of a hook or a wait
+    /// that did not read them. `known` and `known_paths` ask for those of today
+    /// themselves, so only one that finds something reads them, after it, for the
+    /// listing that follows.
     fn ask(
         &self,
         ledger: &mut Ledger,
@@ -277,6 +281,7 @@ impl super::Listing {
         settings: Option<Settings>,
     ) -> io::Result<(Status, Arc<Membership>)> {
         let before = index(&self.repo.root);
+        let compares = settings.is_none() && self.repo.deadline.is_some();
         // A look that may leave out a folder that moves is no proof for later.
         let keeps = self.reads_names.get() && !self.moving;
         let answer = self.repo.tree()?.raw_status(self.moving)?;
@@ -289,7 +294,7 @@ impl super::Listing {
                 && before.is_some()
                 && old.index == before
                 && old.lists == lists
-                && old.settings == settings
+                && (compares || old.settings == settings)
                 && old.status == raw
                 && old.closed == closed
                 && index(&self.repo.root) == before
@@ -343,6 +348,12 @@ impl super::Listing {
             Listed::Known(Arc::new(paths), shut)
         } else {
             Listed::Unclear
+        };
+        let settings = if compares {
+            let old = self.membership.as_ref().and_then(|m| m.settings.clone());
+            old.filter(|old| self.repo.settings().ok().flatten().as_ref() == Some(old))
+        } else {
+            settings
         };
         Ok((
             status,

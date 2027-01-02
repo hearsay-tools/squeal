@@ -10,7 +10,8 @@ use super::*;
 use crate::listing::{inspect::Root, split::Threads};
 use folders::{Folder, is_old, look, read};
 use std::{
-    collections::HashMap, ffi::OsStr, hash::RandomState, os::unix::ffi::OsStrExt, time::SystemTime,
+    collections::HashMap, ffi::OsStr, hash::RandomState, os::unix::ffi::OsStrExt,
+    panic::resume_unwind, time::SystemTime,
 };
 mod agrees;
 mod folders;
@@ -22,6 +23,8 @@ pub(in crate::listing) struct Kept {
     then: Option<(Arc<Membership>, Vec<u8>)>,
     /// With this index the folders hold something that this does not judge.
     refused: Option<Index>,
+    /// The settings of the last look were not `plain`.
+    odd: bool,
     hasher: RandomState,
     /// As they were before git's answer, or since the last look.
     folders: HashMap<Box<Path>, Folder>,
@@ -70,6 +73,7 @@ impl Kept {
         Self {
             then: None,
             refused: None,
+            odd: false,
             hasher: RandomState::new(),
             folders: HashMap::new(),
             confirmed: false,
@@ -201,15 +205,7 @@ impl Kept {
     }
 }
 
-/// Read at the start of a look, and by tests once more at its end.
-type Base = (Option<Index>, Option<IgnoreLists>, Option<Settings>);
-
 impl crate::listing::Listing {
-    fn base(&self) -> io::Result<Base> {
-        let root = &self.repo.root;
-        Ok((index(root), self.ignore_lists(), self.repo.settings()?))
-    }
-
     /// What `git status` says, or would say: from its last answer and a new one
     /// about the tracked files alone.
     pub(in crate::listing) fn membership(
@@ -220,26 +216,34 @@ impl crate::listing::Listing {
             return Ok(known);
         }
         self.git_looks.set(self.git_looks.get() + 1);
-        let (start, base) = (now(), self.base()?);
-        let (here, lists, settings) = base.clone();
+        let (start, here, lists) = (now(), index(&self.repo.root), self.ignore_lists());
         let root = Root::open(&self.repo.root)?;
         let threads = Threads::new(self.threads);
-        let can = start.filter(|_| {
-            let plain = settings.as_ref().is_some_and(|s| plain(&s.core));
-            plain && !self.moving && root.trusts_times()
+        let mut kept = self.kept.take().unwrap_or_else(Kept::new);
+        let refused = kept.refused.is_some() && kept.refused == here;
+        let start = start.filter(|_| !refused && !self.moving && root.trusts_times());
+        // A hook or a wait has little time, and no use for the settings then.
+        if self.repo.deadline.is_some() && (start.is_none() || kept.odd) {
+            self.kept.replace(Some(kept));
+            return self.ask(ledger, lists, None);
+        }
+        let repo = &self.repo;
+        let (settings, stands) = std::thread::scope(|scope| {
+            let settings = scope.spawn(|| repo.settings());
+            let stands = start.is_some_and(|start| kept.look(&root, threads, start));
+            let settings = settings.join();
+            (settings.unwrap_or_else(|e| resume_unwind(e)), stands)
         });
-        let Some(start) = can else {
-            self.kept.take();
+        let settings = settings?;
+        if !settings.as_ref().is_some_and(|s| plain(&s.core)) {
+            kept = Kept::new();
+            kept.odd = true;
+        }
+        let Some(start) = start.filter(|_| !kept.odd) else {
+            self.kept.replace(Some(kept));
             return self.ask(ledger, lists, settings);
         };
-        let mut kept = self.kept.take().unwrap_or_else(Kept::new);
-        if kept.refused.is_some() && kept.refused == here {
-            let answer = self.ask(ledger, lists, settings);
-            self.kept.replace(Some(kept));
-            return answer;
-        }
         kept.refused = None;
-        let stands = kept.look(&root, threads, start);
         let then = kept.then.take().filter(|(then, _)| {
             stands
                 && Arc::ptr_eq(&then.owner, ledger.owner())
@@ -249,7 +253,7 @@ impl crate::listing::Listing {
         });
         if let Some((then, others)) = then
             && let Some(answer) = self.standing(&then, &others)?
-            && self.agrees(&answer.1, &others, &base, || {
+            && self.agrees(&answer.1, &others, &(here, lists, settings.clone()), || {
                 now().is_some_and(|now| kept.look(&root, threads, now))
             })?
         {
