@@ -1,6 +1,6 @@
 use super::{Completion, Priority, Rejected, stored::Board, transaction::Worker};
 use crate::bell::Bell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, Weak, atomic::AtomicU64};
@@ -93,6 +93,8 @@ pub(super) struct Queue {
     /// Of the worktrees that look at this store after each job (032-591).
     bells: Mutex<Vec<Weak<Bell>>>,
     stored: Board,
+    /// The commits that changed a row, by the worktree they were made for.
+    changed: Mutex<HashMap<Arc<str>, u64>>,
 }
 
 impl Queue {
@@ -147,7 +149,17 @@ impl Queue {
         self.state.lock().unwrap().stats.clone()
     }
 
+    /// How many commits for this worktree have changed a row.
+    pub fn changed(&self, root: &str) -> u64 {
+        let changed = self.changed.lock().unwrap();
+        changed.get(root).copied().unwrap_or(0)
+    }
+
     pub fn record<T>(&self, job: &super::Job<T>, duration: Duration, changes: u64, rollback: bool) {
+        if changes > 0 {
+            let mut changed = self.changed.lock().unwrap();
+            *changed.entry(job.root.clone()).or_default() += 1;
+        }
         let stats = &mut self.state.lock().unwrap().stats;
         stats.committed_changes += changes;
         stats.max_hold = stats.max_hold.max(duration);

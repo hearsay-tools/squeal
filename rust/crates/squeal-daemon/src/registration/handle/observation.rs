@@ -47,6 +47,18 @@ pub struct Observation {
     /// Last committed (transition id, revision), under this handle's incarnation only.
     pub latest: Option<(i64, i64)>,
 }
+
+/// Two equal ones: nothing in between could be news for a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moves(i64, u64, bool, u64);
+
+impl Observation {
+    /// `changed`: how many commits for this worktree have changed a row.
+    pub fn moves(&self, changed: u64) -> Moves {
+        Moves(self.revision, self.events, self.ready, changed)
+    }
+}
+
 #[derive(Default)]
 pub(in crate::registration) struct Counters {
     pub unsatisfiable: Option<Ask>,

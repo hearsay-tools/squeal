@@ -173,6 +173,29 @@ pub fn call(
     request: &Request,
     deadline: Instant,
 ) -> io::Result<Reply> {
+    call_on_line(scratch, owner, request, deadline).map(|(reply, _)| reply)
+}
+
+/// The connection of an answered poll. A daemon keeps its end open while there
+/// can be no news for the wait, and closes it when there can. One that ends, or
+/// that does not know of this, closes it too.
+pub(crate) struct Line(UnixStream);
+
+impl Line {
+    /// Whether the other end is closed. Sleeps until it is, or `until`.
+    pub(crate) fn closed(&self, until: Instant) -> bool {
+        let mut line = [sys::interest(&self.0, libc::POLLIN)];
+        sys::poll(&mut line, Some(until)).is_err() || line[0].revents != 0
+    }
+}
+
+/// `call`, and the connection it came on.
+pub(crate) fn call_on_line(
+    scratch: &Scratch,
+    owner: &Pong,
+    request: &Request,
+    deadline: Instant,
+) -> io::Result<(Reply, Option<Line>)> {
     check(deadline)?;
     if owner.version != VERSION
         && !matches!(
@@ -196,7 +219,7 @@ pub fn call(
                 e
             }
         })?;
-    checked_exchange(scratch, owner, &data, request, deadline)
+    exchanged(scratch, owner, &data, request, deadline)
 }
 
 /// 032 D16: what a Starting daemon answered SessionStart's intent.
@@ -253,14 +276,14 @@ pub fn intend(
     })
 }
 
-pub(super) fn checked_exchange(
+fn exchanged(
     scratch: &Scratch,
     owner: &Pong,
     data: &[u8],
     request: &Request,
     deadline: Instant,
-) -> io::Result<Reply> {
-    let (stream, current) = open(scratch, deadline)?;
+) -> io::Result<(Reply, Option<Line>)> {
+    let (mut stream, current) = open(scratch, deadline)?;
     if current.incarnation != owner.incarnation
         || current.version != owner.version
         || current.clone_id != owner.clone_id
@@ -274,10 +297,12 @@ pub(super) fn checked_exchange(
         Lifecycle::Stopping => false,
     };
     if !asks {
-        return Ok(Err(Refusal::Unavailable));
+        return Ok((Err(Refusal::Unavailable), None));
     }
     let expected = Expected::for_request(request);
-    exchange(stream, &current.incarnation, data, expected, deadline)
+    let token = &current.incarnation;
+    let reply = exchange_on(&mut stream, token, data, expected, deadline)?;
+    Ok((reply, Some(Line(stream))))
 }
 
 pub(super) fn exchange(
@@ -287,11 +312,18 @@ pub(super) fn exchange(
     expected: Expected,
     deadline: Instant,
 ) -> io::Result<Reply> {
-    transport::write(&mut stream, data, deadline)?;
-    let reply = message::reply(
-        token,
-        read_frame(&mut stream, transport::MAX_REPLY, deadline)?,
-    )?;
+    exchange_on(&mut stream, token, data, expected, deadline)
+}
+
+fn exchange_on(
+    stream: &mut UnixStream,
+    token: &str,
+    data: &[u8],
+    expected: Expected,
+    deadline: Instant,
+) -> io::Result<Reply> {
+    transport::write(stream, data, deadline)?;
+    let reply = message::reply(token, read_frame(stream, transport::MAX_REPLY, deadline)?)?;
     if let Ok(value) = &reply {
         expected.validate(value).map_err(|_| invalid())?;
     }

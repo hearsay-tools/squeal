@@ -82,7 +82,7 @@ impl<'a> Live<'a> {
             Ok(Continue(Duration::from_millis(ms.into()).min(remaining)))
         };
         let mut machine = IdleWait::new(clock.started(), timeout_ms, Some(turn));
-        if !has_scope(self)? {
+        if scope(self)? != Some(true) {
             let IdleAction::Pending { wait, .. } = empty(&mut machine, clock, turn) else {
                 return Err(Refusal::Conflict);
             };
