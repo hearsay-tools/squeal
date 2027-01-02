@@ -219,3 +219,77 @@ fn a_list_that_no_runner_can_confirm() {
         assert!(why.contains("no such plugin"), "{told}");
     }
 }
+
+/// While the daemon runs, a tool writes the tsconfig that ours extends, and Git
+/// ignores it. With it an import for types only loads its module, which fails. Only
+/// the next daemon's runner reads that. No plugin of the project is in it.
+#[test]
+#[ignore = "requires pnpm install"]
+fn without_a_plugin_the_next_runner_can_find_another_list_too() {
+    let r = Repo::new();
+    r.only_vitest("globals:false", "");
+    for folder in ["src", "dist"] {
+        fs::create_dir(r.root.join(folder)).unwrap();
+    }
+    r.put(".gitignore", "node_modules\ndist/\n");
+    r.put("tsconfig.json", r#"{"extends":"./dist/tsconfig.json"}"#);
+    r.put("dist/tsconfig.json", "{}");
+    r.put(
+        "src/types.ts",
+        "export interface X{a:1}\nthrow new Error('loaded');",
+    );
+    r.put(
+        "vitest.config.mjs",
+        "export default {test:{cache:false,include:['*.test.ts'],maxWorkers:2}};",
+    );
+    r.put("src/core.ts", "export const one=1;");
+    r.put(
+        "src/built.ts",
+        "import {one} from './core';import {X} from './types';export const v:number=one;export type Y=X;",
+    );
+    let test = "import {test,expect} from 'vitest';import {v} from './src/built';test('a',()=>expect(v).toBe(1));";
+    r.put("a.test.ts", test);
+    for n in 0..4 {
+        r.put(
+            &format!("b{n}.test.ts"),
+            "import {test} from 'vitest';test('b',()=>{});",
+        );
+    }
+    let git = |args: &[&str]| assert!(r.cmd("git").args(args).status().unwrap().success());
+    git(&["add", "-A"]);
+    let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+    git(&[&user[..], &["commit", "-qm", "tests"]].concat());
+    let _ = fs::remove_dir_all(r.root.join("node_modules"));
+    pnpm::install(&r.root);
+    let (code, said) = cli(&r, &r.root, &["run", "--all", WAIT]);
+    assert_eq!(code, Some(0), "{said}");
+    let squeal = r.root.join(".git/squeal");
+    let stored = || logs(&squeal).matches("stored for other worktrees").count();
+    until(|| stored() > 0);
+    let strict = r#"{"compilerOptions":{"verbatimModuleSyntax":true}}"#;
+    r.put("dist/tsconfig.json", strict);
+    std::thread::sleep(Duration::from_millis(500));
+    r.put("src/core.ts", "export const one=1;// edited");
+    r.put("src/more.ts", "export const more=1;");
+    cli(&r, &r.root, &["status", WAIT, "src/core.ts"]);
+    let end = Instant::now() + Duration::from_secs(90);
+    while stored() < 2 {
+        assert!(Instant::now() < end, "{}", logs(&squeal));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (code, said) = cli(&r, &r.root, &["stop"]);
+    assert_eq!(code, Some(0), "{said}");
+    let (code, said) = cli(&r, &r.root, &["start"]);
+    assert_eq!(code, Some(0), "{said}");
+    std::thread::scope(|s| {
+        for n in 0..4 {
+            let r = &r;
+            s.spawn(move || {
+                let (code, told) = status(r, &[WAIT, &format!("b{n}.test.ts")]);
+                assert_eq!(code, Some(0), "{}", told["selection"]);
+            });
+        }
+        let (code, told) = status(&r, &[WAIT, "a.test.ts"]);
+        assert_eq!(code, Some(1), "{} {}", told["selection"], logs(&squeal));
+    });
+}
