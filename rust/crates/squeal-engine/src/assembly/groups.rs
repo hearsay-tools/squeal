@@ -63,7 +63,8 @@ impl WorktreeEngine {
 
     /// Whether one of these files, at the key its reader saw, is still queued
     /// or running at `revision` (032-642). A result leaves neither before it
-    /// is stored. A group's file that waits for its moment holds no one, and
+    /// is stored. One with a result holds until its walk is made here
+    /// (032-1425). A group's file that waits for its moment holds no one, and
     /// a sleeping remote runs nothing: a full look has to see it and wake it.
     /// `None` while the inventory is not ready, as during the look after a
     /// run: nobody can prove a verdict yet, but soon.
@@ -88,6 +89,7 @@ impl WorktreeEngine {
                     && match self.scheduler.state(id) {
                         Some((_, Phase::Queued)) => !self.scheduler.awaits_moment(id),
                         Some((_, Phase::Running(_))) => true,
+                        Some((_, Phase::Settled)) => self.has_unconfirmed(file),
                         _ => false,
                     }
             });

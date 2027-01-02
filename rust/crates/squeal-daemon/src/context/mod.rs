@@ -43,6 +43,9 @@ use squeal_states::{
 use squeal_store::{Snapshot, StoreKind, failed_runners::EVERY, repos};
 use std::{collections::HashSet, rc::Rc};
 
+/// The header field, as in `squeal status --json`: a live proof alone knows it.
+const UNCONFIRMED: &str = "unconfirmedImports";
+
 fn invalid<T>(_: T) -> Error {
     Error::InvalidQuery
 }
@@ -233,6 +236,11 @@ impl External {
             h.json.insert("runnerPartPending", true);
             h.json
                 .insert("listingRunners", self.policy.listing_runners());
+        }
+        if let Basis::Live(proof) = basis
+            && proof.unconfirmed > 0
+        {
+            h.json.insert(UNCONFIRMED, proof.unconfirmed as i64);
         }
         let mut known = decode(&base)?;
         let capture = if matches!(basis, Basis::Registration) {
