@@ -129,4 +129,39 @@ describe("node-test adapter: a closure's walk (row 011-490)", () => {
     expect(closure.imports).toBeUndefined();
     await adapter.close();
   });
+
+  // Row 032-1421: the delete walked the gone file once more and kept "imports nothing" for it.
+  it.each([
+    ["with the same imports", FILES["test/a.test.mjs"]],
+    ["with another import", 'import "../src/late.mjs";\n'],
+  ])("reads a test file that comes back at its path, %s", async (_, text) => {
+    const test = "test/a.test.mjs";
+    const root = project({ ...FILES, "test/b.test.mjs": "", "src/late.mjs": "" });
+    const testFiles = [test, "test/b.test.mjs"];
+    const graph = await createNodeTestGraph({ root, cwd: root, argv: [], testFiles });
+    // As the adapter does it: the graph hears of the edit before the list moves.
+    rmSync(join(root, test));
+    graph.invalidate([{ path: test, kind: "delete" }]);
+    graph.setTestFiles(["test/b.test.mjs"]);
+    writeFileSync(join(root, test), text);
+    graph.invalidate([{ path: test, kind: "add" }]);
+    graph.setTestFiles(testFiles);
+
+    const fresh = await createNodeTestGraph({ root, cwd: root, argv: [], testFiles });
+    expect(graph.closure(test)).toEqual(fresh.closure(test));
+    expect(graph.closure(test).paths.length).toBeGreaterThan(1);
+    expect(graph.imports(test)).toEqual(fresh.imports(test));
+  });
+
+  it("reads an added file again that it read before the delete was told", async () => {
+    const test = "test/a.test.mjs";
+    const root = project({ ...FILES, "src/late.mjs": "" });
+    const graph = await createNodeTestGraph({ root, cwd: root, argv: [], testFiles: [test] });
+    // Back already, at other bytes than the ones that the add is about.
+    writeFileSync(join(root, test), "");
+    graph.invalidate([{ path: test, kind: "delete" }]);
+    writeFileSync(join(root, test), 'import "../src/late.mjs";\n');
+    graph.invalidate([{ path: test, kind: "add" }]);
+    expect(graph.closure(test).paths).toContain("src/late.mjs");
+  });
 });

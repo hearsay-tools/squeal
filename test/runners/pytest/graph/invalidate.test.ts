@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createPytestGraph, type PytestGraph } from "../../../../src/runners/pytest/graph/index.js";
@@ -79,6 +79,23 @@ describe("pytest graph: re-keying through candidates (D5)", () => {
     const paths = graph.closure("tests/test_entry_plugin.py").paths;
     expect(paths).toContain("app.py");
     expect(paths).not.toContain("src/app/version.py");
+  });
+
+  // Row 032-1421: the delete walks the gone file while the list still has it. The adapter lists
+  // first, so this graph is safe there; the graph itself kept "imports nothing" for the file.
+  it("reads a test file that comes back at its path", async () => {
+    const { root, graph, testFiles } = await small();
+    const test = "tests/unit/test_core.py";
+    const before = graph.closure(test);
+    expect(before.paths).toContain("src/app/core.py");
+    const text = readFileSync(join(root, test), "utf8");
+    rmSync(join(root, test));
+    graph.invalidate([{ path: test, kind: "delete" }]);
+    graph.setTestFiles(testFiles.filter((f) => f !== test));
+    writeFileSync(join(root, test), text);
+    graph.invalidate([{ path: test, kind: "add" }]);
+    graph.setTestFiles(testFiles);
+    expect(graph.closure(test)).toEqual(before);
   });
 
   it("re-parses a content edit and follows a new import", async () => {
