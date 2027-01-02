@@ -4,7 +4,8 @@
 //! `../rates` is a folder whose manifest leads to `lib/defaults.mjs`. A new
 //! `rates.mjs` beside the folder takes this import over, and is not near any path
 //! of the walk. So the print asks for the names near each path that an import can
-//! mean, by all rules of Vite at once: more than it takes, never less.
+//! mean, by all rules at once that were read in Vite 8.4.0: rather more than it
+//! takes than less.
 //!
 //! Where that cannot be told, the walk is not sure: a template text, a source that
 //! does not parse, an alias by an expression, a path out of the worktree.
