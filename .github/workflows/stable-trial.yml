@@ -1,0 +1,36 @@
+name: Head replaced
+on:
+  push:
+    branches: ["probe/head-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  store:
+    name: store_and_engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          rustup toolchain install
+          cargo test --locked --no-fail-fast --features dev-harness -p squeal-daemon --test store_and_engine
