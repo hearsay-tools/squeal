@@ -288,6 +288,8 @@ function install(settings) {
   const knownOf = (file) => {
     let known = seen.get(file);
     if (known === undefined) {
+      // Jest's `globalSetup` ran in this very process, and can hand over what an earlier run kept.
+      if (seen.size === 0 && globalThis[CURRENT_FILE] !== undefined) began = now();
       known = {
         f: new Set(),
         l: new Set(),
@@ -447,7 +449,8 @@ function install(settings) {
   const isTimed = (abs) => {
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time >= began && time <= now()) return true;
+        // A time rounded to the minute is one that the next run can make too.
+        if (time % 1000 !== 0 && time >= began && time <= now()) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
