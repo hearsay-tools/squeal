@@ -23543,12 +23543,12 @@ var init_runner_traits = __esm({
 
 // src/core/daemon/runner-idle.ts
 async function reopened(fresh2, was, paths) {
-  const heard = await fresh2.invalidate(paths);
+  const heard2 = await fresh2.invalidate(paths);
   const policy = paths.some((p) => p.path === POLICY_FILE);
   const environment = was.environment === null && !policy ? null : await fresh2.environment().catch(() => null);
   const drifted = driftedProjects(was.environment, environment, policy);
-  const projects2 = [.../* @__PURE__ */ new Set([...heard.recreatedProjects, ...drifted])].sort();
-  const relist2 = heard.relist === true ? { relist: true } : {};
+  const projects2 = [.../* @__PURE__ */ new Set([...heard2.recreatedProjects, ...drifted])].sort();
+  const relist2 = heard2.relist === true ? { relist: true } : {};
   return { result: { recreatedProjects: projects2, ...relist2 }, environment };
 }
 function driftedProjects(before5, after3, all2) {
@@ -45319,14 +45319,12 @@ function askedAtOnce() {
   const known4 = /* @__PURE__ */ new Map();
   let at2 = moment2;
   return (file) => {
+    if (stirred && hooks > 0) return existsSync41(file);
     if (at2 !== moment2) {
       known4.clear();
       at2 = moment2;
     }
-    if (!ending3) {
-      ending3 = true;
-      process.nextTick(endMoment);
-    }
+    endSoon();
     let there = known4.get(file);
     if (there === void 0) {
       there = existsSync41(file);
@@ -45335,22 +45333,55 @@ function askedAtOnce() {
     return there;
   };
 }
+function endSoon() {
+  if (ending3) return;
+  ending3 = true;
+  process.nextTick(endMoment);
+}
 function endMoment() {
   ending3 = false;
+  stirred = false;
   moment2++;
+}
+function stir() {
+  moment2++;
+  stirred = true;
+  endSoon();
 }
 function meetsTransform(transform) {
   if (seen.has(transform)) return;
   seen.add(transform);
-  moment2++;
+  stir();
 }
-var moment2, ending3, seen;
+function hearHooks(container) {
+  if (heard.has(container)) return;
+  heard.add(container);
+  for (const name3 of ["resolveId", "load", "transform", "watchChange"]) {
+    const call3 = container[name3].bind(container);
+    const counted4 = (...args2) => {
+      hooks++;
+      stir();
+      const done = () => {
+        hooks--;
+        stir();
+      };
+      const answer4 = call3(...args2);
+      answer4.then(done, done);
+      return answer4;
+    };
+    container[name3] = counted4;
+  }
+}
+var moment2, ending3, hooks, stirred, seen, heard;
 var init_disk_moment = __esm({
   "src/runners/vitest/disk-moment.ts"() {
     "use strict";
     moment2 = 0;
     ending3 = false;
+    hooks = 0;
+    stirred = false;
     seen = /* @__PURE__ */ new WeakSet();
+    heard = /* @__PURE__ */ new WeakSet();
   }
 });
 
@@ -56380,9 +56411,9 @@ function preloadNotes({ table, roots, outside: outside2, rules, rel: rel2 }) {
     (loader) => `node-test: unrecognized loader ${JSON.stringify(loader)} in argv or NODE_OPTIONS; resolving with ${chain} rules`
   );
   for (const root of roots) {
-    const hooks = importerOfModule(table, root);
-    if (hooks === null) continue;
-    const through = hooks === root ? "" : ` through ${JSON.stringify(rel2(hooks))}`;
+    const hooks2 = importerOfModule(table, root);
+    if (hooks2 === null) continue;
+    const through = hooks2 === root ? "" : ` through ${JSON.stringify(rel2(hooks2))}`;
     notes.push(
       `node-test: preload ${JSON.stringify(rel2(root))} imports node:module${through} and may register module hooks; Squeal does not record in Node's loader thread, so what the hooks load enters no key; ${INPUTS_HINT}; resolving with ${chain} rules`
     );
@@ -56393,8 +56424,8 @@ function importerOfModule(table, root) {
   const seen3 = /* @__PURE__ */ new Set([root]);
   const stack = [root];
   for (let file = stack.pop(); file !== void 0; file = stack.pop()) {
-    const hooks = table.specifiers(file).some((s) => s.specifier === "node:module" || s.specifier === "module");
-    if (hooks) return file;
+    const hooks2 = table.specifiers(file).some((s) => s.specifier === "node:module" || s.specifier === "module");
+    if (hooks2) return file;
     for (const dep of table.node(file)?.deps ?? []) {
       if (!seen3.has(dep)) {
         seen3.add(dep);
@@ -62419,39 +62450,39 @@ var require_MultiHook = __commonJS({
   "node_modules/.pnpm/tapable@2.3.3/node_modules/tapable/lib/MultiHook.js"(exports, module2) {
     "use strict";
     var MultiHook = class _MultiHook {
-      constructor(hooks, name3 = void 0) {
-        this.hooks = hooks;
+      constructor(hooks2, name3 = void 0) {
+        this.hooks = hooks2;
         this.name = name3;
       }
       tap(options, fn) {
-        const { hooks } = this;
-        for (let i3 = 0; i3 < hooks.length; i3++) {
-          hooks[i3].tap(options, fn);
+        const { hooks: hooks2 } = this;
+        for (let i3 = 0; i3 < hooks2.length; i3++) {
+          hooks2[i3].tap(options, fn);
         }
       }
       tapAsync(options, fn) {
-        const { hooks } = this;
-        for (let i3 = 0; i3 < hooks.length; i3++) {
-          hooks[i3].tapAsync(options, fn);
+        const { hooks: hooks2 } = this;
+        for (let i3 = 0; i3 < hooks2.length; i3++) {
+          hooks2[i3].tapAsync(options, fn);
         }
       }
       tapPromise(options, fn) {
-        const { hooks } = this;
-        for (let i3 = 0; i3 < hooks.length; i3++) {
-          hooks[i3].tapPromise(options, fn);
+        const { hooks: hooks2 } = this;
+        for (let i3 = 0; i3 < hooks2.length; i3++) {
+          hooks2[i3].tapPromise(options, fn);
         }
       }
       isUsed() {
-        const { hooks } = this;
-        for (let i3 = 0; i3 < hooks.length; i3++) {
-          if (hooks[i3].isUsed()) return true;
+        const { hooks: hooks2 } = this;
+        for (let i3 = 0; i3 < hooks2.length; i3++) {
+          if (hooks2[i3].isUsed()) return true;
         }
         return false;
       }
       intercept(interceptor) {
-        const { hooks } = this;
-        for (let i3 = 0; i3 < hooks.length; i3++) {
-          hooks[i3].intercept(interceptor);
+        const { hooks: hooks2 } = this;
+        for (let i3 = 0; i3 < hooks2.length; i3++) {
+          hooks2[i3].intercept(interceptor);
         }
       }
       withOptions(options) {
@@ -66744,12 +66775,12 @@ function forget(server, urls) {
   }
 }
 async function tell(server, file, event2) {
-  const hooks = [];
+  const hooks2 = [];
   const restore2 = Object.values(server.environments).map(({ pluginContainer }) => {
     const { watchChange } = pluginContainer;
     pluginContainer.watchChange = (...args2) => {
       const done = watchChange.apply(pluginContainer, args2);
-      hooks.push(done);
+      hooks2.push(done);
       return done;
     };
     return () => {
@@ -66761,7 +66792,7 @@ async function tell(server, file, event2) {
   } finally {
     for (const put of restore2) put();
   }
-  await Promise.allSettled(hooks);
+  await Promise.allSettled(hooks2);
   await new Promise(setImmediate);
 }
 var hasModule;
@@ -67326,6 +67357,7 @@ var init_sources2 = __esm({
     "use strict";
     init_concurrency();
     init_stat_cache();
+    init_disk_moment();
     init_stale();
     init_stamp();
     SourceStamps = class {
@@ -67390,6 +67422,7 @@ var init_sources2 = __esm({
           if (this.#containers.has(container)) continue;
           const reads2 = { stamps: /* @__PURE__ */ new Map(), virtual: /* @__PURE__ */ new Map() };
           this.#containers.set(container, reads2);
+          hearHooks(container);
           const load = container.load.bind(container);
           const stamped = async (id, ...rest2) => {
             await this.#stamp(reads2, id);
@@ -69923,7 +69956,7 @@ var init_adapter2 = __esm({
         dropOwnCompileCache();
         const env = { ...this.#childEnv, ...this.#observer.start().env };
         const start2 = this.host?.();
-        const heard = this.#touches.mark();
+        const heard2 = this.#touches.mark();
         const sources = new SourceStamps(this.paths, Date.now, () => this.#observer.active);
         const retry2 = this.#unsure.filter((file) => lstatOrNull(file)?.isFile());
         const config = await ConfigStamps.take(this.paths, [...this.#configFiles, ...retry2]);
@@ -69974,7 +70007,7 @@ var init_adapter2 = __esm({
           this.#config = config;
           this.#unsure = await this.#unsureOf(config, vitest);
           this.#loaded = start2 && this.#observer.active && !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate) ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root), start2) : /* @__PURE__ */ new Map();
-          this.#touches.since(heard);
+          this.#touches.since(heard2);
           this.#excluded = excludedStamp(excluded, excludedFiles);
           this.#excludedFile = createInputMatcher(excludedFiles);
           this.#coverageOn = coverageOn2;
@@ -84061,8 +84094,8 @@ function quietLeftMs(context2, group, at2) {
 }
 function consumersIdle(store, worktreeId, now) {
   for (const record2 of store.consumers.list(worktreeId)) {
-    const heard = Math.max(record2.lastSeenAt, record2.lastDeliveredAt ?? 0);
-    if (heard < now - CONSUMER_EXPIRY_MS) continue;
+    const heard2 = Math.max(record2.lastSeenAt, record2.lastDeliveredAt ?? 0);
+    if (heard2 < now - CONSUMER_EXPIRY_MS) continue;
     if (readTurn(store, record2.consumer).turn === "in-turn") return false;
   }
   return true;
@@ -117520,7 +117553,7 @@ function readRecorded(dir2, certify = NO_END) {
   const cancelled2 = /* @__PURE__ */ new Set();
   const written2 = /* @__PURE__ */ new Set();
   const trees = /* @__PURE__ */ new Set();
-  const { lines, hooks } = evidenceLines(dir2);
+  const { lines, hooks: hooks2 } = evidenceLines(dir2);
   for (const line of lines) {
     for (const [path, read8] of Object.entries(line.e ?? {})) {
       if (typeof read8 !== "string" && read8 !== null) continue;
@@ -117544,7 +117577,7 @@ function readRecorded(dir2, certify = NO_END) {
   const withheld2 = touched2 === "all" ? withheldOf(lines) : void 0;
   return {
     evidence: ownMap(kept6.sort(([a], [b]) => compare(a, b))),
-    hooks,
+    hooks: hooks2,
     touched: touched2,
     ...withheld2 === void 0 ? {} : { withheld: withheld2 }
   };
@@ -118228,10 +118261,10 @@ function pathOf2(specifier) {
     return specifier;
   }
 }
-function projectNodeOptions(raw, hooks) {
+function projectNodeOptions(raw, hooks2) {
   const tokens = tokenizeNodeOptions(raw ?? "");
   if (tokens === null) return null;
-  const own2 = new Set(hooks);
+  const own2 = new Set(hooks2);
   const kept6 = [];
   for (let i3 = 0; i3 < tokens.length; i3++) {
     const token2 = tokens[i3];
@@ -118399,9 +118432,9 @@ function headerOf(text5) {
     const header2 = JSON.parse(first3).header;
     if (typeof header2?.pid !== "number" || !Array.isArray(header2.execArgv)) return null;
     if (typeof header2.cwd !== "string" || typeof header2.version !== "string") return null;
-    const { nodeOptions, hooks, ...rest2 } = header2;
+    const { nodeOptions, hooks: hooks2, ...rest2 } = header2;
     const written2 = nodeOptions === null || typeof nodeOptions === "string";
-    const own2 = Array.isArray(hooks) ? hooks.filter((h) => typeof h === "string") : [];
+    const own2 = Array.isArray(hooks2) ? hooks2.filter((h) => typeof h === "string") : [];
     return {
       ...rest2,
       env: header2.env ?? {},
@@ -118467,8 +118500,8 @@ function startNodeTestRecording(options) {
       skipped: options.env.NODE_TEST_CONTEXT !== void 0
     }
   };
-  const hooks = [runtime.hook, recorder];
-  const addition = { hooks, settings, env: { [NODE_TEST_REPORTER_VARIABLE]: runtime.reporter } };
+  const hooks2 = [runtime.hook, recorder];
+  const addition = { hooks: hooks2, settings, env: { [NODE_TEST_REPORTER_VARIABLE]: runtime.reporter } };
   let evidence = null;
   return {
     addition,
@@ -118489,7 +118522,7 @@ function startNodeTestRecording(options) {
 function aloneEnv(options, addition, temp, evidence) {
   const inherited2 = options.env.NODE_OPTIONS;
   const own2 = (inherited2 === void 0 ? void 0 : ownNodeOptions(inherited2))?.trim() ?? "";
-  const hooks = addition.hooks.map((hook) => recorderOption(hook, own2)).join(" ");
+  const hooks2 = addition.hooks.map((hook) => recorderOption(hook, own2)).join(" ");
   const root = options.paths.root;
   const system = tmpdir6();
   const skip = `${root}${sep16}`.startsWith(`${system}${sep16}`) ? [temp] : [system, temp];
@@ -118501,7 +118534,7 @@ function aloneEnv(options, addition, temp, evidence) {
   const env = withoutNestedRun({
     ...options.env,
     ...addition.env,
-    NODE_OPTIONS: own2 === "" ? hooks : `${hooks} ${own2}`,
+    NODE_OPTIONS: own2 === "" ? hooks2 : `${hooks2} ${own2}`,
     SQUEAL_CI_RECORD: JSON.stringify(settings)
   });
   return withGiven(options.env, env);
@@ -126706,13 +126739,13 @@ function lastHeard(store, worktreeId, revision, session2, agent = null) {
   ).flatMap((record2) => toldRevision(store, record2.consumer) ?? []);
   return Math.min(revision, ...told2);
 }
-function editWindow(store, worktreeId, heard, revision, rekeyed) {
+function editWindow(store, worktreeId, heard2, revision, rekeyed) {
   const isSlow = worktreeLaneFiles(store, worktreeId);
   const unseen = new Set(
-    rekeyed.filter((file) => file.revision <= heard && isSlow?.(file.testFile) !== true).map((file) => file.revision)
+    rekeyed.filter((file) => file.revision <= heard2 && isSlow?.(file.testFile) !== true).map((file) => file.revision)
   );
-  const kept6 = rekeyed.filter((file) => file.revision > heard || unseen.has(file.revision));
-  const first3 = kept6.reduce((least, file) => Math.min(least, file.revision), heard + 1);
+  const kept6 = rekeyed.filter((file) => file.revision > heard2 || unseen.has(file.revision));
+  const first3 = kept6.reduce((least, file) => Math.min(least, file.revision), heard2 + 1);
   const refs2 = kept6.map((file) => file.testFile);
   const owed2 = new Set(
     kept6.filter((file) => file.resolved !== true).map((file) => testFileId(file.testFile))
@@ -126720,7 +126753,7 @@ function editWindow(store, worktreeId, heard, revision, rekeyed) {
   const files7 = new Map(refs2.map((ref3) => [testFileId(ref3), ref3]));
   const ids = new Set(files7.keys());
   return {
-    since: kept6.length === 0 ? heard : first3,
+    since: kept6.length === 0 ? heard2 : first3,
     revision,
     ids,
     files: [...files7.values()],
@@ -126891,7 +126924,7 @@ function heldAt(window2, seen3, current2, fallback2) {
   }
   return passReached(current2, seen3.header.revision, fallback2) ? seen3.keys : null;
 }
-function readWindow(store, id, current2, heard, syncing) {
+function readWindow(store, id, current2, heard2, syncing) {
   if (current2.state !== "synced" || syncing.fallback) return;
   const seq = movesSeq(store, id);
   if (syncing.window === void 0 || seq !== syncing.windowSeq) {
@@ -126903,7 +126936,7 @@ function readWindow(store, id, current2, heard, syncing) {
       current2.incarnation
     );
     if (answer4.state === "answered") {
-      syncing.window = editWindow(store, id, heard, current2.revision, answer4.rekeyed);
+      syncing.window = editWindow(store, id, heard2, current2.revision, answer4.rekeyed);
       syncing.windowSeq = seq;
     }
     syncing.fallback = answer4.state === "incomplete";
@@ -127000,10 +127033,10 @@ function editPoll(options) {
         options.session ?? null,
         options.agent ?? null
       );
-      const heard = syncing.heard;
+      const heard2 = syncing.heard;
       syncing.sync ??= options.sync(root, Math.min(options.pollMs, SYNC_POLL_MS));
       const current2 = syncing.sync.current();
-      readWindow(store, id, current2, heard, syncing);
+      readWindow(store, id, current2, heard2, syncing);
       const window2 = syncing.window;
       const held4 = syncing.slow;
       const heldFiles2 = held4 === void 0 ? [] : [...held4.values()];
@@ -130088,7 +130121,7 @@ async function startFor(cwd, env, deps, select3) {
   if (!vitest && nodeTest !== null) {
     return { root, objectFormat, env: nodeTest.alone(), vitest: null, nodeTest };
   }
-  const { hooks, settings } = nodeTest?.addition ?? {};
+  const { hooks: hooks2, settings } = nodeTest?.addition ?? {};
   const recording = startRecording({
     paths,
     env,
@@ -130099,7 +130132,7 @@ async function startFor(cwd, env, deps, select3) {
     coverage: recordingCoverage(deps),
     // Row 018-98: without `--select`, `--shard` labels the parts and filters nothing.
     select: select3.args.select === null ? null : selectSlice(select3.plan, select3.args.shard, select3.args.projects, root),
-    ...hooks === void 0 || settings === void 0 ? {} : { also: { hooks, settings } },
+    ...hooks2 === void 0 || settings === void 0 ? {} : { also: { hooks: hooks2, settings } },
     ...tempDir
   });
   if (typeof recording === "string") {
@@ -130130,8 +130163,8 @@ function finishAll(started2, label3, certify) {
   const none3 = { evidence: {}, hooks: { ms: 0, threads: 0 }, touched: "all" };
   return { bodies: bodies2, notes, recorded: recordedOf(vitest ?? nodeTest?.evidence ?? none3) };
 }
-function recordedOf({ evidence, hooks, touched: touched2, withheld: withheld2 }) {
-  return { evidence, hooks, touched: touched2, ...withheld2 === void 0 ? {} : { withheld: withheld2 } };
+function recordedOf({ evidence, hooks: hooks2, touched: touched2, withheld: withheld2 }) {
+  return { evidence, hooks: hooks2, touched: touched2, ...withheld2 === void 0 ? {} : { withheld: withheld2 } };
 }
 function errorText4(error) {
   return error instanceof Error ? error.message : String(error);
@@ -138246,10 +138279,10 @@ function quotable(what, path) {
   }
   return `"${path}"`;
 }
-function launcherConfig(pluginRoot, hooks, data2 = codexPluginData()) {
+function launcherConfig(pluginRoot, hooks2, data2 = codexPluginData()) {
   const exported2 = `export PLUGIN_ROOT=${quotable("plugin", pluginRoot)} PLUGIN_DATA=${quotable("plugin data", data2)}; `;
   const expanded = {};
-  for (const [event2, groups2] of Object.entries(hooks.hooks)) {
+  for (const [event2, groups2] of Object.entries(hooks2.hooks)) {
     expanded[event2] = groups2.map((group) => ({
       ...group,
       hooks: group.hooks.map((h) => ({
@@ -138288,7 +138321,7 @@ async function trustCodexHooks(io, root, options) {
       options.pluginId,
       ...options.previous === void 0 ? [] : [options.previous.pluginId]
     ]);
-    const hooks = listed17.filter((h) => h.pluginId === options.pluginId);
+    const hooks2 = listed17.filter((h) => h.pluginId === options.pluginId);
     const old = listed17.filter((h) => h.pluginId === options.previous?.pluginId);
     if (options.previous !== void 0 && old.length > 0) {
       const trusted3 = old.filter((h) => h.trustStatus === "trusted").length;
@@ -138300,7 +138333,7 @@ async function trustCodexHooks(io, root, options) {
         ].join("\n")
       );
     }
-    if (hooks.length === 0) {
+    if (hooks2.length === 0) {
       io.stderr(
         [
           `squeal init: Codex lists no hooks of ${options.pluginId}; install the plugin first:`,
@@ -138310,7 +138343,7 @@ async function trustCodexHooks(io, root, options) {
       );
       return 1;
     }
-    const pending = hooks.filter(
+    const pending = hooks2.filter(
       (h) => h.trustStatus === "untrusted" || h.trustStatus === "modified"
     );
     if (pending.length === 0) {
@@ -138377,14 +138410,14 @@ async function readCodexTrust(root, env, pluginId, timeoutMs = CODEX_APP_SERVER_
   let server = null;
   try {
     server = await openAppServer(root, env, timeoutMs);
-    const hooks = await listHooks(server, root, [pluginId]);
-    if (hooks.length === 0) {
+    const hooks2 = await listHooks(server, root, [pluginId]);
+    if (hooks2.length === 0) {
       return { state: "unavailable", reason: `Codex lists no hooks of ${pluginId}` };
     }
-    const untrusted = hooks.filter(
+    const untrusted = hooks2.filter(
       (h) => h.trustStatus === "untrusted" || h.trustStatus === "modified"
     ).length;
-    return { state: untrusted === 0 ? "trusted" : "untrusted", hooks: hooks.length, untrusted };
+    return { state: untrusted === 0 ? "trusted" : "untrusted", hooks: hooks2.length, untrusted };
   } catch (error) {
     if (!(error instanceof AppServerError)) throw error;
     return { state: "unavailable", reason: error.message };
@@ -138428,7 +138461,7 @@ async function listHooks(server, root, pluginIds) {
   const data2 = isRecord(result) ? result.data : void 0;
   if (!Array.isArray(data2))
     throw new AppServerError("codex app-server answered hooks/list without data");
-  const hooks = [];
+  const hooks2 = [];
   for (const entry4 of data2) {
     const listed17 = isRecord(entry4) && Array.isArray(entry4.hooks) ? entry4.hooks : [];
     for (const hook of listed17) {
@@ -138440,12 +138473,12 @@ async function listHooks(server, root, pluginIds) {
           `codex app-server listed a hook of ${pluginId} in a shape Squeal does not know`
         );
       }
-      if (!hooks.some((h) => h.key === key5)) {
-        hooks.push({ key: key5, eventName, command, currentHash, trustStatus, pluginId });
+      if (!hooks2.some((h) => h.key === key5)) {
+        hooks2.push({ key: key5, eventName, command, currentHash, trustStatus, pluginId });
       }
     }
   }
-  return hooks;
+  return hooks2;
 }
 var AppServer = class {
   constructor(cwd, env, timeoutMs) {
@@ -157553,13 +157586,13 @@ async function keysAtCommit(options) {
       return { commit, files: files7, failure: null, checkoutMs: null, store, ...ciPart };
     const own2 = (keyed) => keyed.filter((f) => !files7.has(testFileId(f.ref)));
     const { beforeRemove, whileOpen } = options;
-    const hooks = {
+    const hooks2 = {
       ...beforeRemove === void 0 ? {} : {
         beforeRemove: ((checkout, keyed, changed2) => beforeRemove(checkout, own2(keyed), changed2))
       },
       ...whileOpen === void 0 ? {} : { whileOpen: ((open9, keyed) => whileOpen(open9, own2(keyed))) }
     };
-    const at2 = await inCheckout(main2, { root, commonDir, commit }, asked, { ...options, ...hooks });
+    const at2 = await inCheckout(main2, { root, commonDir, commit }, asked, { ...options, ...hooks2 });
     for (const [id, key5] of at2.files) if (!files7.has(id)) files7.set(id, key5);
     const timing = { checkoutMs: at2.ms, inputCheckMs: at2.inputCheckMs, changed: at2.changed };
     return { commit, files: files7, failure: at2.failure, ...timing, store, ...ciPart };
@@ -157679,7 +157712,7 @@ async function commitSide(options) {
     return "key" in at3 && named5.some((path) => at3.loads?.includes(path) === true);
   };
   const { whileOpen, beforeRemove } = options;
-  const hooks = {
+  const hooks2 = {
     ...whileOpen === void 0 ? {} : { whileOpen: ((open9, files7) => whileOpen(open9, files7.filter(chosen))) },
     ...beforeRemove === void 0 ? {} : {
       beforeRemove: ((checkout, files7, change4) => beforeRemove(checkout, files7.filter(chosen), change4))
@@ -157687,7 +157720,7 @@ async function commitSide(options) {
   };
   const at2 = asked ? await keysAtCommit({
     ...options,
-    ...hooks,
+    ...hooks2,
     ...paths === null ? {} : { adapters: narrowedOrAll(options.adapters, paths, (path) => tree.has(path), hear) }
   }) : { commit, files: /* @__PURE__ */ new Map(), failure: null, checkoutMs: null, store: true };
   const sources = new Map(named5.map((path) => [path, []]));
@@ -165282,7 +165315,7 @@ async function serveRunnerHost(options) {
     })();
     return stopping;
   };
-  const hooks = {
+  const hooks2 = {
     policy: () => {
       if (policy === null) throw new Error("runner host: no policy before start");
       return policy;
@@ -165300,7 +165333,7 @@ async function serveRunnerHost(options) {
     if (adapter !== null || building !== null) throw new Error("runner host: started already");
     if (ending5) throw new Error("runner host: its input ended before the start");
     policy = args2.policy;
-    building = options.build(args2, hooks);
+    building = options.build(args2, hooks2);
     let built;
     try {
       built = await building;
@@ -165570,55 +165603,55 @@ var SITECUSTOMIZE = void 0;
 init_runtime2();
 init_tree_wire();
 var BUILD = {
-  vitest: async (root, start2, hooks) => {
+  vitest: async (root, start2, hooks2) => {
     const { VitestAdapter: VitestAdapter2 } = await Promise.resolve().then(() => (init_adapter2(), adapter_exports2));
     const args2 = [process.env.NODE_OPTIONS, ...process.execArgv].join(" ");
     const preload = /--(?:import|require|(?:experimental-)?loader)|-r\b/.test(args2);
     const host = VitestAdapter2.host(preload ? performance.timeOrigin : Date.now());
     const { createVitestAdapter: createVitestAdapter2 } = await Promise.resolve().then(() => (init_vitest(), vitest_exports));
     const { childEnv: childEnv2, maxWorkers } = start2.options;
-    const coverage = vitestCoverage(start2, hooks);
+    const coverage = vitestCoverage(start2, hooks2);
     return createVitestAdapter2({
       host,
       root,
-      note: hooks.note,
-      optimizer: hooks.optimizer,
-      observe: () => hooks.policy().observe,
-      excludeProjects: () => hooks.policy().excludeProjects,
-      exclude: () => hooks.policy().exclude,
+      note: hooks2.note,
+      optimizer: hooks2.optimizer,
+      observe: () => hooks2.policy().observe,
+      excludeProjects: () => hooks2.policy().excludeProjects,
+      exclude: () => hooks2.policy().exclude,
       childEnv: childEnv2,
       ...coverage === void 0 ? {} : {
         coverage: {
-          enabled: () => hooks.policy().coverage,
-          children: () => hooks.policy().coverageChildren,
+          enabled: () => hooks2.policy().coverage,
+          children: () => hooks2.policy().coverageChildren,
           provider: coverage.provider,
           tempDir: coverage.tempDir,
-          collected: hooks.coverage
+          collected: hooks2.coverage
         }
       },
       ...maxWorkers === void 0 ? {} : { maxWorkers }
     });
   },
-  "node-test": async (root, start2, hooks) => {
+  "node-test": async (root, start2, hooks2) => {
     const { createNodeTestAdapter: createNodeTestAdapter2 } = await Promise.resolve().then(() => (init_adapter(), adapter_exports));
     const data2 = processOptions(start2);
     return createNodeTestAdapter2(data2.project, {
       root,
-      note: hooks.note,
+      note: hooks2.note,
       childEnv: start2.options.childEnv,
-      ...perRun(start2, hooks),
-      ...start2.policy.inputs === void 0 ? {} : { inputs: () => hooks.policy().inputs ?? [] },
+      ...perRun(start2, hooks2),
+      ...start2.policy.inputs === void 0 ? {} : { inputs: () => hooks2.policy().inputs ?? [] },
       ...data2.tempDir === void 0 ? {} : { tempDir: data2.tempDir },
       ...data2.coverage === true ? {
         coverage: {
-          enabled: () => hooks.policy().coverage,
-          children: () => hooks.policy().coverageChildren,
-          collected: hooks.coverage
+          enabled: () => hooks2.policy().coverage,
+          children: () => hooks2.policy().coverageChildren,
+          collected: hooks2.coverage
         }
       } : {}
     });
   },
-  pytest: async (root, start2, hooks) => {
+  pytest: async (root, start2, hooks2) => {
     const { createPytestAdapter: createPytestAdapter2 } = await Promise.resolve().then(() => (init_adapter4(), adapter_exports3));
     const data2 = processOptions(start2);
     const project = data2.project;
@@ -165630,11 +165663,11 @@ var BUILD = {
         root,
         note: (text5, topic) => {
           if (topic !== void 0) latest.set(topic, text5);
-          hooks.note(text5, topic);
+          hooks2.note(text5, topic);
         },
         latestNote: (topic) => latest.get(topic),
         childEnv: start2.options.childEnv,
-        ...perRun(start2, hooks),
+        ...perRun(start2, hooks2),
         ...batchSize === void 0 ? {} : { batchSize: () => batchSize },
         ...data2.tempDir === void 0 ? {} : { tempDir: data2.tempDir },
         ...data2.cacheDir === void 0 ? {} : { cacheDir: data2.cacheDir },
@@ -165659,35 +165692,35 @@ var BUILD = {
       throw error;
     }
   },
-  jest: async (root, start2, hooks) => {
+  jest: async (root, start2, hooks2) => {
     const { createJestAdapter: createJestAdapter2 } = await Promise.resolve().then(() => (init_jest(), jest_exports));
     const data2 = processOptions(start2);
     const project = data2.project;
     const { batchSize } = project;
     return createJestAdapter2(project, {
       root,
-      note: hooks.note,
+      note: hooks2.note,
       childEnv: start2.options.childEnv,
-      observe: () => hooks.policy().observe,
-      ...perRun(start2, hooks),
+      observe: () => hooks2.policy().observe,
+      ...perRun(start2, hooks2),
       ...batchSize === void 0 ? {} : { batchSize: () => batchSize },
       ...data2.tempDir === void 0 ? {} : { tempDir: data2.tempDir },
       ...data2.cacheDir === void 0 ? {} : { cacheDir: data2.cacheDir },
-      ...data2.coverage === true ? { coverage: { enabled: () => hooks.policy().coverage, collected: hooks.coverage } } : {}
+      ...data2.coverage === true ? { coverage: { enabled: () => hooks2.policy().coverage, collected: hooks2.coverage } } : {}
     });
   }
 };
-async function buildAdapter(root, start2, hooks) {
+async function buildAdapter(root, start2, hooks2) {
   const build = Object.hasOwn(BUILD, start2.runner) ? BUILD[start2.runner] : void 0;
   if (build === void 0) throw new Error(`runner host: no runner ${String(start2.runner)}`);
-  return build(root, start2, hooks);
+  return build(root, start2, hooks2);
 }
-function vitestCoverage(start2, hooks) {
+function vitestCoverage(start2, hooks2) {
   const { coverage } = start2.options;
   if (coverage === void 0 || coverage.provider !== HOST_PROVIDER) return coverage;
   const provider = coverageProvider();
   if (provider === null) {
-    hooks.note(PROVIDER_MISSING_NOTE);
+    hooks2.note(PROVIDER_MISSING_NOTE);
     return void 0;
   }
   return { provider, tempDir: coverage.tempDir };
@@ -165697,10 +165730,10 @@ function processOptions(start2) {
   if (data2 === void 0) throw new Error(`runner host: no project for ${start2.runner}`);
   return data2;
 }
-function perRun(start2, hooks) {
+function perRun(start2, hooks2) {
   const first3 = start2.policy.tierSize;
   if (first3 === void 0) return {};
-  return { concurrency: () => hooks.policy().tierSize ?? first3 };
+  return { concurrency: () => hooks2.policy().tierSize ?? first3 };
 }
 var PYTEST_RUNTIME_PREFIX = "squeal-pytest-runtime-";
 function reapStalePytestRuntime(parent2) {
@@ -165839,11 +165872,11 @@ async function runnerHostCommand(args2, io, options = {}) {
   await serveRunnerHost({
     input: options.input ?? process.stdin,
     write: write5,
-    build: (start2, hooks) => {
+    build: (start2, hooks2) => {
       if (start2.runner !== parsed5.runner) {
         throw new Error(`runner host for ${parsed5.runner} asked to start ${start2.runner}`);
       }
-      return buildAdapter(root, start2, hooks);
+      return buildAdapter(root, start2, hooks2);
     },
     version: squealVersion(),
     around: hostWorkers(process.pid, parsed5.runner === "vitest"),
