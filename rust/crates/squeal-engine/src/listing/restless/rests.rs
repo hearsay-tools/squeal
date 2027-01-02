@@ -44,7 +44,7 @@ impl Probe {
 
 impl Folder {
     pub(super) fn suspect(&mut self, now: u64) {
-        self.probe = (!self.hidden && self.rounds < ROUNDS).then(|| Probe::new(now));
+        self.probe = (!self.watched() && self.rounds < ROUNDS).then(|| Probe::new(now));
     }
     /// One that is not hidden moved. `own`: a run that lists it can have done that.
     /// The first move after it was listed again is always one of its runs if they
@@ -68,10 +68,10 @@ impl Folder {
     pub(super) fn remembers(&self, since: u64) -> bool {
         self.rounds > 0 && since < KEPT_MS
     }
-    /// What such a look found. It hides the folder if somebody writes there. Whether
+    /// What such a look found. Its tests wait for its end if somebody writes there. Whether
     /// this was the second look, and nobody does.
     pub(super) fn probed(&mut self, read: Option<Read>, now: u64) -> bool {
-        let Some(mut probe) = self.probe.take().filter(|_| !self.hidden) else {
+        let Some(mut probe) = self.probe.take().filter(|_| !self.watched()) else {
             return false;
         };
         if read.is_none() || probe.first.is_some() && read != probe.first {
@@ -82,7 +82,8 @@ impl Folder {
             };
             self.rounds += 1;
             self.gap = 0;
-            self.hide(now, least);
+            self.awaited = true;
+            self.watch(now, least);
             (self.seen, self.last) = (read, now);
             return false;
         }
@@ -110,19 +111,17 @@ impl Listing {
         }
     }
 
-    /// Whether somebody writes in a folder of a test that rests. It is hidden
-    /// then, which the next look has to tell. `runs`: one that is open can have
-    /// moved it, and its end brings a look of its own. And the folders in which the
-    /// second look has just found that nobody writes.
-    pub(crate) fn moves_alone(
+    /// The looks at the folders of a test that rests. Those in which the second one
+    /// has just found that nobody writes. `runs`: one that is open can have moved
+    /// them, and its end brings looks of its own.
+    pub(crate) fn looked_twice(
         &mut self,
         ledger: &Ledger,
         now: u64,
         runs: bool,
-    ) -> io::Result<(bool, Vec<Directory>)> {
-        let folders = self.restless.0.iter_mut();
+    ) -> io::Result<Vec<Directory>> {
         let mut due = vec![];
-        for (&dir, folder) in folders {
+        for (&dir, folder) in &mut self.restless.0 {
             match &mut folder.probe {
                 Some(p) if runs => {
                     *p = Probe {
@@ -135,16 +134,15 @@ impl Listing {
             }
         }
         if due.is_empty() {
-            return Ok((false, vec![]));
+            return Ok(vec![]);
         }
         let root = Root::open(&self.repo.root)?;
-        let (mut hides, mut still) = (false, vec![]);
+        let mut still = vec![];
         for (dir, folder) in due {
             if folder.probed(now_read(&root, bare(ledger, dir)?)?, now) {
                 still.push(dir);
             }
-            hides |= folder.hidden;
         }
-        Ok((hides, still))
+        Ok(still)
     }
 }

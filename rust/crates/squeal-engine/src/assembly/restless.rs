@@ -152,12 +152,12 @@ impl WorktreeEngine {
         }
         let runs = !self.flights.is_empty();
         let (ledger, now) = (&self.ledger, self.now);
-        let (moves, still) = self.listing.moves_alone(ledger, now, runs)?;
-        let again = !moves && self.listing.stands_again(ledger, now)?;
-        if !moves && !still.is_empty() {
-            self.try_listers(&still);
-        }
-        if moves || again {
+        let still = self.listing.looked_twice(ledger, now, runs)?;
+        let stand = self.listing.stand_still(ledger, now)?;
+        // The last write can have come with the last of the runs that were refused, or
+        // just after it, and nothing else tells of it or ends the rest.
+        let tries = self.try_listers(&still, false);
+        if tries | self.try_listers(&stand, true) || !stand.is_empty() {
             self.deferred = Some(Batch {
                 reconcile: false,
                 paths: vec![],
@@ -168,17 +168,32 @@ impl WorktreeEngine {
         Ok(())
     }
 
-    /// Nobody writes in these. The last write can have come with the last of the
-    /// runs that were refused, and nothing else ends the rest then.
-    fn try_listers(&mut self, still: &[Option<PathId>]) {
+    /// Nobody writes in these now, so their tests rest no longer. `anew`: somebody
+    /// did, and else it can have been the test itself, which one run tells. Whether
+    /// there is such a test.
+    fn try_listers(&mut self, folders: &[Option<PathId>], anew: bool) -> bool {
+        if folders.is_empty() {
+            return false;
+        }
         let rows = self.inventory.rows().map(|(id, _, key)| (id, key));
+        let (ledger, now) = (&self.ledger, Some(self.now));
+        let waits = |lists: &dyn Fn(Option<PathId>) -> bool| {
+            self.listing.hidden_of(ledger, now, lists).is_some()
+        };
         let listers = rows.filter(|(id, key)| {
-            self.scheduler.rests(*id) && still.iter().any(|&dir| key.lists(dir))
+            self.scheduler.rests(*id)
+                && folders.iter().any(|&dir| key.lists(dir))
+                // Nor in the others that it lists.
+                && !waits(&|dir| key.lists(dir))
         });
+        let mut tries = false;
         for id in listers.map(|(id, _)| id).collect::<Vec<_>>() {
-            self.scheduler.try_now(self.now, id);
+            tries |= self.scheduler.try_now(self.now, id, anew);
+        }
+        if tries {
             self.planner_wake = None;
         }
+        tries
     }
 
     /// The next moment for that.

@@ -246,14 +246,21 @@ fn a_first_rest_can_end_with_one_run() {
     let id = work(0).id;
     rekey(&mut s, 0, 1);
     // It does not rest yet.
-    s.try_now(0, id);
+    assert!(!s.try_now(0, id, false));
     rests(&mut s);
-    s.try_now(100, id);
+    assert!(s.try_now(100, id, false));
     let t = start(&mut s, 100);
     s.finish(t.id, End::Completed, [(id, Report::Unstable)]);
     assert_eq!(next(&mut s, 200), 60_000);
-    s.try_now(300, id);
+    assert!(!s.try_now(300, id, false));
     assert_eq!((next(&mut s, 300), phase(&s, 0)), (59_900, Phase::Unknown));
+    // It was somebody else, who has ended.
+    assert!(s.try_now(400, id, true));
+    for _ in 0..3 {
+        let t = start(&mut s, 400);
+        s.finish(t.id, End::Completed, [(id, Report::Unstable)]);
+    }
+    assert_eq!(next(&mut s, 400), 30_000);
 }
 
 /// The rest begins when the run has ended, also if the key moved at its start.

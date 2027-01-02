@@ -25,6 +25,19 @@ fn hides(mut folder: Folder, moves: impl Iterator<Item = (u64, bool)>) -> Option
     }
     None
 }
+/// So nobody is held up without end, and the time begins anew.
+#[test]
+fn a_result_meanwhile_keeps_a_folder_listed() {
+    let mut folder = Folder::new(0);
+    for (at, cut) in each(100, 60_000) {
+        folder.moved(at, QUICK, cut);
+        folder.last = at;
+        if at % 9_000 == 5 {
+            folder.from = None;
+        }
+    }
+    assert!(!folder.hidden);
+}
 fn each(ms: u64, to: u64) -> impl Iterator<Item = (u64, bool)> {
     (5..=to).step_by(ms as usize).map(|at| (at, true))
 }
@@ -45,15 +58,21 @@ fn a_folder_is_hidden_once_it_has_held_somebody_up_for_long() {
     assert_eq!(hides(Folder::new(0), builds), None);
 }
 
+fn hidden(now: u64) -> Folder {
+    let mut folder = Folder::new(0);
+    (folder.hidden, folder.last) = (true, now);
+    folder.watch(now, 0);
+    folder
+}
+
 /// Else each pause of the same writing would hold everybody up once more.
 #[test]
 fn what_goes_on_after_a_release_hides_the_folder_at_once() {
-    for (after, hidden) in [(300, true), (9_999, true), (10_000, false)] {
-        let mut folder = Folder::new(0);
-        folder.hide(0, 0);
+    for (after, at_once) in [(300, true), (9_999, true), (10_000, false)] {
+        let mut folder = hidden(0);
         folder.free(50_000);
         let first = std::iter::once((50_000 + after, true));
-        assert_eq!(hides(folder, first).is_some(), hidden, "{after}");
+        assert_eq!(hides(folder, first).is_some(), at_once, "{after}");
     }
 }
 
@@ -62,7 +81,7 @@ fn what_goes_on_after_a_release_hides_the_folder_at_once() {
 fn the_pause_of_a_hidden_folder_is_short_whoever_wrote_there() {
     let mut folder = Folder::new(0);
     for _ in 0..40 {
-        folder.hide(1_000, 0);
+        folder.watch(1_000, 0);
         folder.last = 1_000;
         assert_eq!(folder.due(), 1_200);
         folder.free(1_200);
@@ -157,7 +176,7 @@ fn a_hidden_folder_may_move_during_a_look_but_not_be_another_one() {
 
 /// What moves while no run is open, somebody else moves.
 #[test]
-fn a_move_during_a_rest_hides_a_folder() {
+fn a_test_that_rests_waits_for_a_folder_that_moves_then() {
     let dir = Dir::new("rest");
     let mut folder = Folder::new(0);
     let mut looks = vec![];
@@ -166,7 +185,7 @@ fn a_move_during_a_rest_hides_a_folder() {
         looks.push(at);
         folder.probed(dir.read(), at);
     }
-    assert!(!folder.hidden);
+    assert!(!folder.awaited);
     assert_eq!(looks[..4], [1_250, 1_500, 2_000, 3_000]);
     assert!(looks.len() == 8 && looks[7] < 40_000);
     // A move, and one during the first look.
@@ -175,24 +194,25 @@ fn a_move_during_a_rest_hides_a_folder() {
         folder.suspect(1_000);
         if first {
             folder.probed(dir.read(), 1_250);
-            assert!(!folder.hidden);
+            assert!(!folder.awaited);
             dir.write("data/new");
             folder.probed(dir.read(), 1_500);
         } else {
             folder.probed(None, 1_250);
         }
-        assert!(folder.hidden && folder.probe.is_none());
+        // It is listed as before, so who asks has the runs that it had before.
+        assert!(folder.awaited && !folder.hidden && folder.probe.is_none());
         assert_eq!(folder.due(), folder.last + STILL_MS);
     }
 }
 
-/// It is hidden in a round, whoever rests, and is listed again after its pause.
+/// Who rests waits for it in a round, and for no longer than its pause.
 fn round(folder: &mut Folder, tests: u32, now: &mut u64) -> Option<u64> {
     folder.last = *now; // the move that refused the last run
     (0..tests).for_each(|_| folder.suspect(*now));
     folder.probe.as_ref()?;
     folder.probed(None, *now + 250);
-    assert!(folder.hidden);
+    assert!(folder.awaited);
     let pause = folder.due() - folder.last;
     *now = folder.due();
     folder.free(*now);
@@ -209,7 +229,7 @@ fn a_test_that_rests_again_and_again_only_rests_in_the_end() {
         while let Some(pause) = round(&mut folder, tests, &mut now) {
             pauses.push(pause);
             folder.touched(true);
-            assert!(folder.matters(now + 590_000));
+            assert!(folder.matters(now + 560_000));
         }
         let first = [STILL_MS, 1_000, 2_000, 4_000, 8_000, 16_000];
         assert_eq!(pauses[..6], first, "{tests}");
@@ -240,9 +260,8 @@ fn a_move_before_the_next_run_begins_the_rounds_anew() {
 /// Its pause can be long, but the quiet counts from the last move.
 #[test]
 fn a_hidden_folder_is_looked_at_more_often_than_it_can_be_listed() {
-    let mut folder = Folder::new(0);
-    folder.hide(100, LONGEST_MS);
-    folder.last = 100;
+    let mut folder = hidden(100);
+    folder.watch(100, LONGEST_MS);
     assert_eq!(folder.look_at(), 100 + LOOK_MS);
     // The last look before its end is at its end.
     folder.checked = 30_050;

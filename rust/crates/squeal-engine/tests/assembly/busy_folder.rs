@@ -304,32 +304,31 @@ fn the_end_ends_a_rest(folder: &str) {
     bed.e.shutdown().unwrap();
 }
 
-/// The looks at a hidden folder are no work. What the daemon counts its quiet time
-/// by stands still, so the runners close while the program goes on. They come back
-/// for the test once it has ended. (Of a name right in the folder comes an event,
-/// and each event ends the quiet, as of any folder that a test lists.)
+/// Once the folder is hidden the looks at it are no work. What the daemon counts its
+/// quiet time by stands still, so the runners close while the program goes on. They
+/// come back for the test once it has ended. (Of a name right in the folder comes an
+/// event, and each event ends the quiet, as of any folder that a test lists.)
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn the_runners_close_while_a_folder_is_hidden() {
-    let mut bed = Bed::new(false, false);
+    let mut bed = Bed::new(true, false);
     let writer = Writer::below(&bed.t, "own.tmp");
-    bed.until("the folder is hidden", 30, Bed::hides);
-    bed.until("no run", 20, |b| {
-        let s = b.e.status();
-        s.ready && !s.running
-    });
+    bed.until("a request can wait for the folder", 30, Bed::hides);
     let marks = |b: &Bed| {
         let view = b.e.status_view();
         let c = view.control();
         (c.revision, view.withdrawals(), c.events)
     };
-    // What the runner says after its last run comes within a moment.
-    let since = Instant::now();
-    bed.until("a moment", 9, |_| since.elapsed().as_secs() >= 3);
-    let before = marks(&bed);
     // Longer than the time between two looks.
-    bed.until("some looks", 20, |_| since.elapsed().as_secs() >= 8);
-    assert_eq!(marks(&bed), before);
+    let (mut last, mut since) = (marks(&bed), Instant::now());
+    bed.until("nothing counts", 40, |b| {
+        let now = marks(b);
+        if now != last {
+            (last, since) = (now, Instant::now());
+        }
+        since.elapsed().as_secs() >= 5
+    });
+    let since = Instant::now();
     while !bed.e.quiet().unwrap() {
         bed.step();
         assert!(since.elapsed().as_secs() < 20, "it is never quiet");
@@ -401,22 +400,17 @@ fn what_comes_below(after: Option<u128>) {
     bed.e.shutdown().unwrap();
 }
 
-/// Each look for an edit finds the folder moved. Else its test would go on to
-/// run beside the edits, and one that cut it would let it wait for 20 s after the
-/// last of them.
+/// Edits cut the runs of the test that lists the folder, which would let it wait for
+/// 20 s after the last of them. It rests, so it runs as soon as nobody writes.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn edits_hide_a_folder_that_moves() {
+fn a_test_that_rests_beside_edits_runs_soon_after_the_writing() {
     let mut bed = Bed::new(false, false);
     let writer = Writer::new(&bed.t);
-    // It has to hold them up for ten seconds.
-    let since = Instant::now();
-    while !bed.hides() {
-        bed.edits(1, 25);
-        assert!(since.elapsed().as_secs() < 40, "it is not hidden");
-    }
+    bed.edits(3, 25);
+    bed.until("a request can wait for the folder", 40, Bed::hides);
     drop(writer);
-    bed.until("its turn", 30, |b| b.now("a.test.mjs") == PASS);
+    bed.until("its turn", 8, |b| b.now("a.test.mjs") == PASS);
     bed.e.shutdown().unwrap();
 }
 
