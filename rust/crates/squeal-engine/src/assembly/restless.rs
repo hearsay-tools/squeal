@@ -7,9 +7,6 @@ use squeal_watch::Batch;
 const AGAIN_MS: u64 = 250;
 /// Names in a hidden folder begin a look no sooner than this after the last one.
 const LOOKS_MS: u64 = 1_000;
-/// Who waits for a folder asks anew more often than this.
-const ASKED_MS: u64 = 30_000;
-
 /// Hints of names that came or went in a hidden folder. They go into the next
 /// look. If each began one there would be time for nothing else.
 #[derive(Default)]
@@ -29,19 +26,16 @@ impl WorktreeEngine {
     /// Somebody writes in this folder, which the test lists, so it has no key.
     pub(super) fn awaited_folder(&self, file: &TestFileRef) -> Option<&str> {
         let key = self.inventory.index.as_ref()?.get(&self.ledger, file)?;
-        self.listing.hidden_of(&self.ledger, |dir| key.lists(dir))
+        let now = Some(self.now);
+        (self.listing).hidden_of(&self.ledger, now, |dir| key.lists(dir))
     }
-
-    /// Whoever waits for a hidden folder asked for this test. So it goes to the
-    /// front once it has a key again, as one that is queued does at once. A test of
-    /// a group waits for the moment of that.
-    pub(super) fn await_folder_of(&mut self, id: FileId, file: &TestFileRef) {
-        if self.awaited_folder(file).is_some()
-            && self.work(&self.inventory, id, file).group.is_none()
-        {
-            let until = self.now.saturating_add(ASKED_MS);
-            self.scheduler.promote(self.now, &[id], until);
-        }
+    /// It has no key now, so no run of it counts.
+    pub(super) fn lists_hidden(&self, file: &TestFileRef) -> bool {
+        let key = (self.inventory.index.as_ref()).and_then(|i| i.get(&self.ledger, file));
+        key.is_some_and(|key| {
+            let lists = |dir| key.lists(dir);
+            self.listing.hidden_of(&self.ledger, None, lists).is_some()
+        })
     }
 
     /// To list a folder again begins a listing, so it ends none, and it takes no

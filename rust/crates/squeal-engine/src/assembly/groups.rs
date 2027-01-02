@@ -190,6 +190,11 @@ impl WorktreeEngine {
                     continue;
                 }
             }
+            // None of its runs counts now, and each would put off the end of that.
+            // Who asks looks on, and asks again once the folder can be listed.
+            if self.lists_hidden(file) {
+                continue;
+            }
             if forced
                 || self
                     .scheduler

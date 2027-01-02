@@ -275,7 +275,6 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         sel.overlay(&p, named_wait);
                         if named_wait {
                             sel.hold_for_folders(&p);
-                            sel.await_folders(l, by);
                         }
                     }
                 }
@@ -542,10 +541,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if let Some(s) = &mut still {
                     // Without the answer about a source the wait does not know all
                     // its tests: each look asks again, none is left out (032-1405).
-                    // An edit can end that a reader of it lists a hidden folder.
-                    s.asked = asks.done(s.revision)
-                        && !selected.readers_pending
-                        && !selected.files.iter().any(selection::File::reads_hidden);
+                    s.asked = asks.done(s.revision) && !selected.readers_pending;
                 }
                 if opts.wait.is_some() && opts.paths.is_empty() && refreshed {
                     let revision = n(&status["revision"]);

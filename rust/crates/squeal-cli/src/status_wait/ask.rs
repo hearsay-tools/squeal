@@ -90,7 +90,8 @@ impl Wait {
         let mut reread = false;
         if !self.decided {
             self.decided = true;
-            self.own = move_up::Own::of(own(selected, focused).cloned().collect());
+            let own = own(selected, focused).chain(behind_folders(selected));
+            self.own = move_up::Own::of(own.cloned().collect());
             self.settled = focused;
         }
         if !self.settled {
@@ -235,6 +236,14 @@ fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
         .filter(|f| f.named && !f.left())
         .filter(|f| !matches!(f.live, Some(phases::Phase::Due | phases::Phase::Folder)));
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
+}
+
+/// The named files that are queued once nobody writes in a folder that they list
+/// (032-1394). Then no edit brings them to the front.
+fn behind_folders(selected: &Selection) -> impl Iterator<Item = &TestFileRef> {
+    let named = selected.files.iter().filter(|f| f.named);
+    let files = named.filter(|f| f.live == Some(phases::Phase::Folder));
+    files.map(|f| &f.row.test_file)
 }
 
 /// The clone keeps its queue in memory: a stored row shows no queued phase.

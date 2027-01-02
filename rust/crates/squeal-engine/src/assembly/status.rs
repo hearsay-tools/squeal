@@ -556,7 +556,10 @@ impl<'a> StatusView<'a> {
                     rests: e.scheduler.rests(id),
                     looks_again,
                     awaits_folder: (!current)
-                        .then(|| e.listing.hidden_of(&e.ledger, |dir| key.lists(dir)))
+                        .then(|| {
+                            e.listing
+                                .hidden_of(&e.ledger, Some(e.now), |dir| key.lists(dir))
+                        })
                         .flatten(),
                     unconfirmed: !e.walks.unconfirmed.is_empty()
                         && e.has_unconfirmed(&TestFileRef::new(&name.0, path)),

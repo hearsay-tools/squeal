@@ -255,13 +255,17 @@ impl Listing {
         })
     }
     /// A test has no key because somebody writes in this folder, which it lists.
+    /// Or it has just begun to rest, and the looks will soon tell whether somebody
+    /// does. `None`: only those that are hidden.
     pub(crate) fn hidden_of<'a>(
         &self,
         ledger: &'a Ledger,
+        now: Option<u64>,
         lists: impl Fn(Directory) -> bool,
     ) -> Option<&'a str> {
-        let mut hidden = self.restless.0.iter().filter(|(_, f)| f.hidden);
-        let (dir, _) = hidden.find(|(dir, _)| lists(**dir))?;
+        let folders = self.restless.0.iter();
+        let mut held = folders.filter(|(_, f)| f.hidden || now.is_some_and(|now| f.in_doubt(now)));
+        let (dir, _) = held.find(|(dir, _)| lists(**dir))?;
         let name = bare(ledger, *dir).ok()?;
         Some(if name.is_empty() { "." } else { name })
     }

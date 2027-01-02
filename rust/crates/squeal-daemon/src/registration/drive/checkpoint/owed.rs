@@ -161,6 +161,7 @@ impl Tracker {
             dirty: true,
             asks: vec![],
             confirms: false,
+            look_at: None,
             warmup: None,
         };
         let forced = debt.original.as_ref().is_some_and(|o| o.forced);

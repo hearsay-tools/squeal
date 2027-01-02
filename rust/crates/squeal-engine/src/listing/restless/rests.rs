@@ -6,6 +6,8 @@ use super::*;
 
 /// The first look, and the pause after it. Each later one is twice as long.
 const PROBE_MS: u64 = 250;
+/// So long a request waits for what the first two of them say.
+const DOUBT_MS: u64 = 1_000;
 /// A test that lists more folders than this only rests.
 const MOST: usize = 1_000;
 /// What a run started and left behind can write after each run, and the end of
@@ -21,6 +23,7 @@ const KEPT_MS: u64 = 600_000;
 pub(super) struct Probe {
     at: u64,
     pause: u64,
+    from: u64,
     /// As the first look found it.
     first: Option<Read>,
 }
@@ -30,6 +33,7 @@ impl Probe {
         Self {
             at: now + PROBE_MS,
             pause: PROBE_MS,
+            from: now,
             first: None,
         }
     }
@@ -55,6 +59,11 @@ impl Folder {
     pub(super) fn asked(&mut self, now: u64) {
         self.rounds = self.rounds.min(ROUNDS - 1);
         (self.least, self.eager) = (0, now);
+    }
+    /// A test that lists it has begun to rest, and nobody knows yet why.
+    pub(super) fn in_doubt(&self, now: u64) -> bool {
+        let new = |p: &Probe| p.pause == PROBE_MS && now.saturating_sub(p.from) < DOUBT_MS;
+        self.probe.as_ref().is_some_and(new)
     }
     pub(super) fn remembers(&self, since: u64) -> bool {
         self.rounds > 0 && since < KEPT_MS
@@ -109,11 +118,16 @@ impl Listing {
     ) -> io::Result<bool> {
         let folders = self.restless.0.iter_mut();
         let mut due = vec![];
-        for (&dir, folder) in folders.filter(|(_, f)| f.probe.is_some()) {
-            if runs {
-                folder.probe = Some(Probe::new(now));
-            } else if folder.probe.as_ref().is_some_and(|p| now >= p.at) {
-                due.push((dir, folder));
+        for (&dir, folder) in folders {
+            match &mut folder.probe {
+                Some(p) if runs => {
+                    *p = Probe {
+                        from: p.from,
+                        ..Probe::new(now)
+                    }
+                }
+                Some(p) if now >= p.at => due.push((dir, folder)),
+                _ => (),
             }
         }
         if due.is_empty() {
