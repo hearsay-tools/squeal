@@ -403,14 +403,18 @@ impl Walk {
         if parent.as_os_str().is_empty() || self.dirs.contains_key(parent) {
             return Ok(None);
         }
-        if self.gone.contains(parent) {
+        // Nothing is below a folder that is not there. A store can hold thousands
+        // of names below one, each in a random folder of its own (032-1418).
+        if !self.gone.is_empty() && parent.ancestors().any(|p| self.gone.contains(p)) {
             return Ok(Some(Entry::Missing));
         }
         let boundary = self.boundary(root, parent)?;
-        if matches!(boundary, Some((Entry::Missing, _))) {
-            self.gone.insert(parent.into());
-        }
-        Ok(boundary.map(|(entry, _)| entry))
+        Ok(boundary.map(|(entry, at)| {
+            if matches!(entry, Entry::Missing) {
+                self.gone.insert(at);
+            }
+            entry
+        }))
     }
 
     /// First component the walk cannot enter. Retain the successful
@@ -514,6 +518,11 @@ mod tests {
         for i in 0..50 {
             let entry = walk.inspect(&root, &snap(i)).unwrap();
             assert!(matches!(entry, Entry::Missing));
+        }
+        // And whatever is below it, each in a folder of its own.
+        for i in 0..50 {
+            let entry = walk.inspect(&root, &snap(i).join("deep/index.js"));
+            assert!(matches!(entry, Ok(Entry::Missing)));
         }
         assert_eq!(OPENS.get() - before, 2);
         // Git runs while the walk rests: what comes after it is a new look.
