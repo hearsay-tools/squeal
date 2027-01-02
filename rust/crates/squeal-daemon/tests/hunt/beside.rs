@@ -12,6 +12,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -49,7 +50,8 @@ pub fn ignored(root: &Path) {
 
 pub struct Writer {
     stop: Arc<AtomicBool>,
-    thread: JoinHandle<usize>,
+    thread: JoinHandle<()>,
+    second: mpsc::Receiver<()>,
     asked: u64,
 }
 
@@ -74,19 +76,23 @@ impl Hunt {
         // With 5 something is always on its way, so that each look asks git.
         let pause = r.of(&[5, 180, 260]);
         let asked = self.trees[at].engine().git_looks();
+        let (wrote, second) = mpsc::channel();
         let thread = thread::spawn(move || {
             let mut count = 0;
             while !ends.load(Relaxed) {
                 write(&root, count);
                 count += 1;
+                if count == 2 {
+                    wrote.send(()).unwrap();
+                }
                 thread::sleep(Duration::from_millis(pause));
             }
-            count
         });
         self.turns_for(at, Duration::from_millis(200 + r.below(500) as u64));
         Writer {
             stop,
             thread,
+            second,
             asked,
         }
     }
@@ -102,8 +108,11 @@ impl Hunt {
     /// Nobody asks for a look at everything.
     pub fn compare_told(&mut self, at: usize, writer: Writer, r: &mut Random) {
         self.turns_for(at, Duration::from_millis(r.below(900) as u64));
+        // The two random waits together can be shorter than the pause between writes.
+        let second = writer.second.recv_timeout(SOON);
         writer.stop.store(true, Relaxed);
-        assert!(writer.thread.join().unwrap() > 1, "nobody wrote");
+        writer.thread.join().unwrap();
+        second.expect("the writer did not finish its second write");
         self.turns_for(at, DUE);
         let files = world::truth(&self.root(at)).len();
         // `settle` lets hours pass if it waits, and then there is a look at everything.
