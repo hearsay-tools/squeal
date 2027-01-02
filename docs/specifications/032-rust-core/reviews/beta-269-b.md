@@ -88,3 +88,7 @@ Only the difference `6dbc3565c2..b1af41a6a6b9c3b661f24444f7022065617771d1`. **PA
 The failing test takes the recording of `stat` away and lists the cases that must notice. The new case `a folder from mkdtemp that stays, beside copies of a folder and of nothing` notices too, and is missing from the list. Repair: its name as the sixth line of that list, and one more `/^observe case "...": .* raise RECORDER_VERSION/` in the list of failures below it. The full repair `10c35341e4` has the same case and leaves the test as it is, so it needs the same lines.
 
 The price: a `cpSync` with a `filter` that stays is not saved now. Its files are recorded one by one, so it was right on the head. On beta.268 it was not saved either.
+
+## First look: the full repair, `10c35341e4`
+
+For the next beta. No full review; only the same 14 scenes ([53282904189](https://github.com/hearsay-tools/squeal/actions/runs/53282904189)) on Vitest 5, Vitest 4 and Jest. **0 wrong passes on all three**, also for copies that are cleaned up or lie in the temporary folder, where beta.268 and stable are wrong. The pass of a test with a folder copy is saved again with one run, and comes back without a new run when the source is put back. A copy through a link that the test makes itself is still not saved, as before. The code of this commit is not read here, and its cost for large folders is not measured here.
