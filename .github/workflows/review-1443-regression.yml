@@ -1,0 +1,69 @@
+name: Review 032-1443 probe/review-1443-regression-068a
+on:
+  push:
+    branches: ['probe/review-1443-regression-068a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TARGET: '7068a4a8da32a8944941ae81b22f80db15e22806'
+  BASE: 'b4541812c63afafeb667e2da9fa26719f035c621'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          fetch-depth: 8
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          git status --short
+          test -z "$(git status --porcelain)"
+          cd rust
+          rustup toolchain install
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: With repair
+        working-directory: rust
+        run: |
+          cargo test --locked -q -p squeal-engine --test assembly -- declared_writes:: a_file_that_its_own_test_is_declared_to_write_cuts_no_run --ignored --test-threads=2 --format pretty
+      - name: Without repair
+        working-directory: rust
+        run: |
+          f=crates/squeal-engine/src/assembly/early.rs
+          git restore --source "$BASE" -- "$f"
+          git diff --stat
+          git diff --exit-code "$BASE" -- "$f"
+          rc=0
+          cargo test --locked -q -p squeal-engine --test assembly -- declared_writes:: a_file_that_its_own_test_is_declared_to_write_cuts_no_run --ignored --test-threads=2 --format pretty || rc=$?
+          git restore --source HEAD -- "$f"
+          echo red-rc=$rc
+          test "$rc" = 101
+      - name: Rust lint
+        working-directory: rust
+        run: cargo fmt --check && cargo clippy --locked -q -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      - run: pnpm run lint
+        if: always()
+      - run: pnpm run typecheck
+        if: always()
+      - run: pnpm run build && git status --short && test -z "$(git status --porcelain)"
+        if: always()
