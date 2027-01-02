@@ -56194,7 +56194,7 @@ var init_modules2 = __esm({
         this.reach(after3.deps);
         return true;
       }
-      /** Forgets parses (of deleted or edited files) and every node; parses kept elsewhere are reused. */
+      /** Forgets the parses of these files and every node; parses kept elsewhere are reused. */
       reset(forget2) {
         for (const file of forget2) this.parses.delete(file);
         this.nodes = /* @__PURE__ */ new Map();
@@ -56404,7 +56404,7 @@ var init_graph2 = __esm({
         );
         if (structural2) {
           this.resolver.clear();
-          this.table.reset(paths.filter((p) => p.kind !== "add").map((p) => this.abs(p.path)));
+          this.table.reset(paths.map((p) => this.abs(p.path)));
           this.build(this.testFiles.map((f) => this.rel(f)));
           return;
         }
@@ -97901,7 +97901,7 @@ var init_graph5 = __esm({
           ({ path, kind }) => (kind === "add" || kind === "delete") && /\.py$/.test(path) || STRUCTURAL.test(basename43(path)) || this.abs(path) === this.settings.configFile
         );
         if (structural2) {
-          const dropped = paths.filter((p) => p.kind !== "add").map((p) => this.abs(p.path));
+          const dropped = paths.map((p) => this.abs(p.path));
           this.build(
             this.testFiles.map((f) => this.rel(f)),
             dropped

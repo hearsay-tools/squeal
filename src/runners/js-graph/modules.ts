@@ -87,7 +87,7 @@ export class ModuleTable {
     return true;
   }
 
-  /** Forgets parses (of deleted or edited files) and every node; parses kept elsewhere are reused. */
+  /** Forgets the parses of these files and every node; parses kept elsewhere are reused. */
   reset(forget: Iterable<AbsolutePath>): void {
     for (const file of forget) this.parses.delete(file);
     this.nodes = new Map();

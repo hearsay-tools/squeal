@@ -11,12 +11,13 @@ use std::sync::{
 /// Longer than the engine tried again before it dropped everything (4.5 s).
 const LONG: u64 = 6_000;
 
-/// Between two files. On macOS at 100 us more names came in a pause of the
-/// engine than its queue holds (16,384), which is a loss and another matter.
+/// Between two files. At 100 us more events came in a pause of the engine (1 s)
+/// than the system's queue holds (16,384), on macOS and once in 40 on Linux.
+/// That is a loss and another matter.
 const PAUSE: Duration = Duration::from_micros(if cfg!(target_os = "macos") {
     1_000
 } else {
-    100
+    250
 });
 
 /// Until dropped there is another ignored file in `data` all the time, or a
