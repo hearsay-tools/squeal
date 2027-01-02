@@ -1,0 +1,37 @@
+name: Beta delta build
+on: {push: {branches: [probe/review-268-delta-build]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: c42d032e1d35367bbb154427602bb0d9b1d42e38, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = c42d032e1d35367bbb154427602bb0d9b1d42e38
+          git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$TMPDIR/bins"
+          cp target/release/squeal "$TMPDIR/bins/delta"
+          sha256sum "$TMPDIR/bins/delta"
+      - uses: actions/upload-artifact@v4
+        with: {name: delta, path: '${{ runner.temp }}/bins', retention-days: 2}
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code --stat
