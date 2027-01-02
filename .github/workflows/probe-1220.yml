@@ -1,0 +1,34 @@
+name: Probe old names at a start
+on: { push: { branches: ["probe/old-names4-1418"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  start:
+    strategy: { fail-fast: false, matrix: { roots: [0, 40, 150] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-new, run-id: 53217737800, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: base, name: squeal-new, run-id: 53215438669, github-token: "${{ github.token }}" }
+      - run: |
+          set +e; chmod +x out/* base/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs WT=1 ROOTS=${{ matrix.roots }}; lscpu | grep "Model name"
+          R=3 timeout 400 python3 hookclean.py $PWD/base/squeal-new base 1; NEW=$PWD/out/squeal-new R=3 KILLS=$([ ${{ matrix.roots }} = 150 ] && echo 10 || echo 50) timeout 700 python3 hookclean.py $PWD/base/squeal-new new 1; true
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile; sudo apt-get update -qq; sudo apt-get install -y -qq python3-pytest; cd rust; rustup toolchain install
+      - run: cd rust; set +e; cargo test --locked -q -p squeal-cli --test cli -- --include-ignored asleep::idle_pytest; cargo test --locked -q -p squeal-daemon --features dev-harness,daemon-allocator --lib -- --include-ignored old_names splice; cargo clippy --locked -q --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo "clippy $?"; cargo fmt --check; echo "fmt $?"
