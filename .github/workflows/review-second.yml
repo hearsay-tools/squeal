@@ -1,0 +1,142 @@
+name: Review 1356 second round
+on:
+  push:
+    branches: [probe/review-1356-record]
+    paths: [.github/workflows/review-second.yml, review_assert.rs, review_short.py]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['0ea2f8a78161b7e0a99623c20820aba7a1e2ddde','2bfa29b3482cb4286c6da4fe6d28e0aea9462a74','bd4ced14ee80941be7768e26a1e06af53b6c52e6']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          mkdir -p "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          cp review_assert.rs "$RUNNER_TEMP/r/"
+          git checkout --detach ${{ matrix.ref }}
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Output
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node)
+          cat "$TMPDIR/review_assert.rs" >> crates/squeal-engine/tests/assembly.rs
+          cargo test --locked -p squeal-engine --test assembly -- review_writer --ignored --nocapture --test-threads=1
+  steady:
+    needs: edge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bd4ced14ee80941be7768e26a1e06af53b6c52e6
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          mkdir -p "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build && git diff --exit-code --stat && git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: pnpm run lint && pnpm run typecheck && test -z "$(git status --short)"
+      - name: Steady
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --test assembly -- walks_again::steady first_part::outputs --ignored --test-threads=1
+      - name: Empty reads
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          set -o pipefail
+          sed -i 's/self.had.iter().filter(|(_, i)| i.contains(\&change))/self.had.iter().filter(|(_, i)| i.contains(\&change)).take(0)/' crates/squeal-engine/src/assembly/first.rs
+          git diff -- crates/squeal-engine/src/assembly/first.rs
+          grep -q 'take(0)' crates/squeal-engine/src/assembly/first.rs
+          if cargo test --locked -p squeal-engine --test assembly -- walks_again::steady --ignored --test-threads=1 2>&1 | tee "$TMPDIR/red"; then exit 1; fi
+          grep 'test walks_again::steady::.*FAILED' "$TMPDIR/red"
+  scenes:
+    needs: steady
+    env:
+      BASE: 0ea2f8a78161b7e0a99623c20820aba7a1e2ddde
+      MERGE: bd4ced14ee80941be7768e26a1e06af53b6c52e6
+      STABLE: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          mkdir -p "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          cp review_short.py "$TMPDIR/scene.py"
+          git checkout --detach "$MERGE"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          mkdir "$TMPDIR/stable"
+          git archive "$STABLE" plugins/claude-code | tar x --strip-components=2 -C "$TMPDIR/stable"
+          ln -s "$PWD/node_modules" "$TMPDIR/stable/node_modules"
+          grep -m1 'model name' /proc/cpuinfo
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target/release
+          key: review-1356-${{ runner.os }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build exact line and merge
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          for build in BASE MERGE; do
+            git checkout --detach "${!build}"
+            git rev-parse HEAD
+            git diff --exit-code --stat
+            cargo build --locked --release -p squeal-cli
+            mkdir -p "$TMPDIR/$build/bin"
+            cp target/release/squeal "$TMPDIR/$build/bin/squeal"
+            ln -s "$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" "$TMPDIR/$build/host.mjs"
+          done
+          sha256sum "$TMPDIR"/*/bin/squeal
+          ! cmp -s "$TMPDIR/BASE/bin/squeal" "$TMPDIR/MERGE/bin/squeal"
+      - name: Compare
+        run: python3 -u "$TMPDIR/scene.py"
