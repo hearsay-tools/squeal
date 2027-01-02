@@ -321,7 +321,14 @@ text_ = lambda f: (trees[0] / f).read_text() if (trees[0] / f).exists() else ''
 direct = [f for f in reached if 'commit-worktree.js"' in text_(f)]
 (out / 'reached.json').write_text(json.dumps(dict(reached=reached, direct=direct))); say('reached', len(reached), 'direct', len(direct), direct)
 both = lambda k: (SOURCE, TEST)[k % 2]
-if os.environ['SCENE'] == 'one':
+if os.environ['SCENE'] == 'slow':                 # a near test takes longer than the time between two edits
+    slow = trees[0] / 'test/checkout/commit-kept.test.ts'
+    slow.write_text('import { test as slowly } from "vitest";\n' + slow.read_text() + '\nslowly("takes 12 s", async () => { await new Promise((done) => setTimeout(done, 12_000)); }, 60_000);\n')
+    HOOK(trees[0], 'post-tool-batch', tool_calls=[dict(tool_name='Edit', tool_use_id='slow', tool_input=dict(file_path=str(slow), old_string='', new_string='//'))])
+    say(run(trees[0], *sq, 'status', '--wait', '120000', 'test/checkout/commit-kept.test.ts', ok=False)[-500:]); settled()
+    HOOKS.clear(); measure('turns', 200, begin=lambda: steady(10, 19, both, trees[:1])); measure('turns-after', 100); settled()
+    measure('each', 150, begin=lambda: steady(10, 14, lambda k: SOURCE, trees[:1])); measure('each-after', 100)
+elif os.environ['SCENE'] == 'one':
     measure('one', 310, begin=lambda: steady(10, 30, both, trees[:1])); measure('one-after', 120)
 else:
     measure('five', 160, begin=lambda: steady(10, 15, both, trees)); measure('five-after', 90)
