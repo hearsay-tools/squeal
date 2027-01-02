@@ -46,15 +46,18 @@ jobs:
               f.write_text(s)
           sub('tests/daemon/remote/moved_node.rs', [('String::from_utf8(out.stdout).unwrap()', 'String::from_utf8([out.stdout, out.stderr].concat()).unwrap()'), ('String::from_utf8(out.stdout).unwrap()', 'eprintln!("HOOK: {} {}",String::from_utf8_lossy(&out.stdout),String::from_utf8_lossy(&out.stderr)); String::from_utf8(out.stdout).unwrap()')])
           sub('src/status_wait/look.rs', [('let mut live = None;', 'let mut live = None; eprintln!("TRACE first start");'), ('return Some(Edits::Unseen);','eprintln!("TRACE first not looked {:?}", (end-LOOK).elapsed()); return Some(Edits::Unseen);'), ('return Some(match seen {','eprintln!("TRACE first told {:?} {:?}", (end-LOOK).elapsed(), seen); return Some(match seen {'),('let answer = Live::connect(&root, false, end)', 'eprintln!("TRACE limited"); let answer = Live::connect(&root, false, end)')])
-          sub('src/status_wait/mod.rs',[('match wake::remote(&store, end) {','let remote = wake::remote(&store, end); eprintln!("TRACE remote {:?} {:?}",start.elapsed(),remote.map(|x|x as u8)); match remote {'), ('wake_pending = false;', 'eprintln!("TRACE late wake {:?}",start.elapsed()); wake_pending = false;'),('if named_wait && let Some(l) = &live {','eprintln!("TRACE live {:?} {}", start.elapsed(),live.is_some()); if named_wait && let Some(l) = &live {'), ('let obs = observation.as_ref()', 'if !refreshed || refreshing {eprintln!("TRACE obs {:?} {:?}", start.elapsed(), observation);} let obs = observation.as_ref()')])
+          sub('src/status_wait/mod.rs',[('match wake::remote(&store, end) {','let remote = wake::remote(&store, end); eprintln!("TRACE remote {:?} {:?}",start.elapsed(),remote.map(|x|x as u8)); match remote {'), ('wake_pending = false;', 'eprintln!("TRACE late wake {:?}",start.elapsed()); wake_pending = false;'),('if named_wait && let Some(l) = &live {','eprintln!("TRACE live {:?} {}", start.elapsed(),live.is_some()); if named_wait && let Some(l) = &live {'), ('let obs = observation.as_ref()', 'if refreshing {eprintln!("TRACE obs {:?} {:?}", start.elapsed(), observation);} let obs = observation.as_ref()')])
           sub('src/status_wait/live.rs',[('if Instant::now() < end\n            && let Err(e) = self.explicit(Explicit::Wake(None), end)', 'eprintln!("TRACE wake left {:?}",end.saturating_duration_since(Instant::now())); if Instant::now() < end\n            && let Err(e) = self.explicit(Explicit::Wake(None), end)')])
+          sub('src/status_wait/mod.rs', [('let mut status = snapshot::read(io, opts, told);','let mut status = snapshot::read(io, opts, told); if refreshing || start.elapsed()>std::time::Duration::from_secs(19) {eprintln!("TRACE status {:?} remote={:?} queue={:?} unconfirmed={:?}",start.elapsed(), status["remoteState"],status["queueUnknown"],status["unconfirmedImports"]);}')])
+          sub('src/status_wait/look.rs', [('let waits = match answer {','if (end-LOOK).elapsed()>Duration::from_millis(1400) {eprintln!("TRACE first lookup {:?}: {:?}", (end-LOOK).elapsed(),answer.as_ref().map(|_|()));} let waits = match answer {')])
           PY
           git diff
           cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run
           t=$(find ../../target/debug -name 'cli-*' -executable -type f | head -1)
           test -x "$t"
           "$t" --list | grep 'moved_node::the_same_program'
-          for i in $(seq 1 36); do
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          for i in $(seq 1 18); do
             echo "ROUND $i"
-            "$t" --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program || echo "problem $i"
+            taskset -c "$cpu" "$t" --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program || echo "problem $i"
           done
