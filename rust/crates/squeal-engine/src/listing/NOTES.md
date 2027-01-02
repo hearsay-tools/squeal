@@ -278,6 +278,8 @@ name too: no run that begins later has that millisecond. The recorder takes the 
 at the start or the end of any longer number in the name, and they have to lie between its
 own start in the test's process or thread, or its reset for a new run, and now. So a stamp
 that an earlier run left in a file is none.
+A whole second is none either: a time rounded to a second, a minute or a day comes again. So
+one name in a thousand costs a run more.
 Another process can have such a name in the same second, so it counts only for a folder that
 the test's own `mkdir` is proven to have made (`made`), for the topmost one that it made. The
 rest of the rule is as above, one run for an edit. Refused as before, since the next run can

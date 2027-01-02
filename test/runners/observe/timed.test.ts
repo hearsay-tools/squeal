@@ -111,6 +111,15 @@ describe("observedInputs: a new folder with the time of this run in its name", {
     expect(own.row?.temporary).toEqual([own.d]);
   });
 
+  // Another run in the same second, minute or hour has the same name.
+  it("not with a time rounded to the second, also if the second begins within the run", () => {
+    const { row } = run(
+      "const end = Math.ceil(Date.now() / 1000) * 1000; while (Date.now() <= end); const d = `out/in/${end}`; fs.mkdirSync(d);",
+    );
+    expect(row?.made).toHaveLength(1);
+    expect(row?.temporary).toBeUndefined();
+  });
+
   // What the test did there before can have left what it finds now.
   it.each([
     "fs.writeFileSync(d, now.toString()); fs.rmSync(d); fs.mkdirSync(d);",

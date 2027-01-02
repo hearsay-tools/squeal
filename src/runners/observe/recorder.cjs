@@ -443,11 +443,12 @@ function install(settings) {
    * 032-1424. Does this name hold a millisecond of this run? Other digits can stand before it or
    * after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
    * process can have one by now: so it counts only for a folder that a `mkdir` of the test made new.
+   * A whole second can be a time rounded to a second, a minute or a day, which comes again.
    */
   const isTimed = (abs) => {
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time >= began && time <= now()) return true;
+        if (time >= began && time <= now() && time % 1000 !== 0) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
