@@ -84,6 +84,39 @@ fn an_edit_has_its_own_part_beside_a_run_that_ended_before_it() {
     e.shutdown().unwrap();
 }
 
+/// 032-1438. The tests of an earlier edit still run, and the next edit reaches all of
+/// them. That ends the run, and the edit's own tests do not wait for a list of all.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_has_its_own_part_after_it_ended_the_run_of_an_earlier_one() {
+    let (t, mut e) = start("ended-overtaken", "");
+    let mut seen = running(&t, &mut e, 2);
+    let run = e.active_tier().unwrap().id;
+    seen.change(&t, &mut e, "y.mjs", "export default 3;");
+    seen.until(&mut e, |seen, _| !seen.parts.is_empty());
+    assert_eq!(
+        seen.parts,
+        [true],
+        "the edit waits for the list of all tests"
+    );
+    // `slow` waits no more when it runs again, so nobody has to open the gate.
+    seen.until(&mut e, |seen, e| {
+        let c = e.control();
+        seen.runs("slow") > 0 && c.ready && !c.running
+    });
+    assert!(e.active_tiers().all(|tier| tier.id != run));
+    assert_eq!(did(&t, "slow"), 2);
+    assert!(
+        e.status().files.iter().all(|f| f.current),
+        "{:?}",
+        e.status()
+    );
+    for name in ["slow", "other", "r0", "r1", "r2", "r3", "r4"] {
+        assert_eq!(seen.runs(name), 1, "{name}");
+    }
+    e.shutdown().unwrap();
+}
+
 /// 032-1377. Nothing else goes on, and somebody asks for the edit's own test by name.
 /// It is the first part, and runs before the rest is listed as if nobody had asked.
 #[test]

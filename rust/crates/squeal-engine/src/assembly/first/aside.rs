@@ -3,6 +3,9 @@
 //! and cannot judge them. So the run waits aside, and the first whole listing
 //! that begins after its end judges it, as if there had been no first part.
 //!
+//! The same for a run of an earlier edit, if this one reaches all its files and so
+//! ended it. None of its results counts, and the list of all tests takes long (032-1438).
+//!
 //! The same for a run that no edit cut and that ended well, before the edit or
 //! while the listing goes on, if nobody waits for its answer (032-1384).
 //!

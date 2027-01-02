@@ -554,8 +554,9 @@ time made each small edit a wide one, with a second listing. Differences to the 
   new: a new document alone would cost a listing for nothing. Not beside an open
   run either: that one is judged by the whole inventory, and the rest would wait
   for its end.
-- Except background runs that the edit cut (`first/aside.rs`, 032-1076). Once
-  they have ended, the first part begins and they wait aside. The first whole
+- Except runs that the edit ended (`first/aside.rs`): those in the background
+  (032-1076), and one of an earlier edit if this one reaches all its files
+  (032-1438). Once they have ended, the first part begins and they wait aside. The first whole
   listing that begins after their end judges them, file by file, as if there had
   been no first part. A first part cannot: it has no key of their files.
   - They stay in `flights`, behind the others, so what bars an open run bars them
