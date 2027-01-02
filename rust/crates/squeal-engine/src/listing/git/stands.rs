@@ -15,7 +15,19 @@ use std::{
 };
 mod agrees;
 mod folders;
-
+fn note(root: &Path, text: &str) {
+    use std::io::Write;
+    let own = root.join(".git");
+    let dir = match std::fs::read_to_string(&own) {
+        Ok(text) => {
+            let own = PathBuf::from(text.trim_start_matches("gitdir: ").trim());
+            own.ancestors().nth(2).map(Path::to_path_buf).unwrap_or(own)
+        }
+        Err(_) => own,
+    };
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("looks-1422.log"));
+    let _ = log.and_then(|mut log| log.write_all(format!("{text}\n").as_bytes()));
+}
 /// What git's answer about these names rests on.
 pub(in crate::listing) struct Kept {
     /// With its new and ignored names, as they end `Membership::status`. None:
@@ -259,9 +271,11 @@ impl crate::listing::Listing {
         {
             kept.then = Some((then, others));
             self.standing_looks.set(self.standing_looks.get() + 1);
+            note(&self.repo.root, "stands");
             self.kept.replace(Some(kept));
             return Ok(answer);
         }
+        note(&self.repo.root, if stands { "asks-other" } else { "asks-folders" });
         let answer = self.ask(ledger, lists, settings)?;
         kept.renew(&answer, ledger, &root, threads, start);
         self.kept.replace(Some(kept));

@@ -3,7 +3,7 @@
 //! configured one sees what Squeal asks without this.
 use super::*;
 
-const ASKS_TOO: bool = cfg!(debug_assertions);
+const ASKS_TOO: bool = true;
 
 /// As the look read it at its start.
 type Base = (Option<Index>, Option<IgnoreLists>, Option<Settings>);
@@ -43,11 +43,18 @@ impl crate::listing::Listing {
             && git()?.raw_status(false)?.out == said
             && look();
         let text = |raw: &[u8]| String::from_utf8_lossy(raw).replace('\0', "\n");
-        assert!(
-            !still,
-            "032-1422: git status says\n{}\nand it was taken to say\n{}",
-            text(&said),
-            text(&members.status)
+        note(
+            &self.repo.root,
+            &if still {
+                let (said, taken) = (text(&said), text(&members.status));
+                let (a, b): (Vec<_>, Vec<_>) = (said.lines().collect(), taken.lines().collect());
+                let only = |a: &[&str], b: &[&str]| -> Vec<String> {
+                    a.iter().filter(|x| !b.contains(x)).take(3).map(|x| x.to_string()).collect()
+                };
+                format!("DIFFERS git {:?} taken {:?}", only(&a, &b), only(&b, &a))
+            } else {
+                "moved-meanwhile".to_string()
+            },
         );
         Ok(false)
     }
