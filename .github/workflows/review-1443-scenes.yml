@@ -1,0 +1,212 @@
+name: Review 032-1443 probe/review-1443-scenes-068a
+on:
+  push:
+    branches: ['probe/review-1443-scenes-068a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TARGET: '9104db02418a588401bae28098baeb5135798874'
+  BASE: 'b4541812c63afafeb667e2da9fa26719f035c621'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          fetch-depth: 8
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          git status --short
+          test -z "$(git status --porcelain)"
+          cd rust
+          rustup toolchain install
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Prepare probe
+        run: |
+          cat > "$TMPDIR/scenes.py" <<'PY'
+          import json, os, sys, time, traceback, subprocess
+          from pathlib import Path
+          sys.path.insert(0, 'test/keys/program')
+          from side import Side, write
+          cli = str(Path('rust/target/debug/squeal').resolve())
+          vitest = Path('node_modules/vitest').resolve()
+          arm = sys.argv[1]
+          W, R = 'a.test.mjs', 'b.test.mjs'
+          shared = 'made.mjs'
+          failed=[]
+          
+          def scene(i,case):
+              start=time.monotonic()
+              elapsed=lambda:round(time.monotonic()-start,2)
+              print('SCENE',arm,case)
+              folder = Path(os.environ['TMPDIR']) / f'{arm[0]}{i}'
+              log=folder/'trace'
+              def events(): return log.read_text().splitlines() if log.exists() else []
+              def until(f,sec=20):
+                  end=time.monotonic()+sec
+                  while time.monotonic()<end:
+                      if f(): return True
+                      time.sleep(.1)
+                  return False
+              reader=case in ('inputReader','otherGroup','directReader')
+              created=case in ('created','unmade','folderMade')
+              rule=dict(project='',tests=[W],paths=[shared],createdByRun=created)
+              config={'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'lint':{'enabled':False},'runtimeFiles':[rule]}
+              if case=='ordinary': config.pop('runtimeFiles')
+              if case=='conflict': config['inputs']={W:[shared]}
+              if case=='otherGroup': config['checks']=[dict(name='consumer',at='edit',runner='vitest',tests=[R])]
+              if reader: config['inputs']={R:[shared]}
+              files={'package.json':'{"type":"module","private":true}', 'package-lock.json':'{"lockfileVersion":3}',
+                  'vitest.config.mjs':"export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};",
+                  shared:'export default 0;//initial','source.mjs':'export default 0;'}
+              files.update({f'z{n}.test.mjs':"import {test} from 'vitest';test('padding',()=>{});" for n in range(13)})
+              header="""import {test} from 'vitest';import fs from 'node:fs';
+          const mark=s=>fs.appendFileSync('../trace',Date.now()+' '+s+'\\n');
+          const delay=ms=>new Promise(r=>setTimeout(r,ms));
+          """
+              action="if(regular)fs.writeFileSync('made.mjs','export default 1;//'+nonce);"
+              if case=='conflict': action="if(old===0)fs.writeFileSync('made.mjs','export default 1;//conflict');"
+              if case=='ordinary': action=''
+              if reader:
+                  read="const n=Number(fs.readFileSync('made.mjs','utf8').split(' ')[2].split(';')[0]);"
+                  if case=='directReader':
+                      read=''
+                      files[R]="import n from './made.mjs';"
+                  files[R]=files.get(R,'')+header+"test('reader',()=>{"+read+"mark('READ '+n);if(n%2)throw Error('odd '+n)});"
+              pause=18000 if case in ('ordinary','source') else 2300
+              before="const old=Number(fs.readFileSync('made.mjs','utf8').split(' ')[2].split(';')[0]);" if case=='conflict' else 'const old=0;'
+              files[W]=header+"""import v from './source.mjs';
+          test('writer',{timeout:35000},async()=>{
+          const regular=fs.statSync('made.mjs',{throwIfNoEntry:false})?.isFile()??false;
+          const nonce=String(process.hrtime.bigint());
+          """+before+action+"""
+          mark('BEGIN '+v+' '+regular+' '+old+' '+nonce);
+          if(v===0 && regular && !old)await delay("""+str(pause)+""");
+          mark('END '+v+' '+regular+' '+old+' '+nonce);
+          if(v!==0||!regular||old!==0)throw Error('wrong '+v+' '+regular+' '+old);
+          });"""
+              s=Side(case,[cli],folder,files,config,{'GIT_NO_REPLACE_OBJECTS':'1'},{'node_modules/vitest':vitest},ignored='node_modules\n')
+              def keys():
+                  return s.rows("select path,revision,substr(key,1,10) k,pending from test_file_keys where path in ('a.test.mjs','b.test.mjs') order by path")
+              def results():
+                  return s.rows("select c.test_path p,c.full_name n,substr(r.key,1,10) k,r.outcome o,r.revision rev,(k.key=r.key) live from results r join checks c on c.id=r.check_id left join test_file_keys k on k.path=c.test_path and k.project=c.project where c.test_path in ('a.test.mjs','b.test.mjs') order by r.recorded_at")
+              def snap(t):
+                  out=subprocess.run([cli,'status','--json',t],cwd=s.root,env=s.shell,capture_output=True,text=True,timeout=10)
+                  sel=json.loads(out.stdout).get('selection',{}) if out.stdout else {}
+                  print(elapsed(),t,out.returncode,sel.get('result'),sel.get('reason'),str(sel.get('testFiles'))[:350],out.stderr[:120] if not sel else '')
+                  return out.returncode
+              def verdict(t,want):
+                  def ready():
+                      return any(row['live'] and row['p']==t and row['o']==want and row['n'] for row in results()) and all(not row['pending'] for row in keys() if row['path']==t)
+                  ok=until(ready,26)
+                  time.sleep(.7)
+                  rc=snap(t)
+                  assert ok and rc==int(want=='fail'),(t,want,rc,results())
+                  return next(row['k'] for row in keys() if row['path']==t)
+              try:
+                  assert s.cli('start')==0, s.log[-1]
+                  assert until(lambda:any(' BEGIN ' in line for line in events())),s.log[-1]
+                  print('begun',elapsed(),events(),keys())
+                  wk=next((k['k'] for k in keys() if k['path']==W),None)
+                  if case in ('source','ordinary'):
+                      time.sleep(.6)
+                      write(s.root,{'source.mjs':'export default 2;'})
+                      if case=='source':
+                          time.sleep(.1)
+                          write(s.root,{'source.mjs':'export default 3;'})
+                      want='3' if case=='source' else '2'
+                      began=elapsed()
+                      assert until(lambda:any(' END '+want+' ' in line for line in events()),12),events()
+                      print('new run finished after',round(elapsed()-began,2),'s')
+                      assert not any(' END 0 ' in line for line in events()),events()
+                      new=verdict(W,'fail')
+                      assert wk!=new
+                  elif case in ('gone','folder','unmade','folderMade'):
+                      time.sleep(.5)
+                      path=s.root/shared
+                      path.rename(folder/'old')
+                      if 'folder' in case: path.mkdir()
+                      if case=='gone':
+                          assert verdict(W,'fail')!=wk
+                      else:
+                          time.sleep(6)
+                          assert snap(W)!=0,'unexpected pass after losing regular file'
+                          assert not any(r['o']=='pass' and r['n'] for r in results()),results()
+                          if created: assert not results(),results()
+                  elif case=='conflict':
+                      new=verdict(W,'fail')
+                      assert new!=wk
+                      assert not any(r['live'] and r['n'] and r['o']=='pass' for r in results())
+                  else:
+                      if reader:
+                          if not until(lambda:any(x['live'] and x['p']==W and x['o']=='pass' for x in results()),95):
+                              snap(W);snap(R);raise AssertionError('writer still not settled')
+                      written=verdict(W,'pass')
+                      if not reader:
+                          assert sum(' BEGIN ' in ev for ev in events())==1,events()
+                      else:
+                          k=verdict(R,'fail')
+                          for n in [2,3,4]:
+                              write(s.root,{shared:f'export default {n};//external-{n}'})
+                              prev=k
+                              k=verdict(R,'fail' if n%2 else 'pass')
+                              assert k!=prev and any(f' READ {n}' in line for line in events()),events()
+                              assert snap(W)==0 and keys()[0]['k']==written
+                      print('writer-key',wk,written)
+                  print('OK',case)
+              except Exception:
+                  traceback.print_exc()
+                  failed.append(case)
+                  s.cli('status','--full');print(s.log[-1])
+              finally:
+                  print('events',events()[:45]);print('final',keys(),results()[:30]);print('groups',s.rows("select revision, json_array_length(test_files) size, ended_at-started_at ms,end_state from runs where test_files like '%a.test.mjs%' order by started_at limit 12"))
+                  s.stop()
+                  print('stop',s.log[-1][:160])
+          
+          cases=['alone','created','inputReader','source','conflict','gone','folder','unmade','folderMade','otherGroup','directReader','ordinary']
+          for i,c in enumerate(cases):
+              if arm=='base' and c not in ('alone','inputReader','otherGroup','directReader','folder','folderMade'): continue
+              try: scene(i,c)
+              except Exception: traceback.print_exc();failed.append(c)
+          print(arm,'failed scenes',failed)
+          if arm=='head' and failed: sys.exit(1)
+          PY
+      - name: Real program at head
+        run: |
+          (cd rust && cargo build --locked -q -p squeal-cli)
+          test -z "$(git status --porcelain)"
+          python3 -Bu "$TMPDIR/scenes.py" head
+      - name: Ordinary cut and hint controls at head
+        if: always()
+        working-directory: rust
+        run: |
+          cargo test --locked -q -p squeal-engine --test assembly -- an_edit_cuts_the_background_run_before_it_lists watch_cuts_before_revision_ack_and_a_second_save_wins --ignored --test-threads=1 --format pretty
+      - name: Base comparison
+        if: always()
+        run: |
+          git switch --detach "$BASE"
+          git rev-parse HEAD
+          (cd rust && cargo build --locked -q -p squeal-cli)
+          test -z "$(git status --porcelain)"
+          python3 -Bu "$TMPDIR/scenes.py" base
