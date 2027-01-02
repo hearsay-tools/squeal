@@ -165,6 +165,35 @@ cannot be told apart is run after that rest at the latest.
 - Not covered: a test that writes its own code with every run, and two tests
   that each write what the other reads. Each looks like an edit.
 
+## 032-1415: a global setup that failed
+
+`setup.rs`. `note_setups` says what a run heard of the setups of its projects,
+before `finish`. After a failed one the run's own files and all queued ones of
+the project are `Unknown` with `Rest::Setup`. No time ends that.
+
+- As in the stable (`failStartup`), a broken setup starts once for each
+  revision, whatever the revision holds. Two checks run beside each other, so
+  each of them can start it once. A new key and a request end the rest too.
+- `rests` is false for such a file: no run of its own was refused, and the
+  daemon leaves refused files out of a request. The reason can lie outside the
+  worktree, where no edit tells that it is gone, so each request gets a start.
+- `held_by_setup`: after a failed run the engine settles those of them that
+  have a result at their present key (`settle_held`). Else a forced run that did
+  not start would leave a pass in the store that no count agrees with.
+- A setup can write files before it fails, and then starts itself, or another
+  broken one, for ever. So only a revision while no setup may fail is sure, and
+  gives each broken setup a start. Any other sets one mark (`marked`). After the
+  last of those runs the mark gives each one more start (`second`), and what
+  comes during that one gives none. Two starts at most for each sure revision.
+- A run may fail if its setup has not worked the last time, or not yet
+  (`works`). If one that worked breaks, no other one counts as working.
+- `note_late_revision` is for a revision that the engine hears of after the
+  run, all of it written before its end (`squeal-engine`, `run/setups.rs`).
+  It is not sure.
+- A setup that works brings the project's other files back. Only a process that
+  this run started proves that for another check.
+- The failed setup of a check does not hold up the tests outside the checks.
+
 ## 032-910: names that come and go in the worktree itself
 
 A test that lists the worktree itself has the names there in its key. If other

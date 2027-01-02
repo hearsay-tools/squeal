@@ -43,7 +43,9 @@ impl Quiet {
         let backlog = (kind == Kind::Backlog)
             .then(|| self.backlog.get(lane))
             .flatten();
-        let caught = (e.origin == Origin::CatchUp && matches!(kind, Kind::Backlog | Kind::Turn))
+        // Somebody waits for a file that was asked for (032-1415).
+        let rest = e.origin == Origin::CatchUp && !e.requested;
+        let caught = (rest && matches!(kind, Kind::Backlog | Kind::Turn))
             .then(|| self.catch_up.get(lane))
             .flatten();
         if let Some(&end) = backlog.max(caught).filter(|&&end| end > now) {
@@ -265,6 +267,20 @@ impl Scheduler {
         let news = entry.by_edit;
         let mut was_catch_up = false;
         if let Some(old) = old {
+            // The engine queues it anew, for another key or at the same one. One
+            // that its broken setup moved itself is no reason to start that again.
+            if old.rest.take_if(|r| *r == rest::Rest::Setup).is_some()
+                && self.unsure
+                && old.work.key != entry.work.key
+                && !entry.work.forced
+                && !self.waits.contains_key(&entry.work.id)
+            {
+                entry.keep(old, news);
+                entry.origin = origin.min(old.origin).kept();
+                (entry.phase, entry.rest) = (Phase::Unknown, Some(rest::Rest::Setup));
+                self.files.insert(entry.work.id, entry);
+                return;
+            }
             let same = old.work.key == entry.work.key;
             let only = matches!(old.phase, Phase::Running(_)) || old.by_run;
             entry.by_run = open && only && (entry.work.by_run || same && old.by_run);

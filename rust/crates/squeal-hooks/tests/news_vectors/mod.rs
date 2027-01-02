@@ -154,6 +154,7 @@ fn evidence(v: &Value) -> Evidence {
         worktree: "wt".into(),
         runner: None,
         setup_current: true,
+        waits_for_edit: false,
         current_key: Some("k".into()),
         result_key: Some("k".into()),
         current_run: Some("r".into()),

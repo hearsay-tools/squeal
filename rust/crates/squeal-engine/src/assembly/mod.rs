@@ -317,6 +317,8 @@ pub struct WorktreeEngine {
     /// How often something changed that a runner process has to hear of, or
     /// all of them ended.
     news: u64,
+    /// Nanoseconds since 1970 (`run/setups.rs`).
+    setup_failed_at: Option<i128>,
     pass: Option<PendingPass>,
     /// The last such pass that was accepted since the keys were published.
     switched: Option<crate::keying::Head>,
@@ -518,6 +520,7 @@ impl WorktreeEngine {
             parked_beside: None,
             kept_pass: None,
             news: 0,
+            setup_failed_at: None,
             pass: None,
             switched: None,
             publishing: None,

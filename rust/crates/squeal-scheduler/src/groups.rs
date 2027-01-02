@@ -132,8 +132,21 @@ impl Scheduler {
 
     /// Every revision, even if no key changed, moves continuous quiet.
     pub fn note_revision(&mut self, at: u64) {
+        self.note_changes(at, true, BTreeSet::new());
+    }
+
+    /// `after`: it was made after the last broken setup ended. `repaired`: the
+    /// projects whose global setup starts with a file that changed.
+    pub fn note_changes(&mut self, at: u64, after: bool, repaired: BTreeSet<u32>) {
         self.revision_at = Some(at);
         self.note_edit();
+        self.change_setups(after, repaired);
+    }
+
+    /// Does this broken setup start again by itself when the open run ends?
+    pub fn starts_again(&self, project: u32) -> bool {
+        let starts = self.again.get(&project).copied().unwrap_or_default();
+        self.repaired.contains(&project) && starts < setup::IN_A_ROW
     }
 
     /// A narrow explicit ask. A re-key invalidates it.
@@ -146,6 +159,7 @@ impl Scheduler {
             return false;
         }
         entry.ask();
+        self.again.remove(&id.project);
         true
     }
 

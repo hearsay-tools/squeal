@@ -446,6 +446,12 @@ impl Selection {
             }
             return (line, if failed { 1 } else { 3 });
         }
+        let projects = self.files.iter().map(|f| f.file.project.as_str()).collect();
+        let setups = match live.broken_setups(&projects) {
+            Ok(n) => n,
+            Err(e) => return (format!("its global setups were not read: {e}"), 3),
+        };
+        let (tests, failures) = (failures, failures + setups);
         if failures == 0 && !self.not_run.is_empty() {
             return (
                 "the selected files cannot give a verdict for an unlisted test file".into(),
@@ -462,7 +468,12 @@ impl Selection {
             format!(
                 "{}: {}",
                 plural(failures, "known failure"),
-                plural(failures, "test")
+                [(tests, "test"), (setups, "global setup")]
+                    .iter()
+                    .filter(|(n, _)| *n > 0)
+                    .map(|(n, what)| plural(*n, what))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         };
         let queued = self.queued(plan);

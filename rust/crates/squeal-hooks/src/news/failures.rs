@@ -184,6 +184,13 @@ pub(super) fn failures<'a>(
                 })
             }));
             lines.extend(loads(g));
+            if first.state.is_some_and(|s| s.evidence.waits_for_edit) {
+                lines.push(js![
+                    "the next edit or `",
+                    cli,
+                    " run --all --wait` starts it again; its tests wait until then"
+                ]);
+            }
             first.notes(&mut lines, pointed);
             let head = if g.len() == 1 {
                 js!["FAIL  ", name(first.check)]

@@ -573,6 +573,13 @@ impl Outcomes {
         self.pending.as_ref()
     }
 
+    /// See `Setups::tell`.
+    pub(crate) fn tell_setups(&mut self, again: impl Fn(&str) -> bool) {
+        if let Some(batch) = &mut self.pending {
+            batch.setups.tell(again);
+        }
+    }
+
     pub fn ack(&mut self, seq: u64) -> io::Result<()> {
         let batch = self
             .pending

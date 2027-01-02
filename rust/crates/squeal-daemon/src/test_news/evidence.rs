@@ -139,6 +139,7 @@ impl Context<'_> {
         e.origin = attribution::origin(asks, &self.origins, fact, b)?;
         e.location.clone_from(&fact.location);
         e.setup_current = check.kind == model::Kind::Setup && fact.origin.as_deref() == Some("own");
+        e.waits_for_edit = e.setup_current;
         if let Some(name) = self.durable.runners.get(&check.project) {
             b.charge(name.len())?;
             if present {

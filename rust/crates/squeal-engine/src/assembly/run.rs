@@ -24,6 +24,7 @@ mod flight;
 mod kept;
 mod launch;
 mod poll;
+mod setups;
 mod unresolved;
 mod warmup;
 mod workers;
@@ -226,6 +227,10 @@ impl WorktreeEngine {
             self.outcomes
                 .other_machines(&f.others, inv.index.as_ref().unwrap());
         }
+        self.outcomes.tell_setups(|name| {
+            let project = self.inventory.projects.get(name);
+            project.is_some_and(|&p| self.scheduler.starts_again(p))
+        });
         if invalid {
             self.reconcile();
         }
@@ -287,6 +292,10 @@ impl WorktreeEngine {
             .map(|(_, &id)| id)
             .collect();
         let end = f.end(batch);
+        let (failed, started) = f.setups(batch);
+        if !failed.is_empty() {
+            self.setup_failed_at = setups::now();
+        }
         let outdated = self.outdated(&f, batch);
         // What moved their folders has left nobody behind.
         if let Some(index) = &self.inventory.index {
@@ -324,6 +333,7 @@ impl WorktreeEngine {
         if let Some(ms) = ran.filter_map(|f| plan::took(&f.states)).max() {
             self.scheduler.took(f.tier.id, ms);
         }
+        (self.scheduler).note_setups(f.tier.id, failed, started, f.fresh);
         self.scheduler.finish(f.tier.id, end, reports);
         for id in still {
             self.scheduler.wait_for_edit(id);
@@ -343,8 +353,12 @@ impl WorktreeEngine {
         for id in written {
             self.scheduler.rest_briefly(id);
         }
+        let broken = !batch.setups.failed.is_empty();
         self.outcomes.ack(batch.seq)?;
         self.suspect_folders(&f.tier.files, &f.files);
+        if broken {
+            self.settle_held();
+        }
         self.run_again(outdated, f.tier.kind, f.tier.many);
         for id in f.tier.files {
             self.edit_moves.settle(id, &self.scheduler);

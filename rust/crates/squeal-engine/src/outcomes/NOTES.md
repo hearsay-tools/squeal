@@ -68,6 +68,7 @@ and scheduler run numbers are local. Never replace just the ledger.
    Starting that project again clears its failing setups even when the tests
    then time out. The writer compares against this worktree's previous rows
    in the run transaction, including across restart. No setup has a file key.
+   When the files run again: scheduler notes, 032-1415.
 
 ## Wave 6: one atomic batch
 

@@ -477,6 +477,21 @@ impl Index {
     pub(crate) fn starts_with(&self, id: PathId) -> bool {
         self.projects.values().any(|p| p.optional.contains(&id))
     }
+    /// Is one of these a file that the runner of this project starts with?
+    pub(crate) fn starts_project(
+        &self,
+        ledger: &Ledger,
+        project: &str,
+        mut paths: impl Iterator<Item = PathId>,
+    ) -> bool {
+        self.projects.get(project).is_some_and(|p| {
+            paths.any(|id| {
+                let name = ledger.paths().resolve(id);
+                let files = &p.environment.descriptor.files;
+                p.optional.contains(&id) || files.iter().any(|f| Some(f.0.as_bytes()) == name)
+            })
+        })
+    }
     /// The files whose published key rests on this path.
     pub(crate) fn readers_of(&self, ledger: &Ledger, id: PathId) -> Vec<TestFileRef> {
         let slots = self.readers.get(&id).into_iter().flatten().copied();

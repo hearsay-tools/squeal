@@ -92,6 +92,10 @@ fn a_cut_moved_or_stale_selection_neither_breaks_nor_heals_a_setup() {
         start(&mut t, seq + 2);
         t.replace("helper", if i == 0 { "changed" } else { "changed again" });
         let moved = t.finish(seq + 2, Completion::Report(report));
+        // But whoever plans the next run hears that it failed, and no test ran.
+        let heard: Vec<_> = moved.setups.moved.iter().map(|(f, _)| &f.project).collect();
+        assert_eq!(heard == ["b"], i == 0, "{moved:?}");
+        assert!(cut.setups.moved.is_empty());
         for b in [cut, stale, moved] {
             assert!(
                 b.setups.failed.is_empty() && b.setups.started.is_empty(),
@@ -99,6 +103,32 @@ fn a_cut_moved_or_stale_selection_neither_breaks_nor_heals_a_setup() {
             );
         }
         t.sync("helper");
+    }
+}
+
+/// Of a run with two projects one setup fails, and it has changed what its own
+/// file reads. The other project was only interrupted, and its file runs again.
+#[test]
+fn the_other_project_goes_on_when_the_broken_one_has_moved() {
+    for moves in [false, true] {
+        let mut t = Tree::new("setup-sibling");
+        let helper = t.ledger.paths().lookup(b"helper").unwrap();
+        let inputs: Vec<_> = t.inputs().into_iter().filter(|p| *p != helper).collect();
+        let right = Selection::new(file(), "key", inputs);
+        let left = Selection::new(TestFileRef::new("b", "test.js"), "key", t.inputs());
+        t.out.start(0, "run", &t.ledger, vec![right, left]).unwrap();
+        let words = Words {
+            runner: "vitest".into(),
+            ..Default::default()
+        };
+        t.out.words(0, words);
+        if moves {
+            t.replace("helper", "changed");
+        }
+        let b = t.finish(0, Completion::Report(&startup(array!["b"])));
+        let decisions = [b.files[0].decision, b.files[1].decision];
+        assert_eq!(decisions, [Decision::Cancelled, Decision::NotStarted]);
+        assert_eq!(b.setups.moved.len(), usize::from(moves));
     }
 }
 

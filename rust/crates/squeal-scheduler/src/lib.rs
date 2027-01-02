@@ -22,6 +22,7 @@ pub use rest::Resting;
 mod repeated;
 pub use repeated::{RestCause, Retry};
 mod runs;
+mod setup;
 pub use runs::{Cancel, End, Report};
 mod width;
 
@@ -364,6 +365,7 @@ struct Flight {
     selected: BTreeMap<FileId, Work>,
     /// The names in the worktree itself when it started.
     names: rest::Names,
+    setups: Option<setup::Setups>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -403,6 +405,14 @@ pub struct Scheduler {
     dormant: bool,
     revision_at: Option<u64>,
     names: rest::Names,
+    /// The setups whose last start worked (`setup.rs`).
+    works: BTreeSet<setup::Setup>,
+    /// The last change came while a setup may have been on its way to fail.
+    unsure: bool,
+    /// The projects whose setup's inputs changed then, until the next start,
+    repaired: BTreeSet<u32>,
+    /// and how many such starts each had since the last sure edit or request.
+    again: BTreeMap<u32, u8>,
 }
 
 impl Scheduler {
@@ -429,6 +439,10 @@ impl Scheduler {
             asks_idle: Default::default(),
             dormant: false,
             revision_at: None,
+            works: BTreeSet::new(),
+            unsure: false,
+            repaired: BTreeSet::new(),
+            again: BTreeMap::new(),
         }
     }
 
@@ -505,11 +519,13 @@ impl Scheduler {
         waits.map_or(Origin::Edit, |e| e.origin)
     }
 
-    /// The run of this file that is queued or open is only a second look.
+    /// The run of this file that is queued or open is only a second look, or one
+    /// that waits for a global setup to work.
     pub fn looks_again(&self, id: FileId) -> bool {
-        self.files
-            .get(&id)
-            .is_some_and(|e| e.work.second && matches!(e.phase, Phase::Queued | Phase::Running(_)))
+        self.files.get(&id).is_some_and(|e| {
+            let open = matches!(e.phase, Phase::Queued | Phase::Running(_));
+            e.work.second && (open || e.blocked())
+        })
     }
 
     pub fn state(&self, id: FileId) -> Option<(&Work, Phase)> {

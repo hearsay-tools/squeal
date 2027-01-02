@@ -348,6 +348,8 @@ impl Scheduler {
                 }
             }
         }
+        self.end_setups(&f);
+        self.start_repaired();
         true
     }
 }

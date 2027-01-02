@@ -470,7 +470,9 @@ daemon that listens.
   for these files (`Explicit::Stored`), and only what it cannot take is
   asked here. A request that ended bars the next one only if no result was
   saved at the key since: a file that never gets one is run once, not by
-  each wait. One that ended as `lost` bars none (032-1278): the run here told
+  each wait. While a global setup of the project is broken here none bars
+  (032-1415): the file did not run, and the reason can end without an edit.
+  One that ended as `lost` bars none (032-1278): the run here told
   what it saw, and only a machine that was not reached can give a result. For
   the next wait (`"wait"` in its row) the daemon asks that machine and runs
   nothing here again while it stays lost. A machine that answers and does not

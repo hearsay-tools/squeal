@@ -21,7 +21,7 @@ impl Flight {
         match batch.end {
             // Only projects interrupted by a sibling setup have no report.
             // Its own files report Unknown and stay put.
-            End::NotStarted if !batch.setups.failed.is_empty() => Finish::Cancelled,
+            End::NotStarted if !batch.setups.none_failed() => Finish::Cancelled,
             End::NotStarted if self.not_started => Finish::NotStarted,
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,

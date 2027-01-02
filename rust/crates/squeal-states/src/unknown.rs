@@ -96,6 +96,12 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         })
     }
 
+    /// Did the global setup of its project fail? Then an edit or a request starts
+    /// its tests again, also one with an older result.
+    pub(crate) fn waits_for_setup(&self, file: &TestFileRef) -> bool {
+        self.setups.contains(&file.project)
+    }
+
     /// `ofCounted(row, count, notable)`.
     pub fn of_counted(
         &self,
