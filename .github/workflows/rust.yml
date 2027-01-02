@@ -99,6 +99,11 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: rust
         run: cargo clippy --locked -p squeal-engine -p squeal-daemon -p squeal-cli --features squeal-daemon/dev-harness --all-targets -- -D warnings 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+      - uses: astral-sh/setup-uv@v10.3.0
+        if: ${{ !cancelled() && inputs.adapter != '' }}
+        with: {version: "0.12.2"}
+      - if: ${{ !cancelled() && inputs.adapter != '' }}
+        run: uv python install 3.10 3.13
       - name: The adapter
         if: ${{ !cancelled() && inputs.adapter != '' }}
         run: |
@@ -119,6 +124,10 @@ jobs:
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
           t() { n=$1; shift; echo "=== $n"; timeout 2400 cargo test -q --locked --no-fail-fast "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|panicked|^ *(left|right):|test result: [^0]*[1-9][0-9]* passed|test result: FAILED|^  *--> crates" -A3 "$RUNNER_TEMP/out" | cut -c1-600 | head -${L:-90}; return $r; }
           E="-p squeal-engine"; D="-p squeal-daemon --features dev-harness --lib"; I="--ignored --test-threads=2"
+          if [ -n "${{ inputs.only }}" ]; then
+            for n in $SQUEAL_NODE $FLOOR_NODE; do SQUEAL_NODE=$n t "${{ inputs.only }}, $n" $E --test assembly -- $I ${{ inputs.only }} || { rc=1; tail -60 $RUNNER_TEMP/out | cut -c1-900; }; done
+            exit $rc
+          fi
           t "engine, unit" $E --lib || rc=1
           t "daemon, unit" $D || rc=1
           t "engine, Vitest, dev" $E --test assembly -- $I shared_walks:: walks_again:: || rc=1
