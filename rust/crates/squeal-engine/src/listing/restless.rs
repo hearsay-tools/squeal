@@ -40,6 +40,8 @@ const LONGEST_MS: u64 = 30_000;
 const LOOK_MS: u64 = 50;
 const LATER_MS: u64 = 500;
 const EAGER_MS: u64 = 60_000;
+/// Who waits asks again within this time.
+const ASKED_MS: u64 = 500;
 /// The pause is no shorter than so many times the last look: a folder with 20,000
 /// names takes 8 ms.
 const SHARE: u64 = 50;
@@ -58,6 +60,8 @@ struct Folder {
     hidden: bool,
     /// Its tests rest until it stands still. It is listed as any other.
     awaited: bool,
+    /// It moved then, and no look was told.
+    news: bool,
     /// It has to stand still for no less than this.
     least: u64,
     /// When `stand_still` last looked at it, or that began, and how long it took.
@@ -96,6 +100,7 @@ impl Folder {
             gap: 0,
             hidden: false,
             awaited: false,
+            news: false,
             least: 0,
             checked: now,
             took: Duration::ZERO,
@@ -164,7 +169,7 @@ impl Folder {
         if std::mem::take(&mut self.hidden) {
             self.freed = Some(now);
         }
-        (self.awaited, self.untouched) = (false, true);
+        (self.awaited, self.news, self.untouched) = (false, false, true);
         self.from = None;
     }
 }
@@ -218,6 +223,7 @@ impl Listing {
     ) {
         let frees = std::mem::take(&mut self.frees);
         let folders = &mut self.restless.0;
+        folders.values_mut().for_each(|f| f.news = false);
         for Found { dir, read } in std::mem::take(&mut pass.observed.found) {
             let folder = folders.entry(dir).or_insert_with(|| Folder::new(now));
             if folder.hidden && frees && folder.still(read.as_ref(), now) {
@@ -336,6 +342,14 @@ impl Listing {
             .unwrap_or(u64::MAX)
     }
 
+    /// Somebody waits now for a test that waits for such a folder, and it has moved since
+    /// the last look. It can be as it was when that test ran. Who asked again instead
+    /// of waiting would have such a look.
+    pub(crate) fn has_news(&self, now: u64) -> bool {
+        let waits = |f: &Folder| f.news && !f.hidden && now.saturating_sub(f.eager) < ASKED_MS;
+        self.restless.0.values().any(waits)
+    }
+
     /// The watched folders that stand still, which a look has to tell. It lists those
     /// again that are hidden. No event tells of a name that git ignores, or of one
     /// that does not come.
@@ -362,6 +376,7 @@ impl Listing {
                 folder.seen = read;
                 let stood = folder.checked.saturating_sub(folder.last);
                 (folder.gap, folder.last) = (folder.gap.max(stood), now);
+                folder.news = folder.awaited;
             }
             folder.checked = now;
         }
