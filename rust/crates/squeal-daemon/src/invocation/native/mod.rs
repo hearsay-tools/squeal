@@ -73,6 +73,8 @@ pub struct Exchange {
     route: Route,
     reply: H,
     private: Option<Private>,
+    /// Of the last poll, while that one is still to be followed by another.
+    line: Option<socket::Line>,
 }
 
 fn active(cancelled: &AtomicBool, by: Instant) -> Result<()> {
@@ -186,6 +188,7 @@ impl Client {
             route,
             reply,
             private,
+            line: None,
         }
         .received(cancelled)
     }

@@ -30,7 +30,8 @@ not before it. The tag 12 desk and `squeal-dev private-pair` now serve
    paired Prepare or PrepareKept. The owner must independently prove absence,
    settings, priors, pin, turn, any leave mark and any actual owed renewal.
 4. Inspect `exchange.reply()` **first**. On Pending replace the entire
-   exchange with `exchange.poll(cancelled)?` (includes the delay). Explicit
+   exchange with `exchange.poll(cancelled)?` (includes the delay, and then the
+   sleep on a line that the daemon keeps open, 032-1429). Explicit
    `cancel()` consumes it. Rotation checks reject the immediately previous ID;
    the book rejects retired IDs. Poll checks the answer against the original
    admission again, so 166's Codex real child exception belongs in that codec,

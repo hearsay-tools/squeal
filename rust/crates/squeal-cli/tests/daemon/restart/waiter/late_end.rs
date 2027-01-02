@@ -10,7 +10,7 @@ use super::resumed::{Idle, LONG, alive, end_turn, finish};
 use super::*;
 
 mod barrier;
-mod relay;
+pub(super) mod relay;
 use relay::{Fault, through};
 
 const NEWS: &str = "intentional";
@@ -48,7 +48,7 @@ impl Drop for Frozen {
 }
 
 /// A turn still open over a gated test, and the waiter of its coming Stop.
-fn open() -> Idle {
+pub(super) fn open() -> Idle {
     let (repo, layout, key) = session();
     let (listener, gate, _) = gated(&repo, &key);
     let waiter = Waiter::parked_for(&repo, "Stop", LONG);

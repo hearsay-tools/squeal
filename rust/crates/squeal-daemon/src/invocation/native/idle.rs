@@ -37,6 +37,7 @@ impl Client {
             route,
             reply,
             private,
+            line: None,
         }
         .received(cancelled)
         .map(Break)
