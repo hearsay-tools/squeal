@@ -1,6 +1,6 @@
 //! What can happen to a worktree. Each step says in words what it did.
 //! Add your own in `extra.rs`.
-use super::{Hunt, known, life::Life, walks, world};
+use super::{Hunt, known, life::Life, lists, walks, world};
 use crate::{common::git, hunt_engine::journal::Repo, random::Random};
 use squeal_ci::{endpoints::blobs_of, transfer};
 use squeal_keys::digest::sha256_hex;
@@ -167,9 +167,10 @@ fn withdrawal(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 
 fn restart(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let (killed, name) = (r.below(2) == 0, format!("life{}", h.fresh()));
+    let rested = lists::asked() && !killed && lists::rest(&mut h.trees[at]);
     h.trees[at].restart(&h.repo, &name, killed);
     h.known.restarted.insert(at);
-    format!("killed {killed}")
+    format!("killed {killed}, rested {rested}")
 }
 
 /// Another process takes a key away and gives it back. The readers of this
