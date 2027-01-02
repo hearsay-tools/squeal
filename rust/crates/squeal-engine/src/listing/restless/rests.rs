@@ -8,7 +8,8 @@ use super::*;
 
 /// The first look, and the pause after it. Each later one is twice as long.
 const PROBE_MS: u64 = 250;
-/// So long a request waits for what the first two of them say.
+/// So long a request waits for what the first two of them say. Both begin anew while
+/// another test that lists the folder runs.
 const DOUBT_MS: u64 = 1_000;
 /// A test that lists more folders than this only rests.
 const MOST: usize = 1_000;
@@ -114,25 +115,23 @@ impl Listing {
     }
 
     /// The looks at the folders of a test that rests. Those in which the second one
-    /// has just found that nobody writes. `runs`: one that is open can have moved
-    /// them, and its end brings looks of its own.
+    /// has just found that nobody writes. `own`: a run that is open can have moved
+    /// this folder, and its end brings looks of its own.
     pub(crate) fn looked_twice(
         &mut self,
         ledger: &Ledger,
         now: u64,
-        runs: bool,
+        own: impl Fn(&Path) -> bool,
     ) -> io::Result<Vec<Directory>> {
         let mut due = vec![];
         for (&dir, folder) in &mut self.restless.0 {
-            match &mut folder.probe {
-                Some(p) if runs => {
-                    *p = Probe {
-                        from: p.from,
-                        ..Probe::new(now)
-                    }
-                }
-                Some(p) if now >= p.at => due.push((dir, folder)),
-                _ => (),
+            let Some(probe) = &mut folder.probe else {
+                continue;
+            };
+            if own(path(bare(ledger, dir)?.as_bytes())) {
+                *probe = Probe::new(now);
+            } else if now >= probe.at {
+                due.push((dir, folder));
             }
         }
         if due.is_empty() {

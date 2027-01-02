@@ -117,6 +117,10 @@ fn answers(scene: Scene, args: &[&str]) -> Vec<(Option<i32>, Duration)> {
                 thread::sleep(ms(25));
             }
             let code = (end.elapsed() < ms(scene.pause)).then_some(0);
+            if code.is_none() {
+                let out = (r.cmd(env!("CARGO_BIN_EXE_squeal")).args(["status"])).output();
+                println!("{}", String::from_utf8_lossy(&out.unwrap().stdout));
+            }
             (code, end, Instant::now())
         } else {
             let mut writer = Some(writer);
@@ -152,7 +156,8 @@ fn answers(scene: Scene, args: &[&str]) -> Vec<(Option<i32>, Duration)> {
 /// second, and with more or slower tests up to five here. A slow computer needs more.
 fn is_answered(scene: Scene) {
     thread::scope(|s| {
-        for args in ASKS {
+        // Who neither edits nor asks waits until the worktree has been quiet for 20 s.
+        for args in ASKS.iter().filter(|a| scene.edits || !a.is_empty()) {
             s.spawn(move || {
                 for (code, took) in answers(scene, args) {
                     assert_eq!(code, Some(0), "{args:?}");

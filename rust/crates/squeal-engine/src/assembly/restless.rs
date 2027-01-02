@@ -106,22 +106,7 @@ impl WorktreeEngine {
         let could_write = |f: &&Flight| f.active() || self.ran.contains(&f.tier.id);
         let runs: Vec<_> = self.flights.iter().filter(could_write).collect();
         let (ledger, inventory, first) = (&self.ledger, &self.inventory, &self.first);
-        let own = |dir: &Path| {
-            // A test that lists a folder writes below it too.
-            let above = dir
-                .ancestors()
-                .map(|dir| dir.as_os_str().as_encoded_bytes());
-            let above: Vec<_> = above.map(|dir| ledger.paths().lookup(dir)).collect();
-            // The worktree itself has no id.
-            let below = |lists: &dyn Fn(Option<PathId>) -> bool| {
-                above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
-            };
-            let mut files = runs.iter().flat_map(|f| &f.files);
-            files.any(|file| {
-                let key = first.known(inventory, ledger, file);
-                key.is_some_and(|key| below(&|dir| key.lists(dir)))
-            })
-        };
+        let own = reach(ledger, inventory, first, &runs);
         // The look read the folders after this step began, so they have stood still
         // since its end at most.
         let now = self.now + took;
@@ -150,9 +135,10 @@ impl WorktreeEngine {
         if self.deferred.is_some() || !self.may_free() {
             return Ok(());
         }
-        let runs = !self.flights.is_empty();
+        let runs: Vec<_> = self.flights.iter().collect();
         let (ledger, now) = (&self.ledger, self.now);
-        let still = self.listing.looked_twice(ledger, now, runs)?;
+        let own = reach(ledger, &self.inventory, &self.first, &runs);
+        let still = self.listing.looked_twice(ledger, now, own)?;
         let stand = self.listing.stand_still(ledger, now)?;
         // The last write can have come with the last of the runs that were refused, or
         // just after it, and nothing else tells of it or ends the rest.
@@ -203,5 +189,30 @@ impl WorktreeEngine {
             due if due > self.now => due,
             _ => self.now.saturating_add(AGAIN_MS),
         }
+    }
+}
+
+/// Whether one of these runs can have moved a folder: it has a test that lists it.
+fn reach<'a>(
+    ledger: &'a Ledger,
+    inventory: &'a Inventory,
+    first: &'a first::First,
+    runs: &'a [&'a Flight],
+) -> impl Fn(&Path) -> bool + 'a {
+    move |dir| {
+        // A test that lists a folder writes below it too.
+        let above = dir
+            .ancestors()
+            .map(|dir| dir.as_os_str().as_encoded_bytes());
+        let above: Vec<_> = above.map(|dir| ledger.paths().lookup(dir)).collect();
+        // The worktree itself has no id.
+        let below = |lists: &dyn Fn(Option<PathId>) -> bool| {
+            above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
+        };
+        let mut files = runs.iter().flat_map(|f| &f.files);
+        files.any(|file| {
+            let key = first.known(inventory, ledger, file);
+            key.is_some_and(|key| below(&|dir| key.lists(dir)))
+        })
     }
 }
