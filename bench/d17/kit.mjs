@@ -165,7 +165,7 @@ export class Kit {
       this.cell("memory, highest, MiB", highest / 2 ** 20);
       this.record.finished = true;
     } catch (error) {
-      this.note(`error ${String(error.stack).slice(0, 800)}`);
+      this.note(`error ${String(error.stack).slice(0, 3000)}`);
     }
     watch.stop();
     for (const cwd of [this.second, this.first])

@@ -7,7 +7,7 @@ for n in record['notes']:
         r = json.loads(n[4:])
         rows[r['what']][r['v']].append(r['value'])
     else:
-        print('note', n[:300])
+        print('note', n[:2500])
 for w in record['wrong']:
     print('WRONG', w[:300])
 for what, by in rows.items():

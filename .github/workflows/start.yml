@@ -48,7 +48,7 @@ jobs:
           case $r in 2|4) export ORDER="270 268 268 270 270 268 268 270";; *) export ORDER="268 270 270 268 268 270 270 268";; esac
           export VERSIONS=$RUNNER_TEMP/versions STORES=$RUNNER_TEMP/stores PERF=; mkdir $STORES
           node probe706/start.mjs both $RUNNER_TEMP/now $O/both-$r.json > $O/both-$r.txt 2>&1 || rc=1
-          echo "=== READ order $ORDER"; python3 probe706/rows.py $O/both-$r.json; tail -3 $O/both-$r.txt | cut -c1-400
+          echo "=== READ order $ORDER"; python3 probe706/rows.py $O/both-$r.json; grep -v '^note' $O/both-$r.txt | cut -c1-3000 | tail -20
           exit $rc
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

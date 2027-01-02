@@ -204,12 +204,21 @@ function use268or270(v) {
 }
 const tell = (v, k, what, value) => kit.note(`ROW ${JSON.stringify({ v, k, what, value })}`);
 
+/** Starts it, and ends the whole run with what it says if it does not. */
+async function begin(cwd) {
+  const reply = await side.squeal(["start"], { cwd });
+  const logs = join(state, "logs");
+  if (reply.code === 0 && existsSync(logs)) return;
+  const text = existsSync(logs) ? readdirSync(logs).map((f) => readFileSync(join(logs, f), "utf8").slice(-1500)).join("\n") : "no logs";
+  throw new Error(`squeal start in ${cwd}: ${reply.code} ${reply.text.slice(0, 600)} | ${text}`.replaceAll("\n", " / "));
+}
+
 async function four(v, k) {
   const from = now();
   for (const [n, cwd] of trees.entries()) {
     await side.start(cwd);
     tell(v, k, `four: hook session start ${n + 1}`, side.took);
-    await side.squeal(["start"], { cwd });
+    await begin(cwd);
     tell(v, k, `four: squeal start ${n + 1} returned after s`, seconds(from));
   }
   await Promise.all(trees.map(listed));
@@ -256,9 +265,12 @@ await kit.measure(async () => {
     use268or270(v);
     const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
     if (taken.code !== 0) kit.wrong("import", taken.text);
-    for (const cwd of trees) {
+    console.log(`set up ${v}`, taken.code, taken.text.slice(0, 200));
+    await begin(first);
+    await listed(first);
+    for (const cwd of trees.slice(1)) {
       await side.start(cwd);
-      await side.squeal(["start"], { cwd });
+      await begin(cwd);
     }
     await Promise.all(trees.map(listed));
     let last = kit.meter.seconds();
