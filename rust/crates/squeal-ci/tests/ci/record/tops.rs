@@ -98,6 +98,9 @@ test('makes', async () => {{ for (let i = 0; i < 2; i++) {{ {makes} }} }});"
         assert_eq!(code, 0, "{err}");
         let command = args(&["--parts", "../parts", "--out", "../out.gz"]);
         let (code, _, err) = export::run_cli(&command, &self.root);
+        if err.contains("no test file to export") {
+            return (vec![], err);
+        }
         assert_eq!(code, 0, "{err}");
         let bundle = read_bundle(&fs::read(self.root.join("../out.gz")).unwrap()).unwrap();
         let files = bundle["testFiles"].as_array().unwrap().iter();
@@ -156,8 +159,11 @@ fn an_entry_that_git_does_not_ignore_leaves_it_out() {
             ),
         };
         let (files, err) = Job::new(&made).exported();
-        assert!(files.contains(&"makes.test.mjs".to_owned()), "{err}");
-        let kept = files.len() == 2;
+        // A test that moves a tracked entry changed its own input (032-1424).
+        let moved = matches!(act, Act::Away) && name != "tmp-stands";
+        let has = |file: &str| files.iter().any(|f| f == file);
+        assert_eq!(has("makes.test.mjs"), !moved, "{name}: {err}");
+        let kept = has("lists.test.mjs");
         assert_eq!(
             !kept,
             err.contains("other content, or none, for ./"),
