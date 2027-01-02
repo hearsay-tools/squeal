@@ -4,13 +4,13 @@ use super::sets::{
     array, directory, invalid, marker, text,
 };
 use super::{replay::Additions, splice::Map};
-use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
+use rusqlite::{Connection, Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
     keying::GlobListings,
     paths::validate,
 };
-use squeal_json::{Value, object};
+use squeal_json::{Value, object, parse};
 use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
 use std::{
@@ -19,6 +19,9 @@ use std::{
 };
 
 const STAMP: &str = "dev.inventory.growth";
+/// The folders that stand for names that were below them (`old_names.rs`). It is
+/// written before an engine reads the record, and never by a run.
+pub(super) const STAND_INS: &str = "dev.inventory.standIns";
 
 /// Shared inputs, including those from delisted tests and projects absent from this root.
 pub struct Shared {
@@ -325,10 +328,20 @@ pub(super) struct Report {
     files: BTreeMap<(String, String), ReadsForFile>,
     startup: BTreeMap<String, Vec<String>>,
     globs: Vec<GlobListings>,
+    stand_ins: Vec<String>,
 }
 
 pub(super) const UNION: &str = "SELECT key,value FROM meta WHERE key GLOB 'observed*.*'
         OR key GLOB 'globListings.*' OR key GLOB 'dev.inventory.recursive.*'";
+
+pub(super) fn stand_ins(tx: &Connection) -> Result<Vec<String>> {
+    get(&mut tx.prepare(GET)?, STAND_INS)?.map_or(Ok(vec![]), |raw| {
+        let list = parse(&raw).ok();
+        let list = list.as_ref().and_then(Value::as_array);
+        let names = list.map(|l| l.iter().map(|v| v.as_str().map(String::from)).collect());
+        names.flatten().ok_or_else(|| bad(STAND_INS))
+    })
+}
 
 /// Read the full peer union in the same snapshot as its stamp. Malformed evidence is not absence.
 pub fn load(tx: &Transaction<'_>) -> Result<Shared> {
@@ -339,7 +352,10 @@ pub fn load(tx: &Transaction<'_>) -> Result<Shared> {
 pub(super) fn read(tx: &Transaction<'_>, stamp: u64) -> Result<Shared> {
     #[cfg(test)]
     super::LOADS.set(super::LOADS.get() + 1);
-    let mut report = Report::default();
+    let mut report = Report {
+        stand_ins: stand_ins(tx)?,
+        ..Default::default()
+    };
     let mut statement = tx.prepare(UNION)?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -413,6 +429,7 @@ impl Report {
             files,
             startup,
             mut globs,
+            stand_ins,
         } = self;
         let startup: Vec<_> = startup
             .into_iter()
@@ -431,11 +448,12 @@ impl Report {
             "directories"=>f.directories,"recursive"=>f.recursive,"direct"=>f.direct,"modules"=>f.modules
         });
         }
-        let report = (!observed.is_empty() || !startup.is_empty()).then(|| {
-            object! {
-                "observed"=>observed,"environmentObserved"=>startup
-            }
-        });
+        let report =
+            (!observed.is_empty() || !startup.is_empty() || !stand_ins.is_empty()).then(|| {
+                object! {
+                    "observed"=>observed,"environmentObserved"=>startup,"standIns"=>stand_ins
+                }
+            });
         Ok(Shared {
             stamp,
             observed: report,

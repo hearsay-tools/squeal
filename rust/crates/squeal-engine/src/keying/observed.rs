@@ -183,6 +183,10 @@ impl Keying {
         if report.as_object().is_none() {
             return Err(invalid("invalid observations"));
         }
+        // Only the seed has them, and the store gets no more while engines run.
+        for folder in strings(report, "standIns")? {
+            self.names.stand_ins.insert(folder.into());
+        }
         for row in rows(report, "environmentObserved")? {
             if row["paths"].as_array().is_none() {
                 return Err(invalid("missing startup paths"));

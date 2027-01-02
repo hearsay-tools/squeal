@@ -103,6 +103,58 @@ fn a_directory_where_a_read_found_nothing_moves_its_key() {
     }
 }
 
+/// 032-1418. The record had names below the folder, and has the folder instead.
+/// "It is there" can be the key of a result that rests on one of the names. It
+/// does not matter whether a run or the import walk names the folder.
+#[test]
+fn what_comes_where_names_were_dropped_has_a_key_that_no_result_had() {
+    for (made, walked) in [
+        ("found/file", false),
+        ("found/file", true),
+        ("empty/", false),
+        ("found", false),
+        ("found", true),
+    ] {
+        let case = format!("{made}, walked: {walked}");
+        let read = made.split('/').next().unwrap();
+        let mut t = Fixture::new();
+        t.add("a", if walked { &["found"] } else { &[] });
+        t.add("b", &[]);
+        t.pass();
+        t.index();
+        if !walked {
+            learn(&mut t, &[read], &[]);
+        }
+        t.pass();
+        let absent = t.index();
+        let path = t.env.root().join(read);
+        if made.contains('/') {
+            fs::create_dir_all(&path).unwrap();
+        }
+        if !made.ends_with('/') {
+            t.write(made, "new");
+        }
+        t.pass();
+        let before = t.index();
+        assert_ne!(t.key(&absent, "a"), t.key(&before, "a"), "{case}");
+        let stand_ins = object! {"standIns"=>array![read, "other"]};
+        t.keying.learn(&mut t.ledger, &stand_ins).unwrap();
+        let after = t.index();
+        assert_ne!(t.key(&before, "a"), t.key(&after, "a"), "{case}");
+        assert_eq!(t.key(&before, "b"), t.key(&after, "b"), "{case}");
+        t.pass();
+        let still = t.index();
+        assert_eq!(t.key(&after, "a"), t.key(&still, "a"), "{case}");
+        match path.is_dir() {
+            true => fs::remove_dir_all(path).unwrap(),
+            false => fs::remove_file(path).unwrap(),
+        }
+        t.pass();
+        let gone = t.index();
+        assert_eq!(t.key(&absent, "a"), t.key(&gone, "a"), "{case}");
+    }
+}
+
 #[test]
 fn a_read_with_no_proof_yet_is_only_withheld_until_the_next_pass() {
     let (mut t, before) = pair();

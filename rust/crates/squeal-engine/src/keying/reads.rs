@@ -98,6 +98,9 @@ const MARK: &str = "squeal-outside-git/1";
 /// The hash of a directory where an input names a file. No key had it before:
 /// a test that found nothing there kept its pass when one appeared (032-609).
 const DIRECTORY: &str = "squeal-directory";
+/// Before the hash of whatever is at one of `Names::stand_ins`. No key had it
+/// before, so no result that does not know what is below the folder answers.
+const STAND_IN: &str = "instead";
 /// A segment that no path encodes to. It keys a test apart from every saved
 /// result: their trees were listed whole.
 fn partial() -> String {
@@ -189,7 +192,11 @@ impl Inputs<'_> {
             return Ok(Some(ABSENT_LISTING.into()));
         }
         let hash = self.hash(p)?.map(|h| self.placed(p, h));
-        Ok(hash.or_else(|| self.stands(p).then(|| DIRECTORY.into())))
+        let hash = hash.or_else(|| self.stands(p).then(|| DIRECTORY.into()));
+        Ok(match self.names.stand_ins.contains(p) {
+            true => hash.map(|h| format!("{STAND_IN}:{h}")),
+            false => hash,
+        })
     }
     /// Stable hashes a file of a nested repository too, but does not see an
     /// edit of it while it runs. So it can have saved a result beside the

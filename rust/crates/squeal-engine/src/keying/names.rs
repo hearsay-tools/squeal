@@ -4,7 +4,11 @@
 use super::{Directory, PathId, invalid, marker, path};
 use crate::{paths::validate, revision::Ledger};
 use squeal_keys::js::compare_utf16;
-use std::{collections::HashMap, io, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    sync::Arc,
+};
 
 /// Valid only within the issuing table. Numeric order is not path order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -37,6 +41,10 @@ pub(super) struct Names {
     order: Vec<u32>,
     sorted: Vec<Name>,
     top: Option<Name>,
+    /// Folders that took the place of the names below them in the record of the
+    /// store (032-1418). A result from before can be at a key that says "the
+    /// folder is there" and rests on one of these names, which was missing.
+    pub stand_ins: HashSet<Box<str>>,
 }
 
 impl Names {

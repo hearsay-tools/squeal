@@ -147,6 +147,34 @@ impl Tree<'_> {
         self.observe(&["check-ignore", "-z", "--stdin"], input)
     }
 
+    /// Which of these folders one of the newest branches, tags or other refs has.
+    pub fn on_a_tip<'a>(&self, folders: &[&'a str]) -> io::Result<HashSet<&'a str>> {
+        const TIPS: &str = "--count=1000";
+        let list = ["for-each-ref", "--sort=-committerdate", TIPS];
+        let tips = self.observe(&[&list[..], &["--format=%(objectname)"]].concat(), &[])?;
+        let tips = String::from_utf8_lossy(&tips);
+        let tips: HashSet<_> = tips.lines().collect();
+        let asked: Vec<_> = (tips.iter())
+            .flat_map(|tip| folders.iter().map(move |&folder| (tip, folder)))
+            .collect();
+        if asked.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let input: String = (asked.iter())
+            .map(|(tip, folder)| format!("{tip}:{folder}\n"))
+            .collect();
+        let verb = ["cat-file", "--batch-check=%(objecttype)"];
+        let out = self.observe(&verb, input.as_bytes())?;
+        let out = String::from_utf8_lossy(&out);
+        if out.lines().count() != asked.len() {
+            return Err(io::Error::other(
+                "git cat-file did not answer each question",
+            ));
+        }
+        let there = (asked.iter().zip(out.lines())).filter(|(_, said)| !said.ends_with(" missing"));
+        Ok(there.map(|((_, folder), _)| *folder).collect())
+    }
+
     /// The settings that say what git lists, from each file that can hold them.
     pub fn core_settings(&self) -> io::Result<Vec<u8>> {
         self.observe(&["config", "-z", "--get-regexp", "^core\\."], &[])

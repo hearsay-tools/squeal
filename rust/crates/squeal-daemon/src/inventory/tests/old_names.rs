@@ -17,11 +17,15 @@ fn folder(root: &Path, name: &str) {
     fs::create_dir_all(root.join(name)).unwrap();
 }
 
+fn short_text(raw: &str, roots: &[PathBuf], kept: &HashSet<String>) -> Option<String> {
+    brief(raw, &mut Trees::new(roots), kept, |_| true)
+}
+
 fn short(roots: &[PathBuf], paths: &[&str]) -> Vec<String> {
     let mut paths: Vec<_> = paths.iter().map(|path| path.to_string()).collect();
     squeal_keys::js::sort_utf16(&mut paths);
     let raw = Family::Reads.encode(HashMap::from([("a.test.js".to_owned(), paths)]));
-    let brief = brief(&raw, roots, &HashSet::new()).unwrap();
+    let brief = short_text(&raw, roots, &HashSet::new()).unwrap();
     let mut entries = Family::Reads.decode(&brief).unwrap();
     // As the daemon writes it, or the next merge would not take it.
     assert_eq!(Family::Reads.encode(entries.clone()), brief);
@@ -104,9 +108,9 @@ fn a_loaded_module_and_an_odd_text_stay() {
     let raw = r#"{"a.test.js":["x/1.js","x/2.js","x/3.js"],"b.test.js":["y/\"1","y/2","y/3"]}"#;
     let kept = HashSet::from(["x/2.js".to_owned()]);
     let left = r#"{"a.test.js":["x","x/2.js"],"b.test.js":["y/\"1","y/2","y/3"]}"#;
-    assert_eq!(brief(raw, &roots, &kept).unwrap(), left);
+    assert_eq!(short_text(raw, &roots, &kept).unwrap(), left);
     for odd in ["[]", r#"{"a" :["x/1","x/2"]}"#, r#"{"a":["x/1","x/2"]}x"#] {
-        assert_eq!(brief(odd, &roots, &kept), None);
+        assert_eq!(short_text(odd, &roots, &kept), None);
     }
 }
 
@@ -154,59 +158,139 @@ impl Store {
         let sql = "SELECT value FROM meta WHERE key='observed.app'";
         self.db.query_row(sql, [], |r| r.get(0)).unwrap()
     }
+    fn listed(&self) -> Vec<String> {
+        stand_ins(&self.db).unwrap()
+    }
     fn marked(&self) -> bool {
         let mut mark = self.db.prepare("SELECT 1 FROM meta WHERE key=?").unwrap();
         mark.exists([MARK]).unwrap()
     }
 }
 
+/// As many names below `folder` as make it worth a place on the list.
+fn names(folder: &str) -> String {
+    let names: Vec<_> = (100..100 + NAMES)
+        .map(|n| format!(r#""{folder}/{n}/m.js""#))
+        .collect();
+    names.join(",")
+}
+
 #[test]
 fn a_store_is_looked_at_once() {
-    let names = r#"{"a.test.js":["lib/1.js","lib/2.js","lib/3.js","tmp/1/m.js","tmp/2/m.js"]}"#;
-    let s = store(names);
+    let names = format!(
+        r#"{{"a.test.js":["lib/2.js",{},{}]}}"#,
+        names("lib"),
+        names("tmp")
+    );
+    let s = store(&names);
     assert_eq!(s.clean(), r#"{"a.test.js":["lib","lib/2.js","tmp"]}"#);
+    assert_eq!(s.listed(), ["lib", "tmp"]);
     assert!(s.marked());
-    s.db.execute("UPDATE meta SET value=? WHERE key='observed.app'", [names])
+    s.db.execute("UPDATE meta SET value=? WHERE key='observed.app'", [&names])
         .unwrap();
     assert_eq!(s.clean(), names);
 }
 
-/// Each record is one write, and the mark comes last.
+/// Each record is one write with the list, and the mark comes last.
 #[test]
 fn a_start_that_ended_in_between_goes_on_at_the_next_one() {
-    let s = store(r#"{"a.test.js":["tmp/1/m.js","tmp/2/m.js"]}"#);
+    let s = store(&format!(r#"{{"a.test.js":[{}]}}"#, names("tmp")));
     let short = r#"{"a.test.js":["tmp"]}"#;
     assert_eq!(s.clean(), short);
     let sql = "DELETE FROM meta WHERE key=?";
     s.db.execute(sql, [MARK]).unwrap();
-    let web =
-        r#"INSERT INTO meta VALUES ('observed.web','{"b.test.js":["tmp/3/m.js","tmp/4/m.js"]}')"#;
-    s.db.execute(web, []).unwrap();
+    // A few names are enough for a folder that is on the list.
+    let web = format!(
+        r#"{{"b.test.js":[{},"tmp/3/m.js","tmp/4/m.js"]}}"#,
+        names("log")
+    );
+    let sql = "INSERT INTO meta VALUES ('observed.web',?)";
+    s.db.execute(sql, [web]).unwrap();
     assert_eq!(s.clean(), short);
     let sql = "SELECT value FROM meta WHERE key='observed.web'";
     let web: String = s.db.query_row(sql, [], |r| r.get(0)).unwrap();
-    assert_eq!(web, r#"{"b.test.js":["tmp"]}"#);
+    assert_eq!(web, r#"{"b.test.js":["log","tmp"]}"#);
+    assert_eq!(s.listed(), ["log", "tmp"]);
     assert!(s.marked());
 }
 
 #[test]
 fn a_record_with_few_such_names_stays() {
-    let many: Vec<_> = (100..200).map(|n| format!(r#""src/{n}.js""#)).collect();
-    let names = format!(
-        r#"{{"a.test.js":[{},"tmp/1/m.js","tmp/2/m.js"]}}"#,
-        many.join(",")
-    );
+    let many: Vec<_> = (1000..2000).map(|n| format!(r#""src/{n}.js""#)).collect();
+    let names = format!(r#"{{"a.test.js":[{},{}]}}"#, many.join(","), names("tmp"));
     let s = store(&names);
     folder(&s.root, "src");
     assert_eq!(s.clean(), names);
+    assert!(s.listed().is_empty());
     assert!(s.marked());
+}
+
+/// A build makes it, or another branch brings it: its tests would lose what a CI
+/// says for as long as it is there.
+#[test]
+fn a_folder_that_git_knows_is_not_on_the_list() {
+    let s = store(&format!(
+        r#"{{"a.test.js":[{},{},{}]}}"#,
+        names("pkg/dist"),
+        names("pkg/made"),
+        names("tmp")
+    ));
+    let git = |args: &[&str]| crate::common::git(&s.root, args);
+    fs::write(s.root.join(".gitignore"), "dist/\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "1"]);
+    git(&["checkout", "-qb", "other"]);
+    folder(&s.root, "pkg/made/x");
+    fs::write(s.root.join("pkg/made/x/y"), "").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "2"]);
+    git(&["checkout", "-q", "-"]);
+    folder(&s.root, "pkg");
+    let left = format!(
+        r#"{{"a.test.js":[{},{},"tmp"]}}"#,
+        names("pkg/dist"),
+        names("pkg/made")
+    );
+    assert_eq!(s.clean(), left);
+    assert_eq!(s.listed(), ["tmp"]);
+}
+
+#[test]
+fn the_list_stays_short() {
+    let folders: Vec<_> = (100..100 + 2 * FOLDERS)
+        .map(|n| names(&format!("t{n}")))
+        .collect();
+    let s = store(&format!(
+        r#"{{"a.test.js":[{},{}]}}"#,
+        names("t100").replace("/m.js", "/a.js"),
+        folders.join(",")
+    ));
+    s.clean();
+    let listed = s.listed();
+    assert_eq!(listed.len(), FOLDERS);
+    assert!(listed.contains(&"t100".to_owned()));
+    let sql = "DELETE FROM meta WHERE key=?";
+    s.db.execute(sql, [MARK]).unwrap();
+    s.clean();
+    assert_eq!(s.listed(), listed);
+}
+
+/// Without an answer of git the record stays, and the next start asks again.
+#[test]
+fn without_git_no_name_goes() {
+    let names = format!(r#"{{"a.test.js":[{}]}}"#, names("tmp"));
+    let s = store(&names);
+    fs::rename(s.root.join(".git/HEAD"), s.root.join(".git/gone")).unwrap();
+    assert!(clean(&s.scratch, &s.writers.writer(Main)).is_err());
+    assert_eq!(s.record(), names);
+    assert!(!s.marked());
 }
 
 /// A worktree can be on a disk that is not there now.
 #[test]
 fn without_a_worktree_nothing_is_missing() {
-    let names = r#"{"a.test.js":["tmp/1/m.js","tmp/2/m.js"]}"#;
-    let s = store(names);
+    let names = format!(r#"{{"a.test.js":[{}]}}"#, names("tmp"));
+    let s = store(&names);
     s.db.execute("UPDATE worktrees SET root=root||'/gone'", [])
         .unwrap();
     assert_eq!(s.clean(), names);

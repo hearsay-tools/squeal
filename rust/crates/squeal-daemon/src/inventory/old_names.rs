@@ -11,27 +11,45 @@
 //! read the long record yet.
 //!
 //! No stored key moves: a missing name adds nothing to a key, and a folder takes
-//! the place of a name only if it is missing in every worktree. If it comes later,
-//! the key says so (`squeal-directory`, 032-609), with or without the name below it.
-//! So no result of before answers then. It can cost a run that the name alone would
-//! not have cost, so a record that would get less than an eighth shorter stays.
-use super::{sets::Family, splice::changed};
+//! the place of a name only if it is missing in every worktree. Once it comes, an
+//! old key of the same test can say that it is there: the test asked for the folder
+//! too, and passed without the name. So the store also lists the folders that took
+//! the place of names, and a key says something else for them than any key before
+//! (`Names::stand_ins`). The list and the shorter record are one write.
+//!
+//! A folder on the list costs its tests a run for each state that has it, and the
+//! results of a CI, whose keys do not know the list. So only few are on it, and
+//! none that a branch has or that git ignores, as a build makes it. A record that
+//! would get less than an eighth shorter stays.
+use super::{
+    sets::Family,
+    shared::{STAND_INS, stand_ins},
+    splice::changed,
+};
 use crate::{
     journal::queue::Request,
     scratch::Scratch,
     writer::{self, Job, Priority, Writer},
 };
 use rusqlite::OptionalExtension;
+use squeal_json::{Value, to_string};
 use squeal_store::StoreKind::Main;
+use squeal_wire::tree::Tree;
 use std::{
     collections::{HashMap, HashSet},
     io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 const MARK: &str = "dev.upgrade.032-1418";
 /// Somebody else can write the record between the read and the write.
 const TRIES: usize = 3;
+/// A folder is on the list only for so many names, and only so many are.
+const NAMES: usize = 32;
+const FOLDERS: usize = 100;
+/// For each of three questions to git, once per record.
+const GIT: Duration = Duration::from_secs(10);
 
 pub(crate) fn before_ready(scratch: &Scratch, writer: &Writer) -> io::Result<()> {
     if scratch.is_live() {
@@ -52,7 +70,7 @@ fn clean(scratch: &Scratch, writer: &Writer) -> io::Result<()> {
             tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect()
         };
         Ok(Some((
-            all("SELECT root FROM worktrees")?,
+            all("SELECT root FROM worktrees ORDER BY is_main DESC,registered_at")?,
             all("SELECT key FROM meta WHERE key GLOB 'observed.*'")?,
         )))
     })?;
@@ -87,14 +105,14 @@ fn shorten(scratch: &Scratch, writer: &Writer, key: &str, roots: &[PathBuf]) -> 
         return Ok(true);
     };
     let keys = [Family::Modules, Family::Direct].map(|family| (family, family.key(project)));
-    let (raw, loaded) = writer::snapshot(scratch, Main, |tx| {
+    let (raw, loaded, listed) = writer::snapshot(scratch, Main, |tx| {
         let get = |key: &str| {
             let sql = "SELECT value FROM meta WHERE key=?";
             tx.query_row(sql, [key], |r| r.get::<_, String>(0))
                 .optional()
         };
         let [modules, direct] = keys.each_ref().map(|(_, key)| get(key));
-        Ok((get(key)?, [modules?, direct?]))
+        Ok((get(key)?, [modules?, direct?], stand_ins(tx)?))
     })?;
     let Some(raw) = raw else {
         return Ok(true);
@@ -107,26 +125,86 @@ fn shorten(scratch: &Scratch, writer: &Writer, key: &str, roots: &[PathBuf]) -> 
         }
     }
     let worth = |brief: &String| brief.len() < raw.len() - raw.len() / 8;
-    let Some(brief) = brief(&raw, roots, &kept).filter(worth) else {
+    let mut disk = Trees::new(roots);
+    let mut new = many(&raw, &mut disk, &kept);
+    new.retain(|folder| !listed.iter().any(|f| f == folder));
+    new.truncate(FOLDERS.saturating_sub(listed.len()));
+    let known = known(&roots[0], &new)?;
+    new.retain(|folder| !known.contains(*folder));
+    let mut listed: HashSet<_> = listed.into_iter().collect();
+    listed.extend(new.iter().map(|folder| folder.to_string()));
+    let stands = |folder: &str| listed.contains(folder);
+    let Some(brief) = brief(&raw, &mut disk, &kept, stands).filter(worth) else {
         return Ok(true);
     };
+    let mut listed: Vec<_> = listed.into_iter().collect();
+    listed.sort_unstable();
+    let listed = to_string(&Value::from(listed));
     let key = key.to_owned();
     let job = Job::new("old names", Priority::Ledger, move |tx| {
         let sql = "UPDATE meta SET value=? WHERE key=? AND value=?";
-        Ok(tx.execute(sql, (&brief, &key, &raw))? == 1)
+        let done = tx.execute(sql, (&brief, &key, &raw))? == 1;
+        if done {
+            let sql = "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)";
+            tx.execute(sql, (STAND_INS, &listed))?;
+        }
+        Ok(done)
     });
     Request::new(job).wait(writer)
 }
 
-/// The record with the topmost missing folder in the place of the names below it,
-/// where that makes a list shorter.
-fn brief(raw: &str, roots: &[PathBuf], kept: &HashSet<String>) -> Option<String> {
-    let mut disk = Trees {
-        roots: roots.iter().map(|root| (&**root, HashMap::new())).collect(),
-        tops: HashMap::new(),
-    };
+/// The folders that many names are below, the ones with the most names first.
+fn many<'a>(raw: &'a str, disk: &mut Trees<'a>, kept: &HashSet<String>) -> Vec<&'a str> {
+    let mut below = HashMap::<&str, usize>::new();
     changed(raw, |_, paths| {
-        let mut top = |path| disk.top(path).filter(|_| !kept.contains(path));
+        for &path in paths.iter().filter(|path| !kept.contains(**path)) {
+            if let Some(top) = disk.top(path) {
+                *below.entry(top).or_default() += 1;
+            }
+        }
+        None
+    });
+    let mut many: Vec<_> = below.into_iter().filter(|(_, n)| *n >= NAMES).collect();
+    many.sort_unstable_by_key(|&(folder, n)| (std::cmp::Reverse(n), folder));
+    many.into_iter().map(|(folder, _)| folder).collect()
+}
+
+/// Those that come and go in normal work: git ignores them, or a branch has them.
+fn known(root: &Path, folders: &[&str]) -> io::Result<HashSet<String>> {
+    if folders.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut env: Vec<_> = std::env::vars_os().collect();
+    // What a partial clone left out is no reason to wait for a server.
+    env.push(("GIT_NO_LAZY_FETCH".into(), "1".into()));
+    let git = Tree {
+        root,
+        git: Path::new("/usr/bin/git"),
+        env: &env,
+        temp_dir: &std::env::temp_dir(),
+        timeout: GIT,
+    };
+    let asked: String = folders.iter().map(|f| format!("{f}/\0")).collect();
+    let ignored = git.raw_ignored(asked.as_bytes())?;
+    let ignored = String::from_utf8_lossy(&ignored);
+    let ignored = ignored.split_terminator("/\0").map(String::from);
+    let on_a_tip = git.on_a_tip(folders)?.into_iter().map(String::from);
+    Ok(ignored.chain(on_a_tip).collect())
+}
+
+/// The record with the topmost missing folder in the place of the names below it,
+/// where it may stand for them and that makes a list shorter.
+fn brief<'a>(
+    raw: &'a str,
+    disk: &mut Trees<'a>,
+    kept: &HashSet<String>,
+    stands: impl Fn(&str) -> bool,
+) -> Option<String> {
+    changed(raw, |_, paths| {
+        let mut top = |path| {
+            let top = disk.top(path).filter(|top| stands(top));
+            top.filter(|_| !kept.contains(path))
+        };
         let tops: Vec<_> = paths.iter().map(|&path| top(path)).collect();
         // One name for one other is no gain, and the folder can come without it.
         let mut below: HashMap<&str, usize> = paths.iter().map(|&path| (path, 1)).collect();
@@ -156,6 +234,13 @@ struct Trees<'a> {
 }
 
 impl<'a> Trees<'a> {
+    fn new(roots: &'a [PathBuf]) -> Self {
+        Self {
+            roots: roots.iter().map(|root| (&**root, HashMap::new())).collect(),
+            tops: HashMap::new(),
+        }
+    }
+
     /// A folder above `path` that no worktree has: the topmost one of the worktree
     /// that has the most of the way to it. None if one has the folder of `path`.
     fn top(&mut self, path: &'a str) -> Option<&'a str> {
