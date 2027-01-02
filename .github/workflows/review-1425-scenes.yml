@@ -1,4 +1,4 @@
-name: Review 1425 timeout
+name: Review 1425 repair
 on:
   push:
     branches: [probe/review-1425-scenes]
@@ -10,51 +10,32 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
 jobs:
-  timeout:
+  repair:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, path: probe}
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, path: stable, ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe}
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false, path: checked, ref: e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c}
+        with: {persist-credentials: false, path: checked, ref: e89a1775ee629ab08a1b0d123770aabcb642b2ba}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: checked/package.json}
       - uses: actions/setup-node@v4
         with: {node-version-file: checked/.node-version}
-      - name: Install
-        run: |
-          (cd checked && pnpm install --frozen-lockfile)
-          mkdir -m700 "$RUNNER_TEMP/r"
-          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
-      - name: Probe
-        run: |
-          sed '/^if MODE !=/,$d' probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py > "$TMPDIR/test.py"
-          cat >> "$TMPDIR/test.py" <<'PY'
-          p = Project(BASE, True)
-          try:
-              p.seed()
-              print('seeded')
-              p.ok('stop')
-              (p.home/'route').write_text('stuck')
-              print('start',p.ok('start'))
-              print('resolver queried:',bool(select.select([p.fd], [], [], 1)[0]))
-              print(p.run('status'))
-              for ms in [1, 10, 2500]:
-                  r, elapsed = p.run('status','--wait',str(ms),'--json')
-                  d = json.loads(r.stdout)
-                  print(ms, r.returncode, elapsed, d.get('unconfirmedImports'), d.get('wait'), r.stderr.strip()[:400])
-              print(p.run('status','--wait','1'))
-              print(p.run('status','--wait','1000',TEST))
-              print('resolver queried by end:',bool(select.select([p.fd], [], [], 1)[0]))
-          finally:
-              print(p.run('stop'))
-          PY
-      - name: Stable
+      - name: Build
         working-directory: checked
         run: |
-          CLI="$GITHUB_WORKSPACE/stable/plugins/claude-code/dist/cli/squeal.mjs"
-          "$CLI" --version
-          python3 -u "$TMPDIR/test.py" "$CLI" stable
+          pnpm install --frozen-lockfile
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          cd rust && git rev-parse HEAD && rustup toolchain install && cargo build --locked -p squeal-cli && git status --short
+      - name: Probe
+        working-directory: checked
+        run: python3 -u ../probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py - "$PWD/rust/target/debug/squeal" repair
+      - name: Changed groups
+        if: always()
+        working-directory: checked/rust
+        run: |
+          cargo test --locked -p squeal-cli --test cli -- a_limit_that_ends_before_the_daemon_says_it a_daemon_that_does_not_answer_leaves_no_pass one_without_a_name_says_what_is_not_confirmed no_hook_calls_all_tests_current --include-ignored --test-threads=3
+          cargo test --locked --no-fail-fast -p squeal-status -p squeal-text -p squeal-hooks -- --test-threads=3
