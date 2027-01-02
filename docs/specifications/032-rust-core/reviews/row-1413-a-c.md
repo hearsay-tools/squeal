@@ -58,7 +58,10 @@ Seed 21 is not this change. `list.test.mjs` failed while a folder that it lists 
 - On this machine at 0d78827f62: `pnpm run build` (tree stays clean), `typecheck`, `lint`, `cargo fmt --check`, `cargo clippy -D warnings` for engine, daemon and wire: clean. Engine tests of the lists 31 of 31, daemon tests of lists, marks and packs 21 of 21.
 - Author's run 53247137273 checked out 0d78827f62. I read its log: engine, daemon and command line tests green, Vitest adapter on Node 26.13 and 22.19 green, 14 mutations each turn a test red.
 - All Rust tests of 0d78827f62 (run 53253565059): 17 of 18 jobs green. In the red one a single test is red, the one above, and the targets after it did not run.
-- All Rust tests of 8d75ffe18c (run 53257146678): not ended when this was written, no job red. The job that stopped early above is in it again.
+- All Rust tests of 8d75ffe18c (run 53257146678): 17 of 18 jobs green. The job that stopped early above is green, and so is the scene, in both orders of Node. One other test is red: `cancel::terminal::split_local_stop_during_pass_teardown`, `terminal.rs:278`, in "Engine host tests (floor-first, rest)".
+  - The same job was green on the same product code in run 53253565059.
+  - Not this change: the test starts an engine without a store for lists, so nothing of the marks runs in it.
+  - Alone and by turns it is green 160 of 160 on edd89b8010 and 160 of 160 on the base (run 53261162858), so I could not make it red again. It gives Vitest 25 ms to go from the last result to its teardown. The same line was red once before, in `wave-11a-3.md`. I take it for a test that is too strict on a busy machine; that is not proved.
 
 ## What was read
 
