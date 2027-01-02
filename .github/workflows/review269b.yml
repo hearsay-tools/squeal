@@ -1,0 +1,79 @@
+name: Review 269 b observe
+on: {push: {branches: [probe/review-269-b-observe]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 2}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 1b24ba4f09f25216b9cbd382683503026ec7760a
+          git diff --exit-code HEAD^ -- . ':!.github'
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          set -euo pipefail
+          echo '{"beta":"1b24ba4f09f25216b9cbd382683503026ec7760a","base":"1d12f53e0c415cae38bbedbb648e54ade37375d2","stable":"squeal--v0.1.812","pairs":1,"scene":"x.mjs"}' > "$RUNNER_TEMP/run.json"
+          bench/d17/packages.sh "$RUNNER_TEMP/run.json" "$RUNNER_TEMP/packages"
+          cat "$RUNNER_TEMP/packages/versions.txt"; sha256sum "$RUNNER_TEMP"/packages/*/bin/squeal
+          tar cf packages.tar -C "$RUNNER_TEMP" packages
+      - uses: actions/upload-artifact@v4
+        with: {name: 'built-1b24ba4f09f25216b9cbd382683503026ec7760a', path: '${{ runner.temp }}/packages.built/1b24ba4f09f25216b9cbd382683503026ec7760a', retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'built-1d12f53e0c415cae38bbedbb648e54ade37375d2', path: '${{ runner.temp }}/packages.built/1d12f53e0c415cae38bbedbb648e54ade37375d2', retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: packages.tar, retention-days: 3}
+  bundles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: 1b24ba4f09f25216b9cbd382683503026ec7760a}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          set -eu
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          find plugins -path '*/dist/*' -type f | sort | xargs sha256sum > "$RUNNER_TEMP/before"
+          for d in plugins/*/dist; do rm -r "$d"; done
+          pnpm run build
+          find plugins -path '*/dist/*' -type f | sort | xargs sha256sum > "$RUNNER_TEMP/after"
+          diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" && echo "BUNDLES SAME $(wc -l < "$RUNNER_TEMP/after") files"
+          git status --short; git diff --exit-code --stat
+          for f in fs recorder spawn; do for p in plugins/*/dist/observe/$f.cjs; do cmp "src/runners/observe/$f.cjs" "$p" && echo "same $p"; done; done
+          pnpm run lint; pnpm run typecheck
+  scenes:
+    needs: package
+    strategy: {fail-fast: false, max-parallel: 2, matrix: {what: ['vitest-5,node-test', 'vitest-4,jest']}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {name: packages}
+      - run: |
+          set -euo pipefail
+          tar xf packages.tar -C "$RUNNER_TEMP"
+          export PACKAGES=$RUNNER_TEMP/packages DEPS=$RUNNER_TEMP/deps
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/peer" node@22.19.0
+          export SQUEAL_PEER_NODE=$RUNNER_TEMP/peer/node_modules/node/bin/node
+          for one in vitest-5:vitest@5.0.3 vitest-4:vitest@4.1.10 jest:jest@30.2.0; do
+            mkdir -p "$DEPS/${one%%:*}"; echo '{"name":"p","private":true}' > "$DEPS/${one%%:*}/package.json"
+            (cd "$DEPS/${one%%:*}" && npm install --silent --no-audit --no-fund "${one#*:}")
+          done
+          for a in repair base stable; do "$PACKAGES/$a/bin/squeal" --version; done
+          nproc; node --version
+          python3 -u .github/observe.py '${{ matrix.what }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'table-${{ strategy.job-index }}', path: '${{ runner.temp }}/table.json', if-no-files-found: ignore}
