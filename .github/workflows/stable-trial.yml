@@ -1,0 +1,101 @@
+name: Head replaced
+on:
+  push:
+    branches: ["probe/head-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  unit:
+    name: scratch tests without and with the repair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: rustup toolchain install && cargo fmt --check
+        working-directory: rust
+      - name: With the repair, 10 times
+        working-directory: rust
+        run: |
+          cargo test --locked --features dev-harness -p squeal-daemon --lib --no-run
+          for i in $(seq 10); do cargo test --locked --features dev-harness -p squeal-daemon --lib scratch:: || exit 1; done
+      - name: Without it the two new tests fail
+        if: always()
+        working-directory: rust
+        run: |
+          f=crates/squeal-daemon/src/scratch/mod.rs
+          sed -i 's/for _ in 0\.\.9 {/for _ in 0..0 {/' $f; git diff --stat; git diff --quiet && exit 1
+          cargo test --locked --features dev-harness -p squeal-daemon --lib --no-run || exit 1
+          for i in 1 2 3; do cargo test --locked --features dev-harness -p squeal-daemon --lib scratch:: || echo "red $i"; done
+  rest:
+    name: clippy, CLI test, scene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - name: Scene
+        run: |
+          cat > /tmp/scene.sh <<'SCENE'
+          # What a user meets after an engine ended by a refused look at .git/HEAD.
+          # The refusal is made on purpose: HEAD has a second link for a second.
+          set -u
+          bin=$1; arm=$2; base=$(mktemp -d); umask 077
+          export HOME=$base/home XDG_RUNTIME_DIR=$base/run GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$base/repo"; cd "$base/repo" || exit 1
+          say() { echo "[$arm] $(date +%S.%3N) $*"; }
+          hook() { printf '{"cwd":".","session_id":"s","hook_event_name":"%s","source":"startup"}' "$2" | CLAUDE_CODE_SESSION_ATTENDED=1 SQUEAL_WAITER_TIMEOUT_MS=50 SQUEAL_HOOK_DEBUG=1 "$bin" hook claude-code "$1" 2>&1 | cut -c1-600; }
+          git init -q .; git config user.name T; git config user.email t@example.org
+          echo '{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}' > squeal.config.json
+          echo "import test from 'node:test'; test('pass',()=>{});" > x.test.mjs
+          mkdir node_modules; git add .; git commit -qm init
+          say "start: $(hook session-start SessionStart | head -c 200)"
+          "$bin" status --wait 20000 x.test.mjs | head -3
+          ln .git/HEAD "$base/second"
+          echo "import test from 'node:test'; test('pass',()=>{}); // 2" > x.test.mjs
+          sleep 1.5
+          say "while refused, status: $("$bin" status 2>&1 | head -4)"
+          rm "$base/second"
+          for i in $(seq 1 12); do
+            case $arm in
+              status) out=$("$bin" status 2>&1);;
+              wait) out=$("$bin" status --wait 5000 x.test.mjs 2>&1);;
+              hook) out=$(hook post-tool-use PostToolUse); out="$out / status: $("$bin" status 2>&1)";;
+              start) out=$("$bin" start 2>&1); out="$out / status: $("$bin" status --wait 5000 x.test.mjs 2>&1)";;
+            esac
+            say "$i: $(echo "$out" | tr '\n' ' ' | cut -c1-700)"
+            sleep 2
+          done
+          "$bin" stop > /dev/null 2>&1
+          SCENE
+          export SQUEAL_NODE=$(command -v node)
+          for arm in status wait hook start; do timeout 200 bash /tmp/scene.sh "$PWD/rust/target/debug/squeal" $arm > /tmp/$arm.txt 2>&1 & done; wait
+          cat /tmp/status.txt /tmp/wait.txt /tmp/hook.txt /tmp/start.txt
+      - if: always()
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          for i in $(seq 20); do cargo test --locked -p squeal-cli --test cli status_wait::merge::conflict_at_start_and_no_stale_hold || exit 1; done
+      - if: always()
+        working-directory: rust
+        run: cargo clippy --locked --features dev-harness -p squeal-daemon --all-targets -- -D warnings
