@@ -1,79 +1,47 @@
-name: Cases through the program
-
-# Rows 032-1249 and 032-1301 (Jest): the validity cases of test/keys/validity and shells with variables of their own,
-# through the Rust program and the stable release, side by side. test/keys/program/corpus.py.
-# It uploads nothing; a red step prints what differs.
-on:
-  schedule:
-    - cron: "47 2 * * *"
-  workflow_dispatch:
-    inputs:
-      only:
-        description: Part of the name of a case (default, all)
-        type: string
-        default: ""
-
-permissions:
-  contents: read
-
+name: Review 1438
+on: workflow_dispatch
+permissions: {contents: read}
 env:
-  GIT_NO_REPLACE_OBJECTS: "1"
-  CARGO_INCREMENTAL: "0"
-  STABLE: squeal--v0.1.812
-  ONLY: ${{ inputs.only }}
-
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  BASE: e1b56858732e4823eefba8e5d677f53776ea4aa0
+  HEAD: 04651b2bab01f1b69ed9d31b35d63047bd41c20a
 jobs:
-  cases:
-    name: Cases of ${{ matrix.kinds }}
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        kinds: [vitest, pytest node-test starts, jest]
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false}
+        with: {fetch-depth: 7, persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
-      - run: pnpm install --frozen-lockfile
-      - name: The stable release
-        run: |
-          set -o pipefail
-          git fetch -q --depth=1 origin "refs/tags/$STABLE"
-          mkdir "$RUNNER_TEMP/stable"
-          git archive FETCH_HEAD plugins/claude-code | tar -x -C "$RUNNER_TEMP/stable"
-      - name: The Rust program
-        working-directory: rust
-        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
-      - uses: astral-sh/setup-uv@v10.3.0
+      - uses: actions/cache/restore@v4
         with:
-          version: "0.12.2"
-          enable-cache: true
-      - name: Python 3.10 and 3.13
-        run: |
-          for v in 3.10 3.13; do
-            UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/py/$v uv sync -q --locked --python "$v" \
-              --project test/keys/validity/python
-          done
-      - name: Jest 29 and 30
-        if: matrix.kinds == 'jest'
-        run: |
-          for v in 29 30; do
-            cp -r "test/fixtures/jest/jest-$v" "$RUNNER_TEMP/jest-$v"
-            # npm's lockfile inside of node_modules names each package, so a key can hold those of one test file.
-            npm --prefix "$RUNNER_TEMP/jest-$v" install --ignore-scripts --no-audit --no-fund --before=2026-12-01
-          done
-      - name: Compare
-        env:
-          KINDS: ${{ matrix.kinds }}
-        run: |
-          # The cases for both Pythons and for both versions of Jest run with one of them a night.
-          pythons=(3.10 3.13) jests=(29 30) odd=$(( $(date +%-j) % 2 ))
-          read -ra kinds <<< "$KINDS"
-          export TMPDIR=$RUNNER_TEMP/p
-          mkdir -m 700 "$TMPDIR"
-          python3 test/keys/program/corpus.py "${kinds[@]}" --only "$ONLY" --python "${pythons[odd]}" --jest "${jests[odd]}" \
-            --stable "$RUNNER_TEMP/stable/plugins/claude-code" --rust "$PWD/rust/target/debug/squeal" \
-            --pythons "$RUNNER_TEMP/py" --jests "$RUNNER_TEMP"
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          mkdir "$RUNNER_TEMP/t"
+          export TMPDIR="$RUNNER_TEMP/t"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cp review*.py "$TMPDIR/"
+          git checkout --detach "$HEAD"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          cd rust
+          rustup toolchain install
+          git checkout --detach "$BASE"
+          cargo build --locked -q -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/base"
+          git checkout --detach "$HEAD"
+          cargo build --locked -q -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/head"
+          for side in base head; do "$TMPDIR/$side" --version; done
+      - name: Writers
+        run: python3 "$TMPDIR/review-writers.py"
