@@ -176,7 +176,8 @@ it("makes the same rows from the same seed, time and store, and others from anot
   for (const [i, [table, rows]] of first.entries())
     expect(again[i]?.[1], String(table)).toEqual(rows);
   expect(made(2)).not.toEqual(first);
-});
+  // Three stores: 5.9 s on a slow CI machine.
+}, 30_000);
 
 it("records odd names and only invented worktrees whose folders are gone", () => {
   const { dir, wt } = realStore();
