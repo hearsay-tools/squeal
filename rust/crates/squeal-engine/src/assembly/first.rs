@@ -35,6 +35,15 @@ pub(super) struct First {
     /// not change again.
     told: HashSet<PathId>,
     affected: HashSet<FileId>,
+    /// The tests of first parts since the last whole inventory, with what each
+    /// one read by its own walk there (032-1356).
+    had: HashMap<FileId, Arc<[PathId]>>,
+    /// Those of `had` that read a file changed since. Only the order of the next
+    /// parts asks for them. In `affected` they would end the run of a test that
+    /// wrote the file itself.
+    readers: HashSet<FileId>,
+    /// How many edits in a row ended the run of one of these.
+    dropped: HashMap<FileId, u8>,
     invalidations: Vec<InvalidatedPath>,
     /// The walks of what is left out, for the listing that follows.
     aside: scan::Cache,
@@ -116,6 +125,33 @@ impl First {
             self.told.remove(&path);
         }
     }
+    /// An edit comes. What is published then can be a later part, which does not
+    /// name the tests of earlier ones that read this file. One of them that runs
+    /// has to begin again, and if that happens each time, it takes longer than
+    /// these edits leave.
+    pub fn note_readers(&mut self, scheduler: &Scheduler, change: PathId) {
+        for (&id, _) in self.had.iter().filter(|(_, i)| i.contains(&change)) {
+            self.readers.insert(id);
+            match scheduler.state(id) {
+                Some((_, Phase::Running(_))) => {
+                    let times = self.dropped.entry(id).or_default();
+                    *times = times.saturating_add(1);
+                }
+                Some((_, Phase::Settled)) => _ = self.dropped.remove(&id),
+                _ => (),
+            }
+        }
+    }
+    /// It waits for a run since an earlier first part, or has one that is open.
+    fn is_open(&self, scheduler: &Scheduler) -> HashSet<FileId> {
+        let here = self.had.keys().filter(|&&id| {
+            let state = scheduler.state(id).map(|(_, phase)| phase);
+            matches!(state, Some(Phase::Queued | Phase::Running(_)))
+        });
+        let aside = self.queue.owed().map(|w| &w.id);
+        let aside = aside.filter(|id| self.had.contains_key(id));
+        here.chain(aside).copied().collect()
+    }
     /// The runners start anew before the first part has ended. The edit has not
     /// got its place yet (032-952).
     pub fn again(&mut self) {
@@ -133,6 +169,9 @@ impl First {
     /// The whole inventory is published.
     pub fn listed(&mut self) {
         self.told.clear();
+        self.had.clear();
+        self.readers.clear();
+        self.dropped.clear();
     }
     /// A scan ends here, complete or not.
     pub fn keep(&mut self, scan: &mut Scan) {
@@ -293,10 +332,14 @@ impl WorktreeEngine {
         let changed = |p: &PathId| {
             (self.changed.contains(p) || self.first.changed.contains(p)) && !late.contains(p)
         };
+        let open = self.first.is_open(&self.scheduler);
         let ids = self.affected.iter().chain(&self.first.affected);
+        let ids = ids.chain(&self.first.readers).chain(&open);
+        let ids: HashSet<_> = ids.copied().collect();
         let mut read: Vec<_> = ids
-            .filter(|&&id| whole.contains(id))
-            .filter_map(|&id| {
+            .into_iter()
+            .filter(|&id| whole.contains(id))
+            .filter_map(|id| {
                 let file = whole.file(&self.ledger, id);
                 let key = index.get(&self.ledger, &file)?;
                 let own = self.ledger.paths().lookup(file.path.as_bytes())?;
@@ -310,17 +353,19 @@ impl WorktreeEngine {
                 let known = self.outcomes.known(&self.ledger, &file);
                 let ms = known.and_then(plan::duration);
                 let ms = ms.or_else(|| self.times.get(id)).unwrap_or(u64::MAX);
-                Some((!direct, ms, file))
+                // Its turn has come, and no edit since then is one of its files.
+                // The end of another run must not give its place away (032-1356).
+                let moved = || key.inputs.iter().any(|p| self.changed.contains(p));
+                let turn = open.contains(&id) && !moved();
+                let late = self.first.dropped.get(&id).is_some_and(|n| *n > 1);
+                Some(((late, !turn, !direct, ms), file))
             })
             .collect();
         read.sort_by(|a, b| {
             let path = |f: &TestFileRef| (f.path.clone(), f.project.clone());
-            (a.0, a.1)
-                .cmp(&(b.0, b.1))
-                .then_with(|| path(&a.2).cmp(&path(&b.2)))
+            a.0.cmp(&b.0).then_with(|| path(&a.1).cmp(&path(&b.1)))
         });
-        read.dedup();
-        read.into_iter().map(|(_, _, file)| file).collect()
+        read.into_iter().map(|(_, file)| file).collect()
     }
 
     /// All parts have answered. False: no first part, so list everything.
@@ -356,6 +401,19 @@ impl WorktreeEngine {
         let left = affected.filter(|&id| !next.contains(id));
         self.first.affected.extend(left);
         self.reschedule.retain(|&id, _| !next.contains(id));
+        self.first.readers.retain(|&id| !next.contains(id));
+        let Some(index) = &next.index else { return };
+        for (id, file) in next.files(&self.ledger) {
+            if let Some(key) = index.get(&self.ledger, &file) {
+                // What a run may write itself is no edit of it.
+                let own = |p: &PathId| key.excluded.contains(p) || key.created.contains(p);
+                let inputs = match key.inputs.iter().any(own) {
+                    true => key.inputs.iter().filter(|p| !own(p)).copied().collect(),
+                    false => key.inputs.clone(),
+                };
+                self.first.had.insert(id, inputs);
+            }
+        }
     }
 
     /// The first part has run, or cannot. List everything.
