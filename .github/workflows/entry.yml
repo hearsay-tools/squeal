@@ -1,0 +1,40 @@
+name: Probe 1413 walks
+on: {push: {branches: ['probe/1413-entry*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0'}
+jobs:
+  t:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, cli]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          set -u; cd rust; rustup toolchain install; bad=0; export SQUEAL_NODE=$(command -v node)
+          one() { "$@" > "$RUNNER_TEMP/said" 2>&1 || { bad=1; grep -E "FAILED|panicked|^error" -A9 "$RUNNER_TEMP/said" | cut -c1-900 | head -80; }; echo "FOCUS ${*: -5} $(grep 'test result' "$RUNNER_TEMP/said" | tail -1)"; }
+          if [ "${{ matrix.part }}" = engine ]; then
+            one cargo test --locked -p squeal-engine --test assembly -- shared_walks:: --ignored --test-threads=2
+            one cargo test --locked -p squeal-engine --lib; one cargo test --locked -p squeal-graph
+            one cargo clippy --locked --workspace --features squeal-daemon/dev-harness --all-targets -- -D warnings
+            cargo fmt --all --check || bad=1
+          else
+            one cargo test --locked -p squeal-cli --test cli -- shared_walks --ignored --test-threads=2
+            one cargo test --locked -p squeal-cli --test cli -- status_wait --include-ignored --test-threads=2
+          fi
+          exit $bad
