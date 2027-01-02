@@ -149,7 +149,7 @@ fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
         let _ = h.fresh(short());
         let _ = h.refresh(false, short());
     }
-    let proof = h.fresh(end()).unwrap();
+    let proof = beside_edit(|| h.fresh(end()));
     assert!(proof.fresh && proof.files.len() > FILES);
     assert!(!h.retire(end()).unwrap().failed);
 }
