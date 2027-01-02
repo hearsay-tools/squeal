@@ -1,0 +1,66 @@
+name: Head replaced
+on:
+  push:
+    branches: ["probe/head-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  daemon:
+    name: red, green, clippy, store_and_engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5}
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: rustup toolchain install && cargo fmt --check
+        working-directory: rust
+      - name: Without the repair
+        working-directory: rust
+        run: |
+          cp crates/squeal-daemon/src/scratch/mod.rs /tmp/repaired.rs
+          sed -i 's/regular(&named(path)?)/regular(\&fs::symlink_metadata(path)?)/' crates/squeal-daemon/src/scratch/mod.rs
+          git diff --stat; git diff --quiet && exit 1
+          for i in 1 2 3; do cargo test --locked -p squeal-daemon --lib scratch:: || echo "red $i"; done
+          cp /tmp/repaired.rs crates/squeal-daemon/src/scratch/mod.rs; touch crates/squeal-daemon/src/scratch/mod.rs; git diff --exit-code
+      - name: With it, the scratch unit tests 10 times
+        working-directory: rust
+        run: |
+          for i in $(seq 10); do cargo test --locked -p squeal-daemon --lib scratch:: || exit 1; done
+      - if: always()
+        working-directory: rust
+        run: cargo clippy --locked --features dev-harness -p squeal-daemon --all-targets -- -D warnings
+      - if: always()
+        working-directory: rust
+        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine
+  cli:
+    name: the CLI test 20 times
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          for i in $(seq 20); do cargo test --locked -p squeal-cli --test cli status_wait::merge::conflict_at_start_and_no_stale_hold || exit 1; done
