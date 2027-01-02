@@ -166,8 +166,9 @@ impl Selection {
                 && f.row.pending != Some(squeal_store::repos::PendingPhase::Running)
         })
     }
-    /// Hold a queued or running file. Never touches a current file or its
-    /// verdict. Only a wait names files it leaves for their group's moment.
+    /// Hold a queued or running file. A current file keeps its verdict, except
+    /// one whose import list is not confirmed yet: it is pending, without one
+    /// (032-1425). Only a wait names files it leaves for their group's moment.
     pub fn overlay(&mut self, phases: &phases::Phases, wait: bool) {
         for f in &mut self.files {
             let live = phases.of(&f.row);
