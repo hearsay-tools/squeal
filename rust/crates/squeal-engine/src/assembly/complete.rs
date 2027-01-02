@@ -270,12 +270,14 @@ impl WorktreeEngine {
 
     /// Eligibility only. The owner still compares disk and environment,
     /// then fences the checkpoint against shared updates before and after it.
+    /// A run that goes on has given no result yet, so what moved since it began
+    /// says nothing of the published keys: asking for a new list at each
+    /// question only took them away, time after time (032-1446). One that has
+    /// ended is about to give its result, and that has to fit them.
     pub fn can_join_checkpoint(&self) -> bool {
-        self.control().executing && self.current_flights()
-    }
-
-    pub(super) fn current_flights(&self) -> bool {
-        self.current_inventory() && self.flights.iter().all(|f| self.current_flight(f))
+        self.control().executing
+            && self.current_inventory()
+            && (self.flights.iter()).all(|f| f.active() || self.current_flight(f))
     }
 
     pub(super) fn is_current(&self, sequence: u64) -> bool {

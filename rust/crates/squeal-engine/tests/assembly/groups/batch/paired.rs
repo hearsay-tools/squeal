@@ -257,6 +257,36 @@ fn changed_or_unproven_beside_pass_requires_discovery() {
     }
 }
 
+/// A question needs no new list beside runs that go on, whatever a look found
+/// since they began. Once one of them has ended it does, until that is saved
+/// (032-1446).
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_question_joins_runs_that_go_on_and_none_that_has_ended() {
+    let t = Scratch::new("joins");
+    let mut e = pair(&t);
+    let epoch = e.ledger().epoch();
+    t.write("notes.txt", "nobody reads this");
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        e.ledger().epoch() > epoch && e.control().ready
+    });
+    assert!(e.can_join_checkpoint());
+    fs::remove_file(t.0.join("a.gate")).unwrap();
+    until(|| {
+        e.step(0, 1000).unwrap();
+        e.control().settling || e.pending().is_some()
+    });
+    assert!(e.control().executing, "b goes on");
+    assert!(!e.can_join_checkpoint());
+    let first = pending_result(&mut e);
+    assert!(!e.can_join_checkpoint());
+    e.ack(first).unwrap();
+    fs::remove_file(t.0.join("b.gate")).unwrap();
+    e.shutdown().unwrap();
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn second_reply_during_writer_retry_has_its_own_fence() {
