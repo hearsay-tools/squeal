@@ -45,6 +45,9 @@ impl Ask {
             denied: (0, vec![]),
         }
     }
+    pub fn state(&self) -> String {
+        format!("{} {:?}", self.left.as_millis(), self.denied.0)
+    }
     /// The daemon's answer, if it confirms the named files of this look. `ask` has to answer
     /// by the time that it gets. Before the end `by` of the wait that is half of what
     /// is left: one more look, by the rule from before, has to fit after it. `listed`
@@ -72,6 +75,7 @@ impl Ask {
             let began = Instant::now();
             let now = ask(half.min(began + self.left));
             self.left = self.left.saturating_sub(began.elapsed());
+            super::sq_trace(&format!("  ask {:?} took {} left {}", now.as_ref().map(|v| (yes(&v["ready"]), v["named"].clone().to_string().chars().take(150).collect::<String>())).map_err(|e| e.kind()), began.elapsed().as_millis(), self.left.as_millis()));
             match now {
                 Ok(now) => break now,
                 // It saw another edit, or another reader's comparison goes on.
