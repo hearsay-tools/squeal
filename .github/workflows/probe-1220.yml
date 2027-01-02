@@ -1,0 +1,16 @@
+name: Probe where an edit waits with a full record
+on: { push: { branches: ["probe/full-laps-1397"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  laps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: git apply trace4.patch; cd rust && rustup toolchain install && cargo build --locked -q --release -p squeal-cli
+      - run: |
+          set +e; W=$GITHUB_WORKSPACE; cp plant11.py $RUNNER_TEMP/; cd $RUNNER_TEMP; export TMPDIR=$RUNNER_TEMP RH=$W/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"; S=$W/rust/target/release/squeal
+          export ONE=1 E=4; V=full timeout 300 python3 plant11.py $S "full one" 1 2>&1 | cut -c1-260; WT=2 V=full timeout 300 python3 plant11.py $S "full two trees" 1 2>&1 | cut -c1-260; true
