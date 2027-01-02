@@ -272,12 +272,14 @@ jobs:
               daemon::remote::asleep:: --ignored --test-threads=1
 
   hook-processes:
-    name: Native hook processes (${{ matrix.pair }})
+    name: Native hook processes (${{ matrix.pair }}, ${{ matrix.part }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         pair: [floor-first, dev-first]
+        # The CLI tests of folders that rest take ten minutes of waiting alone.
+        part: [hooks, cli, cli-rests]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
@@ -291,6 +293,7 @@ jobs:
       - *select-pair
       # hook_process remains a dedicated binary for its Linux subreaper.
       - name: Native hook processes
+        if: matrix.part == 'hooks'
         working-directory: rust
         timeout-minutes: 15
         run: |
@@ -301,8 +304,12 @@ jobs:
       # one is forgotten: 55 were in no list. They need the pnpm install above.
       # The engine job runs the module left out, which needs pytest.
       - name: Ignored CLI tests
+        if: matrix.part != 'hooks'
         working-directory: rust
         timeout-minutes: 25
+        env:
+          ONLY: ${{ matrix.part == 'cli-rests' && 'run::rests::' || '--skip run::rests::' }}
         run: |
+          # shellcheck disable=SC2086 # two words or one
           PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -j 2 \
-            -p squeal-cli -- --ignored --test-threads=1 --skip daemon::remote::asleep::
+            -p squeal-cli -- --ignored --test-threads=1 --skip daemon::remote::asleep:: $ONLY
