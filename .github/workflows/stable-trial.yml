@@ -1,0 +1,88 @@
+name: Stable trial stamped
+on:
+  push:
+    branches: ["probe/stable-stamped-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  installer:
+    name: installer job of rust.yml, stamped, ${{ matrix.tree }}
+    needs: tree
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {tree: [as it is, with the comparison packages]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - name: Stamp 0.2.0 as on the day of the release
+        run: |
+          git config user.name probe; git config user.email probe@example.invalid
+          node scripts/prepare-version.ts e464ab1da9bca5a7f6fd37359cbaba6ea31dd7e4 0.2.0
+          git add -A; git commit -qm "stamp 0.2.0 [never merge]"
+          node scripts/prepare-version.ts --check e464ab1da9bca5a7f6fd37359cbaba6ea31dd7e4 0.2.0
+          git show --stat --format=%s HEAD | tail -5; cat package.json | grep '"version"'
+      - if: matrix.tree != 'as it is'
+        run: bash scripts/ci-comparison.sh start
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - run: pnpm exec vitest run test/cli/install-sh-rust.test.ts --reporter=default
+      - if: always()
+        working-directory: rust
+        run: |
+          SQUEAL_NODE=$(command -v node) cargo test --locked --no-fail-fast -p squeal-cli --test cli update::
+          touch /tmp/tests-not-run; sort -u /tmp/tests-not-run; test ! -s /tmp/tests-not-run
+  tree:
+    name: lint, typecheck, build, clippy and release tests, stamped
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - name: Stamp 0.2.0 as on the day of the release
+        run: |
+          git config user.name probe; git config user.email probe@example.invalid
+          node scripts/prepare-version.ts e464ab1da9bca5a7f6fd37359cbaba6ea31dd7e4 0.2.0
+          git add -A; git commit -qm "stamp 0.2.0 [never merge]"
+          node scripts/prepare-version.ts --check e464ab1da9bca5a7f6fd37359cbaba6ea31dd7e4 0.2.0
+          git show --stat --format=%s HEAD | tail -5; cat package.json | grep '"version"'
+      - run: pnpm run lint && pnpm run typecheck
+      - if: always()
+        run: pnpm run build && git status --short && git diff --exit-code --stat
+      - if: always()
+        run: pnpm exec vitest run test/harness/stable-rust.test.ts test/harness/stable-rust-install.test.ts test/harness/prepare-release.test.ts test/harness/prepare-version.test.ts
+      - if: always()
+        run: rustup toolchain install && cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+        working-directory: rust
