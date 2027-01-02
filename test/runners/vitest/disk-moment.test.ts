@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TestProject } from "vitest/node";
 import type { InvalidatedPath } from "../../../src/core/types/runner.js";
-import { askedAtOnce, meetsTransform } from "../../../src/runners/vitest/disk-moment.js";
+import { askedAtOnce, hearHooks, meetsTransform } from "../../../src/runners/vitest/disk-moment.js";
 import { importClosure } from "../../../src/runners/vitest/graph.js";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { type FixtureProject, openFixture, ref, SLOW } from "./helpers.js";
@@ -87,6 +87,59 @@ describe("one moment of the disk (032-1410)", () => {
     expect([there(file), beside(file)]).toEqual([false, false]);
     meetsTransform({});
     expect([there(file), beside(file)]).toEqual([true, true]);
+  });
+
+  /** A plugin container whose hooks end when the test says so. */
+  function hooks() {
+    const ends: Record<string, () => void> = {};
+    const hook = (id: string) =>
+      new Promise((resolve) => {
+        ends[id] = () => resolve(null);
+      });
+    const container = { resolveId: hook, load: hook, transform: hook, watchChange: hook };
+    hearHooks(container as never);
+    return { container, ends };
+  }
+
+  it("keeps none while a plugin's hook that began or ended just now can still move files", async () => {
+    const file = join(scratch(), "a");
+    const { container, ends } = hooks();
+    const there = askedAtOnce();
+    expect(there(file)).toBe(false);
+    void container.load("a");
+    expect(there(file)).toBe(false);
+    await Promise.resolve();
+    writeFileSync(file, "");
+    expect(there(file)).toBe(true);
+    // Another one ends, which the first can have waited for.
+    void container.transform("b");
+    await nextRead();
+    expect(there(file)).toBe(true);
+    ends.b?.();
+    await Promise.resolve();
+    expect(there(file)).toBe(true);
+    rmSync(file);
+    expect(there(file)).toBe(false);
+    ends.a?.();
+    await nextRead();
+  });
+
+  it("keeps it again when no hook goes on, and while one waits since an earlier moment", async () => {
+    const file = join(scratch(), "a");
+    const { container, ends } = hooks();
+    const there = askedAtOnce();
+    void container.resolveId("a");
+    void container.load("b");
+    await nextRead();
+    expect(there(file)).toBe(false);
+    writeFileSync(file, "");
+    expect(there(file)).toBe(false);
+    ends.a?.();
+    ends.b?.();
+    await Promise.resolve();
+    expect(there(file)).toBe(true);
+    rmSync(file);
+    expect(there(file)).toBe(true);
   });
 
   it("asks once for a file that many modules import", async () => {
@@ -246,5 +299,50 @@ describe("vitest adapter: the disk moves during one walk (032-1410)", SLOW, () =
       { path: "a.txt", kind: "change" },
     );
     expect(first).toContain("public/a.txt");
+  });
+});
+
+describe("vitest adapter: a plugin moves a file while a walk goes on (032-1410)", SLOW, () => {
+  /*
+   * Review row-1410: the walk of `x.test.ts` waits for nothing, all its modules are read.
+   * Beside it a walk begins whose test file is new, so a plugin's `resolveId` runs between
+   * two steps of the first one. `early` finds `a.txt`, the plugin moves it away, and
+   * `late`, eighty imports further, names the file in the public folder.
+   */
+  const chain = Array.from({ length: 80 }, (_, i) => [
+    `src/c${i}.ts`,
+    i === 79 ? 'import "./late.ts";' : `import "./c${i + 1}.ts";`,
+  ]);
+  const files = (hook: string) => ({
+    "vitest.config.ts": [
+      'import { existsSync, renameSync } from "node:fs";',
+      "const at = (name: string) => `${import.meta.dirname}/${name}`;",
+      "const move = () => existsSync(at('now')) && existsSync(at('a.txt')) && renameSync(at('a.txt'), at('gone.txt'));",
+      "export default {",
+      '  test: { include: ["*.test.ts"] },',
+      `  plugins: [{ name: "moves", enforce: "pre", resolveId: { order: "pre", ${hook} } }],`,
+      "};",
+      "",
+    ].join("\n"),
+    "a.txt": "root",
+    "public/a.txt": "public",
+    [TEST.path]: 'import "./src/early.ts"; import "./src/c0.ts";',
+    "y.test.ts": "export {};",
+    "src/early.ts": 'export { default } from "/a.txt?raw";',
+    "src/late.ts": 'export { default } from "/a.txt?raw";',
+    ...Object.fromEntries(chain),
+  });
+
+  it.each([9, 60, 150])("%i steps of its own later", async (steps) => {
+    const hook = `async handler(id: string) { if (!id.endsWith("y.test.ts")) return; for (let i = 0; i < ${steps}; i++) await null; move(); }`;
+    const fx = await openFixture("basic", files(hook));
+    await fx.adapter.closure(TEST);
+    fx.write("now", "");
+    const [walk] = await Promise.all([
+      fx.adapter.closure(TEST),
+      fx.adapter.closure(ref("y.test.ts")),
+    ]);
+    expect(existsSync(join(fx.root, "a.txt"))).toBe(false);
+    expect(walk.paths).toContain("public/a.txt");
   });
 });

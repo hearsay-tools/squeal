@@ -7,6 +7,7 @@ import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { isRacy, sameStat } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
+import { hearHooks } from "./disk-moment.js";
 import { cachedTransform } from "./stale.js";
 import { changedBefore, missingSince, readStamp, statOrNull } from "./stamp.js";
 
@@ -166,6 +167,7 @@ export class SourceStamps {
       if (this.#containers.has(container)) continue;
       const reads: Reads = { stamps: new Map(), virtual: new Map() };
       this.#containers.set(container, reads);
+      hearHooks(container);
       const load = container.load.bind(container) as Load;
       const stamped: Load = async (id, ...rest) => {
         await this.#stamp(reads, id);
