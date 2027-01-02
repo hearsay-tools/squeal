@@ -277,39 +277,65 @@ async function calm() {
 /** An imported test file whose only inputs are ordinary imports. */
 const KNOWN = process.env.KNOWN;
 
+
+const up = async (v) => {
+  const begun = await side.squeal(["start"], { cwd: first });
+  console.log(`\n== start ${v}: code ${begun.code} after ${(side.took / 1000).toFixed(1)} s`);
+};
+
+/** An edit that 100 test files read, until all have a result. */
+async function wide(v, k) {
+  await up(v);
+  await listed(first);
+  const from = now();
+  const broken = await told(true);
+  const repaired = await told(false);
+  const since = now();
+  const seen = [];
+  while (seconds(since) < 420) {
+    const { json } = await side.status(first, [MODULE]);
+    const c = json?.testFileCounts ?? {};
+    const p = json?.testFilesByPhase ?? {};
+    seen.push(`${seconds(since).toFixed(0)}s:${c.current}/${p.running}/${p.queued}`);
+    if (c.current > 20 && !c.pending) break;
+    await sleep(5000);
+  }
+  const at = (n) => seen.find((x) => Number(x.split(":")[1].split("/")[0]) >= n)?.split(":")[0] ?? "-";
+  console.log(`WIDE ${v} round ${k}: break told ${broken}, repair told ${repaired}, 50 current ${at(50)}, 90 current ${at(90)}, end ${seen.at(-1)}, all ${seconds(from).toFixed(0)} s`);
+  console.log("   ", seen.join(" "));
+}
+
 setUp();
 await kit.measure(async () => {
   const versions = process.env.ORDER.split(" ");
   for (const v of versions) {
     take(v);
     const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
-    console.log(`set up ${v}`, taken.code, taken.text.slice(0, 200));
-    const begun = await side.squeal(["start"], { cwd: first });
-    console.log(`start ${v}`, begun.code, begun.text.slice(0, 400));
+    console.log(`set up ${v}`, taken.code, taken.text);
+    await up(v);
     await listed(first);
     await calm();
     await stopAll();
   }
-  // 1: the probe's own test never ran. 2: it has run. 3: a file with an imported result is asked for first.
-  for (const k of [1, 2, 3])
-    for (const v of k === 2 ? [...versions].reverse() : versions) {
-      take(v);
-      await side.start(first);
-      const path = k === 3 ? KNOWN : MODULE;
-      const kinds = k === 2 ? ["json", "text"] : ["text", "json"];
-      for (const kind of kinds) await asks(v, k, "at once", path, kind);
-      console.log("store, probe test", stored(TEST));
-      console.log("store, known test", stored(KNOWN));
-      await sleep(30_000);
-      for (const kind of kinds) await asks(v, k, "30 s later", path, kind);
-      if (k === 1) {
-        console.log(v, "break told after", await told(true), "repair told after", await told(false));
-        kit.git(first, "checkout", "-q", "--", MODULE);
-        await side.toolCall("Bash", "x", first);
-        await sleep(8000);
-        await asks(v, k, "after its run", MODULE, "json");
-      }
-      await stopAll();
-    }
+  // 1: no result counts for the file here. 2: it has one, then the daemon starts again.
+  for (const v of versions) {
+    take(v);
+    await up(v);
+    for (const kind of ["text", "json"]) await asks(v, 1, "first wait", KNOWN, kind);
+    await sleep(30_000);
+    for (const kind of ["text", "json"]) await asks(v, 1, "30 s later", KNOWN, kind);
+    await asks(v, 1, "a source", "src/delivery/format.ts", "text");
+    const run = await side.squeal(["run", KNOWN, "--wait", "120000"], { cwd: first, ms: 150_000 });
+    console.log("run", run.code, run.text.slice(0, 500));
+    await stopAll();
+    await up(v);
+    for (const kind of ["json", "text"]) await asks(v, 2, "first wait, it has a result", KNOWN, kind);
+    await stopAll();
+  }
+  for (const [k, v] of process.env.WIDE.split(" ").entries()) {
+    take(v);
+    await wide(v, k + 1);
+    await stopAll();
+  }
 });
 if (!kit.record.finished) process.exitCode = 1;
