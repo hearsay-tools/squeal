@@ -110,6 +110,10 @@ pub struct Listing {
     searches: std::cell::Cell<u64>,
     /// How often a look asked git for the files. Diagnostic only.
     git_looks: std::cell::Cell<u64>,
+    /// How many of them took the new and ignored names from the last. Diagnostic.
+    standing_looks: std::cell::Cell<u64>,
+    /// From the last answer of git, accepted or not (`git/stands.rs`).
+    kept: std::cell::RefCell<Option<git::Kept>>,
     /// The next look may take `membership` as it is, if git's own files stand.
     knows_files: bool,
     /// A look took changes that the watch told, and none was accepted since.
@@ -348,6 +352,8 @@ impl Listing {
             threads: 1,
             searches: Default::default(),
             git_looks: Default::default(),
+            standing_looks: Default::default(),
+            kept: Default::default(),
             knows_files: false,
             doubts_files: true,
             asked: None,

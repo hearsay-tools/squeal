@@ -130,6 +130,23 @@ impl Tree<'_> {
         )
     }
 
+    /// The same without new, ignored and nested names: these come last in it.
+    pub fn tracked_status(&self) -> io::Result<Vec<u8>> {
+        self.observe(
+            &[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "--no-ahead-behind",
+                "-z",
+                "--untracked-files=no",
+                "--no-renames",
+                "--ignore-submodules=all",
+            ],
+            &[],
+        )
+    }
+
     /// Raw NUL-separated paths absent from the cached + untracked listing.
     /// `--no-index` is safe only after that membership check. Exit 1 is empty.
     pub fn raw_ignored(&self, input: &[u8]) -> io::Result<Vec<u8>> {

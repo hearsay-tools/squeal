@@ -5,25 +5,30 @@ use crate::listing::RawPaths;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
-/// Git, which first does what `during` says, once: `<verb>` and a shell line.
+/// Git, which first does what `<verb>` says, a shell line, once. What `after` says
+/// it does between the answer of `status` and its end.
 const GIT: &str = r#"#!/bin/sh
 for verb; do case $verb in status|ls-files) break;; esac; done
+case "$*" in *--untracked-files=no*) verb=tracked;; esac
 if [ -f "$HOME/log" ]; then echo "$*" >> "$HOME/log"; fi
 if [ -f "$HOME/$verb" ]; then mv "$HOME/$verb" "$HOME/now"; . "$HOME/now"; fi
+if [ "$verb" = status ] && [ -f "$HOME/after" ]; then
+  /usr/bin/git "$@"; code=$?; mv "$HOME/after" "$HOME/now"; . "$HOME/now"; exit $code
+fi
 exec /usr/bin/git "$@"
 "#;
 
-struct Tree {
-    tmp: PathBuf,
-    root: PathBuf,
+pub(super) struct Tree {
+    pub tmp: PathBuf,
+    pub root: PathBuf,
     ledger: Ledger,
-    listing: Listing,
+    pub listing: Listing,
     watch: Watch,
     now: u64,
 }
 
 impl Tree {
-    fn new(name: &str, linked: bool) -> Self {
+    pub fn new(name: &str, linked: bool) -> Self {
         let tmp = std::env::temp_dir().join(format!("squeal-names-{name}-{}", std::process::id()));
         let main = tmp.join("main");
         for dir in ["src/deep", "db", "empty", "out"] {
@@ -104,19 +109,19 @@ impl Tree {
         panic!("the looks do not end");
     }
     /// After a look at everything, which can ask for another watch.
-    fn rest(&mut self) {
+    pub fn rest(&mut self) {
         self.settle();
         self.full();
         self.settle();
     }
-    fn full(&mut self) {
+    pub fn full(&mut self) {
         self.look(&Batch {
             paths: vec![],
             reconcile: true,
             lost: None,
         });
     }
-    fn write(&self, name: &str, text: &str) {
+    pub fn write(&self, name: &str, text: &str) {
         fs::write(self.root.join(name), text).unwrap();
     }
     fn mode(&self, name: &str, mode: u32) {
@@ -149,8 +154,8 @@ impl Drop for Tree {
     }
 }
 
-type Change = fn(&Tree);
-const CHANGES: [(&str, Change); 27] = [
+pub(super) type Change = fn(&Tree);
+pub(super) const CHANGES: [(&str, Change); 27] = [
     ("edit", |t| t.write("src/a", "new")),
     ("new file", |t| t.write("src/deep/new", "")),
     ("new folder", |t| {
@@ -349,9 +354,10 @@ fn names_that_git_does_not_give_fail_no_look() {
     assert!(t.known("git status says something else"));
 }
 
-/// A hook has little time, and each call of git takes some of it.
+/// A hook has little time, and each call of git takes some of it. What the
+/// settings prove saves a much longer one (`git/stands.rs`).
 #[test]
-fn a_comparison_reads_the_settings_only_if_it_finds_something() {
+fn a_comparison_reads_the_settings_once() {
     let compare = |t: &mut Tree| {
         fs::write(t.tmp.join("log"), "").unwrap();
         let end = std::time::Instant::now() + Duration::from_secs(20);
@@ -373,7 +379,7 @@ fn a_comparison_reads_the_settings_only_if_it_finds_something() {
     };
     let mut t = Tree::new("compared", false);
     t.rest();
-    assert_eq!(compare(&mut t), 0);
+    assert_eq!(compare(&mut t), 1);
     assert!(t.known("nothing"));
     assert!(!asks(&mut t), "nothing");
     // The listing after an edit that a hook found takes what the hook saw.
@@ -399,9 +405,9 @@ fn a_comparison_reads_the_settings_only_if_it_finds_something() {
         if edit {
             t.write("src/a", "new");
         }
-        compare(&mut t);
         assert!(!t.known("settings"), "{edit}");
-        assert!(asks(&mut t), "settings {edit}");
+        compare(&mut t);
         assert!(t.known("settings, later"), "{edit}");
+        assert!(!asks(&mut t), "settings {edit}");
     }
 }

@@ -5,6 +5,7 @@ use squeal_worktree::WorktreeEnv;
 use std::{fs, path::Path, process::Command, time::Duration};
 
 mod names;
+mod stands;
 
 fn git(root: &Path, args: &[&str]) {
     let out = Command::new("/usr/bin/git")

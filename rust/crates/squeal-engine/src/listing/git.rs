@@ -275,17 +275,25 @@ impl super::Listing {
             return Ok(known);
         }
         self.git_looks.set(self.git_looks.get() + 1);
-        let before = index(&self.repo.root);
+        let start = stands::now();
         let lists = self.ignore_lists();
-        // A comparison for a hook or a wait has little time and no use for them:
-        // `known` and `known_paths` ask for those of today themselves. Only one
-        // that finds something reads them, after it, for the listing that follows.
-        let compares = self.repo.deadline.is_some();
-        let settings = if compares {
-            None
-        } else {
-            self.repo.settings()?
-        };
+        let settings = self.repo.settings()?;
+        if let Some(standing) = self.standing(ledger, &lists, &settings)? {
+            self.standing_looks.set(self.standing_looks.get() + 1);
+            return Ok(standing);
+        }
+        let (status, members) = self.ask(ledger, lists, settings)?;
+        self.keep(ledger, start, (&members, &status))?;
+        Ok((status, members))
+    }
+
+    fn ask(
+        &self,
+        ledger: &mut Ledger,
+        lists: Option<IgnoreLists>,
+        settings: Option<Settings>,
+    ) -> io::Result<(Status, Arc<Membership>)> {
+        let before = index(&self.repo.root);
         // A look that may leave out a folder that moves is no proof for later.
         let keeps = self.reads_names.get() && !self.moving;
         let answer = self.repo.tree()?.raw_status(self.moving)?;
@@ -298,7 +306,7 @@ impl super::Listing {
                 && before.is_some()
                 && old.index == before
                 && old.lists == lists
-                && (compares || old.settings == settings)
+                && old.settings == settings
                 && old.status == raw
                 && old.closed == closed
                 && index(&self.repo.root) == before
@@ -352,12 +360,6 @@ impl super::Listing {
             Listed::Known(Arc::new(paths), shut)
         } else {
             Listed::Unclear
-        };
-        let settings = if compares {
-            let old = self.membership.as_ref().and_then(|m| m.settings.clone());
-            old.filter(|old| self.repo.settings().ok().flatten().as_ref() == Some(old))
-        } else {
-            settings
         };
         Ok((
             status,
@@ -572,5 +574,7 @@ pub(super) fn ignored(
     Ok(ignored)
 }
 
+mod stands;
+pub(super) use stands::Kept;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
