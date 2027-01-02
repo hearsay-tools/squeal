@@ -323,10 +323,7 @@ fn exchange_on(
     deadline: Instant,
 ) -> io::Result<Reply> {
     transport::write(stream, data, deadline)?;
-    let reply = message::reply(
-        token,
-        read_frame(stream, transport::MAX_REPLY, deadline)?,
-    )?;
+    let reply = message::reply(token, read_frame(stream, transport::MAX_REPLY, deadline)?)?;
     if let Ok(value) = &reply {
         expected.validate(value).map_err(|_| invalid())?;
     }

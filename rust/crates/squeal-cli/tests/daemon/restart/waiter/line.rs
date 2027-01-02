@@ -1,0 +1,95 @@
+//! 032-1429: a waiting hook sleeps on the connection of its last question and
+//! asks again when the daemon closes it.
+use super::super::handover::{killed::kill, start};
+use super::late_end::{open, relay};
+use super::resumed::{Idle, LONG, alive, end_turn};
+use super::*;
+
+/// How often its main thread went to sleep by itself.
+fn sleeps(w: &Waiter) -> u64 {
+    let status = fs::read_to_string(format!("/proc/{}/status", w.id())).unwrap();
+    let line = status.lines().find(|l| l.starts_with("voluntary")).unwrap();
+    line.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+/// Its pauses between two questions are of 25 ms, so one that asks goes to
+/// sleep forty times in this second.
+fn sleeps_on_the_line(repo: &Repo, w: &Waiter) {
+    until("a waiter that asks nothing", repo, || {
+        let before = sleeps(w);
+        thread::sleep(Duration::from_secs(1));
+        sleeps(w) - before < 10
+    });
+}
+
+/// The turn is still open, so the running test is no news to wait for.
+fn asleep() -> Idle {
+    let s = open();
+    sleeps_on_the_line(&s.repo, &s.waiter);
+    s
+}
+
+#[test]
+fn the_end_of_the_turn_ends_the_sleep_and_its_news_wake_once() {
+    let mut s = asleep();
+    end_turn(&s.repo);
+    s.gate = None;
+    woke(s.woken());
+    s.told_no_more();
+}
+
+#[test]
+fn a_sleeping_waiter_outlives_its_daemon_and_never_holds_it_up() {
+    for killed in [false, true] {
+        let mut s = asleep();
+        let began = Instant::now();
+        if killed {
+            kill(&s.repo);
+        } else {
+            stop(&s.repo, &[]);
+        }
+        assert!(began.elapsed() < Duration::from_secs(10), "{killed}");
+        thread::sleep(Duration::from_millis(500));
+        assert!(alive(&mut s.waiter));
+        start(&s.repo);
+        s.rerun();
+        end_turn(&s.repo);
+        s.gate = None;
+        woke(s.woken());
+        s.told_no_more();
+    }
+}
+
+#[test]
+fn a_prompt_ends_the_sleep_without_news_and_soon() {
+    let mut s = asleep();
+    claude(
+        &s.repo,
+        "user-prompt-submit",
+        "UserPromptSubmit",
+        object! {},
+    );
+    let prompted = Instant::now();
+    quiet(s.woken());
+    assert!(prompted.elapsed() < Duration::from_secs(2));
+    assert_eq!(s.lock(), State::Free);
+}
+
+/// A daemon of before closes after each answer, and so does a full one.
+#[test]
+fn a_line_that_closes_at_once_is_no_reason_to_ask_sooner() {
+    let (repo, layout, _) = session();
+    let dir = relay::place(&repo);
+    let path = dir.join(layout.socket().unwrap().file_name().unwrap());
+    let (asked, done) = relay::closing(&path, &layout.socket().unwrap());
+    let mut child = repo.cli();
+    child.env("XDG_RUNTIME_DIR", dir.parent().unwrap());
+    let w = Waiter::run(child, "waiter", "SessionStart", LONG, object! {});
+    until("its first questions", &repo, || asked() > 8);
+    let before = asked();
+    thread::sleep(Duration::from_secs(2));
+    let n = asked() - before;
+    assert!((2..=9).contains(&n), "{n} questions in two seconds");
+    drop(w);
+    done();
+}

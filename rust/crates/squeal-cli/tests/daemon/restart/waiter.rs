@@ -2,6 +2,7 @@
 use super::*;
 mod asleep;
 mod late_end;
+mod line;
 mod resumed;
 use squeal_daemon::{
     consumers::{self, Key},
@@ -30,8 +31,11 @@ impl Waiter {
     }
 
     fn hook(repo: &Repo, name: &str, event: &str, ms: &str, extra: Value) -> Self {
-        let mut child = repo
-            .cli()
+        Self::run(repo.cli(), name, event, ms, extra)
+    }
+
+    fn run(mut cli: Command, name: &str, event: &str, ms: &str, extra: Value) -> Self {
+        let mut child = cli
             .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
             .env("SQUEAL_WAITER_TIMEOUT_MS", ms)
             .args(["hook", "claude-code", name])
@@ -82,17 +86,19 @@ impl Waiter {
                 w.0.as_mut().unwrap().try_wait().unwrap().is_none(),
                 "{event} exited before parking"
             );
-            fs::read_to_string(format!("{dir}/wchan")).is_ok_and(|s| s.contains("nanosleep"))
-                && fs::read_dir(format!("{dir}/fd"))
-                    .unwrap()
-                    .flatten()
-                    .filter_map(|e| fs::read_link(e.path()).ok())
-                    .any(|p| {
-                        p.file_name()
-                            .unwrap_or_default()
-                            .as_encoded_bytes()
-                            .starts_with(b"waiter-")
-                    })
+            fs::read_to_string(format!("{dir}/wchan")).is_ok_and(|s| {
+                // Its pause, or its sleep on the line (032-1429).
+                s.contains("nanosleep") || s.contains("poll")
+            }) && fs::read_dir(format!("{dir}/fd"))
+                .unwrap()
+                .flatten()
+                .filter_map(|e| fs::read_link(e.path()).ok())
+                .any(|p| {
+                    p.file_name()
+                        .unwrap_or_default()
+                        .as_encoded_bytes()
+                        .starts_with(b"waiter-")
+                })
         });
         self
     }

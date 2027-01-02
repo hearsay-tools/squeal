@@ -274,7 +274,9 @@ impl Desk {
         let data = frame(&message::response(&self.token, reply), max)
             .or_else(|_| frame(&message::response(&self.token, Err(Refusal::TooLarge)), 512))?;
         transport::write(&mut peer.stream, &data, end.min(Instant::now() + WRITE))?;
-        if let Some(((root, registration), wait)) = left {
+        if let Some(((root, registration), wait)) = left
+            && sys::spare(&peer.stream)
+        {
             self.handler.hold(&root, &registration, &wait, peer.stream);
         }
         Ok(())

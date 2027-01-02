@@ -51,13 +51,23 @@ fn runs(status: &Evidence) -> bool {
     files.any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
 }
 
-/// Where the engine stands, if it has nothing under way that can bring news.
+/// Where the engine stands, if only a write or a move of it can bring news.
+/// What it holds back by its clock or in its memory is asked for as before.
 fn still(owner: &Owner<'_>, by: Instant) -> Result<Option<Moves>> {
     let Ok(seen) = owner.handle().last() else {
         return Ok(None);
     };
-    let rests = seen.quiet || !busy(owner, by).map_err(unavailable)?;
-    Ok(rests.then(|| seen.moves()))
+    if seen.conflict || seen.hold_until.is_some() || seen.running || seen.executing {
+        return Ok(None);
+    }
+    if !seen.quiet {
+        let now = owner.inspect(by).map_err(unavailable)?;
+        let held = now.looks_again || now.files.iter().any(|f| f.grown || f.ended);
+        if runs(&now) || now.refining || !now.ready || held {
+            return Ok(None);
+        }
+    }
+    Ok(Some(seen.moves()))
 }
 
 fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {

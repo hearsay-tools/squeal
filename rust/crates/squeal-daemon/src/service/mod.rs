@@ -470,7 +470,13 @@ impl Handler for Desk {
         }
         Ok(object! {"drained"=>true,"writers"=>service.writer_stats()})
     }
-    fn hold(&self, root: &Path, id: &str, wait: &squeal_hooks::WaitId, line: std::os::unix::net::UnixStream) {
+    fn hold(
+        &self,
+        root: &Path,
+        id: &str,
+        wait: &squeal_hooks::WaitId,
+        line: std::os::unix::net::UnixStream,
+    ) {
         if let Some(service) = self.0.get() {
             service.hold(root, id, wait, line);
         }

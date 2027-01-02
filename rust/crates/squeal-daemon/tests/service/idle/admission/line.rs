@@ -1,0 +1,167 @@
+//! 032-1429: a waiting hook sleeps on the connection of its last poll. The
+//! daemon keeps that open only while nothing can bring news to the session.
+use super::*;
+use std::{io::Read, os::unix::net::UnixStream};
+
+/// The hook's end of a connection that the daemon was offered to keep.
+struct Line(UnixStream);
+
+impl Line {
+    fn open(&self) -> bool {
+        self.0.set_nonblocking(true).unwrap();
+        match (&self.0).read(&mut [0]) {
+            Err(e) => e.kind() == std::io::ErrorKind::WouldBlock,
+            Ok(n) => {
+                assert_eq!(n, 0);
+                false
+            }
+        }
+    }
+}
+
+impl Session<'_> {
+    /// As the daemon does after the answer that named `wait`.
+    fn leaves(&self, wait: &WaitId) -> Line {
+        let (kept, line) = UnixStream::pair().unwrap();
+        let root = &self.f.settings.root;
+        self.f.service.hold(root, &self.registration, wait, kept);
+        Line(line)
+    }
+    fn polled(&self, wait: WaitId) -> WaitId {
+        pending(self.call(Action::Poll(wait)).unwrap())
+    }
+    /// A waiter as Claude Code starts it, past its first poll.
+    fn sleeper(&self) -> WaitId {
+        self.polled(pending(admit(self).unwrap()))
+    }
+}
+
+fn quiet_end(s: &Session<'_>) {
+    during(s, silent(), |_| ());
+}
+
+#[test]
+fn a_line_stays_open_until_a_write_to_its_own_session() {
+    let f = Fixture::new();
+    let id = f.register();
+    let s = Session::new(&f, &id, "s", Harness::ClaudeCode);
+    let other = Session::new(&f, &id, "other", Harness::ClaudeCode);
+    let (mine, its) = (s.sleeper(), other.sleeper());
+    let (line, its_line) = (s.leaves(&mine), other.leaves(&its));
+    f.service.tick(Instant::now());
+    assert!(line.open() && its_line.open());
+    quiet_end(&s);
+    assert!(!line.open(), "its turn ended");
+    assert!(its_line.open(), "nothing for the other session");
+    // The sleeper asks again, with the name that it has.
+    let next = s.polled(mine);
+    let line = s.leaves(&next);
+    assert!(line.open());
+    during(&s, Write::Prompt, |_| ());
+    assert!(!line.open(), "the prompt ends the wait");
+    assert!(matches!(s.call(Action::Poll(next)), Err(Refusal::Conflict)));
+    assert!(its_line.open());
+    other.call(Action::Cancel(its)).unwrap();
+    assert!(!its_line.open());
+}
+
+#[test]
+fn a_write_between_the_answer_and_the_hold_lets_go_at_once() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let wait = s.sleeper();
+    quiet_end(&s);
+    assert!(!s.leaves(&wait).open());
+    let next = s.polled(wait.clone());
+    assert!(!s.leaves(&wait).open(), "an answer of before");
+    let line = s.leaves(&next);
+    assert!(line.open());
+    let last = s.polled(next);
+    assert!(!line.open(), "the next poll has its own");
+    s.call(Action::Cancel(last.clone())).unwrap();
+    assert!(!s.leaves(&last).open(), "no such wait");
+}
+
+#[test]
+fn a_wait_without_a_proven_turn_is_not_held() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let unstamped = s.park();
+    assert!(!s.leaves(&unstamped).open());
+}
+
+#[test]
+fn a_line_ends_with_the_engine() {
+    let f = Fixture::new();
+    let id = f.register();
+    let s = Session::new(&f, &id, "s", Harness::ClaudeCode);
+    let wait = s.sleeper();
+    let line = s.leaves(&wait);
+    assert!(line.open());
+    f.service.unregister(&f.settings.root, &id, end()).unwrap();
+    super::wait(|| {
+        f.service.tick(Instant::now());
+        !line.open()
+    });
+    assert!(!s.leaves(&wait).open());
+}
+
+fn owed(s: &Session<'_>) {
+    s.seed(Idle {
+        new_test_files: true,
+        ..Idle::default()
+    });
+}
+
+/// Polls until the daemon keeps the line, as the hook does.
+fn sleeps(s: &Session<'_>, mut wait: WaitId) -> (WaitId, Line) {
+    let mut kept = None;
+    super::wait(|| {
+        wait = s.polled(wait.clone());
+        let line = s.leaves(&wait);
+        let open = line.open();
+        kept = open.then_some(line);
+        open
+    });
+    (wait, kept.unwrap())
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn files_owed_are_asked_for_while_they_run_and_slept_on_while_nothing_does() {
+    let l = Live::new();
+    let s = l.session("s", Harness::ClaudeCode);
+    l.edit("import test from 'node:test';test('first error',()=>{});");
+    l.settled();
+    owed(&s);
+    let first = pending(admit(&s).unwrap());
+    let (wait, line) = sleeps(&s, first);
+    l.f.service.tick(Instant::now());
+    assert!(line.open());
+    l.blocked();
+    super::wait(|| {
+        l.f.service.tick(Instant::now());
+        !line.open()
+    });
+    // It runs: the end of this run is news that no write has to tell of first.
+    let wait = s.polled(wait);
+    assert!(!s.leaves(&wait).open());
+    l.release();
+    s.call(Action::Cancel(s.polled(wait))).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_move_between_the_look_and_the_hold_lets_go_at_once() {
+    let l = Live::new();
+    let s = l.session("s", Harness::ClaudeCode);
+    l.edit("import test from 'node:test';test('first error',()=>{});");
+    l.settled();
+    owed(&s);
+    let first = pending(admit(&s).unwrap());
+    let (wait, line) = sleeps(&s, first);
+    drop(line);
+    l.blocked();
+    assert!(!s.leaves(&wait).open());
+    l.release();
+}

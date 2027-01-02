@@ -391,7 +391,13 @@ pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: Request, deadline: Instant) -> Reply;
     /// The connection of an answered poll, which left `wait` behind. Who keeps
     /// it says that there can be no news yet, and drops it when there can.
-    fn hold(&self, _root: &std::path::Path, _registration: &str, _wait: &WaitId, _line: UnixStream) {
+    fn hold(
+        &self,
+        _root: &std::path::Path,
+        _registration: &str,
+        _wait: &WaitId,
+        _line: UnixStream,
+    ) {
     }
 }
 

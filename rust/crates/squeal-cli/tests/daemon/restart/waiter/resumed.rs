@@ -40,7 +40,7 @@ impl Idle {
     }
 
     /// The same file running again, on the engine that replaced the first.
-    fn rerun(&mut self) {
+    pub(super) fn rerun(&mut self) {
         let mut next = None;
         until("rerun after start", &self.repo, || {
             next = self.listener.accept().ok().map(|(gate, _)| gate);
