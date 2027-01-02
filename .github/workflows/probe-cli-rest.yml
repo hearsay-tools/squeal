@@ -1,0 +1,42 @@
+name: Probe 270 rest of CLI tests
+on: {push: {branches: ['probe/270-cli-rest']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [dev, floor]
+        part: [builds]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: The rest of the ignored CLI tests
+        shell: bash
+        run: |
+          set +e -u
+          export FLOOR=$FLOOR_NODE DEV=$(command -v node)
+          if [ ${{ matrix.what }} = dev ]; then export SQUEAL_NODE=$DEV SQUEAL_PEER_NODE=$FLOOR; else export SQUEAL_NODE=$FLOOR SQUEAL_PEER_NODE=$DEV; fi
+          cd rust && cargo build --locked -p squeal-cli && PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -j 2 -p squeal-cli -- --ignored --test-threads=1 --skip daemon::remote::asleep:: --skip run::rests::
