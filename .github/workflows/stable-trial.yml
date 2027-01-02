@@ -1,0 +1,66 @@
+name: Head replaced
+on:
+  push:
+    branches: ["probe/head-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  unit:
+    name: scratch tests without and with the repair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {machine: [1, 2]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: rustup toolchain install && cargo fmt --check
+        working-directory: rust
+      - name: With the repair, 60 times
+        working-directory: rust
+        run: |
+          cargo test --locked --features dev-harness -p squeal-daemon --lib --no-run
+          bad=0; for i in $(seq 60); do cargo test --locked --features dev-harness -p squeal-daemon --lib scratch:: > /tmp/o 2>&1 || { bad=$((bad+1)); cat /tmp/o; }; done
+          tail -3 /tmp/o; echo "60 runs with the repair, red: $bad"; [ $bad = 0 ]
+      - name: Without it the two new tests fail
+        if: always()
+        working-directory: rust
+        run: |
+          f=crates/squeal-daemon/src/scratch/mod.rs
+          sed -i 's/for again in 1\.\.50 {/for again in 1..1 {/' $f; git diff --stat; git diff --quiet && exit 1
+          cargo test --locked --features dev-harness -p squeal-daemon --lib --no-run || exit 1
+          for i in 1 2 3; do cargo test --locked --features dev-harness -p squeal-daemon --lib scratch:: || echo "red $i"; done
+  store:
+    name: store_and_engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          rustup toolchain install
+          cargo test --locked --no-fail-fast --features dev-harness -p squeal-daemon --test store_and_engine
+      - if: always()
+        working-directory: rust
+        run: cargo clippy --locked --features dev-harness -p squeal-daemon --all-targets -- -D warnings
