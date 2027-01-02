@@ -35,6 +35,9 @@ const SCOPES: [&[&str]; 2] = [&["-p", "OOMPolicy=continue"], &[]];
 
 impl Launch {
     fn startup(&self, cmd: &mut Command) {
+        if let Some(home) = std::env::var_os("HOME") {
+            cmd.env("SQUEAL_PROBE_LOG", Path::new(&home).join("probe.log"));
+        }
         if self
             .args
             .first()

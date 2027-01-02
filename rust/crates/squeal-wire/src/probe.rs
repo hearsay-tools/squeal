@@ -10,7 +10,11 @@ use std::{
 fn file() -> Option<&'static File> {
     static FILE: OnceLock<Option<File>> = OnceLock::new();
     FILE.get_or_init(|| {
-        let path = std::path::Path::new(&std::env::var_os("HOME")?).join("probe.log");
+        // The daemon starts without HOME.
+        let path = match std::env::var_os("SQUEAL_PROBE_LOG") {
+            Some(path) => path.into(),
+            None => std::path::Path::new(&std::env::var_os("HOME")?).join("probe.log"),
+        };
         // Only where the measurement made it.
         OpenOptions::new().append(true).open(path).ok()
     })
