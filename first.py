@@ -14,7 +14,8 @@ case " $* " in *" ls-files "*)
 esac
 exec /usr/bin/git "$@"
 ''');git.chmod(0o700)
-   start=sp.Popen([exe[self.v],'start'],cwd=r,env=dict(self.env,PATH=str(self.d)+':'+self.env['PATH']),text=True,stdout=sp.PIPE,stderr=sp.PIPE)
+   self.env['PATH']=str(self.d)+':'+self.env['PATH']
+   start=sp.Popen([exe[self.v],'start'],cwd=r,env=self.env,text=True,stdout=sp.PIPE,stderr=sp.PIPE)
    self.start=start
    wait=threading.Event()
    for _ in range(500):
@@ -52,8 +53,10 @@ def first(v,delay):
   print('START output',a.start.communicate(timeout=31)[0][:280]);
   if p and p.poll() is None:a.hook(r,s,'user-prompt-submit');p.wait(4)
   a.stop()
+bad=0
 for delay in [8,5,10]:
  for version in ['head','base']:
   try:first(version,delay)
   except Exception:
-   import traceback;traceback.print_exc()
+   import traceback;traceback.print_exc();bad+=1
+assert not bad
