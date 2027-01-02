@@ -136,7 +136,9 @@ impl Wait {
         io: &mut Io<'_>,
     ) -> bool {
         let candidates = named(selected)
-            .filter(|f| !queued(f) && matches!(f.state, Validity::Stale | Validity::Unknown))
+            .filter(|f| {
+                !queued(f) && (behind(f) || matches!(f.state, Validity::Stale | Validity::Unknown))
+            })
             // One request of each wait at a key, also while it holds for others.
             .filter(|f| !self.asked(f))
             .collect::<Vec<_>>();
@@ -158,7 +160,9 @@ impl Wait {
 
     fn asked(&self, f: &selection::File) -> bool {
         let mut asks = self.committed.iter();
-        asks.any(|a| a.file == f.row.test_file && Some(&a.key) == f.row.key.as_ref())
+        // That folder moves the key all the time, and each one would have a run.
+        let at = |a: &Ask| behind(f) || Some(&a.key) == f.row.key.as_ref();
+        asks.any(|a| a.file == f.row.test_file && at(a))
     }
 
     fn ask(
@@ -234,15 +238,26 @@ fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
         .files
         .iter()
         .filter(|f| f.named && !f.left())
-        .filter(|f| !matches!(f.live, Some(phases::Phase::Due | phases::Phase::Folder)));
+        .filter(|f| {
+            !matches!(
+                f.live,
+                Some(phases::Phase::Due | phases::Phase::Folder(false))
+            )
+        });
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
+}
+
+/// It waits for a folder, and has a key meanwhile. It can still be lucky: the folder
+/// stands still for the time of one run, or it is as it was in an earlier one.
+fn behind(f: &selection::File) -> bool {
+    f.live == Some(phases::Phase::Folder(true))
 }
 
 /// The named files that are queued once nobody writes in a folder that they list
 /// (032-1394). Then no edit brings them to the front.
 fn behind_folders(selected: &Selection) -> impl Iterator<Item = &TestFileRef> {
     let named = selected.files.iter().filter(|f| f.named);
-    let files = named.filter(|f| f.live == Some(phases::Phase::Folder));
+    let files = named.filter(|f| matches!(f.live, Some(phases::Phase::Folder(_))));
     files.map(|f| &f.row.test_file)
 }
 

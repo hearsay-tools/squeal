@@ -71,7 +71,7 @@ impl Still {
                 }
                 (Validity::Current, _) | (_, Some(phases::Phase::Awaits)) => (),
                 // It gets its key and its run once nobody writes there (032-1394).
-                (Validity::Pending, Some(phases::Phase::Folder)) => {
+                (Validity::Pending, Some(phases::Phase::Folder(_))) => {
                     running.push((f.row.test_file.clone(), squeal_engine::ANY_KEY.into()));
                 }
                 (Validity::Pending, live) => {

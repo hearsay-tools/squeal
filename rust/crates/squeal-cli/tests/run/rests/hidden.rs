@@ -130,10 +130,11 @@ fn who_asks_while_a_folder_is_hidden_has_the_verdict_soon_after() {
                 let mut told: Vec<_> = told.into_iter().map(|(_, took)| took).collect();
                 told.sort();
                 let middle = told.get(told.len() / 2).copied().unwrap_or_default();
-                assert!(
-                    args[1] == "--all" || middle < MS(3_500),
-                    "{args:?}: {middle:?}"
-                );
+                // A request that begins while it is hidden asks for the run itself, or
+                // the edits of `b` keep this from its run for twice as long.
+                let within = MS(if args[1] == "tests" { 3_500 } else { 2_500 });
+                let early = args[1] == "--all" || middle < within;
+                assert!(early, "{args:?}: {middle:?}");
             });
         }
     });

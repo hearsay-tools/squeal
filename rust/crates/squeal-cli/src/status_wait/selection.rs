@@ -159,8 +159,11 @@ impl Selection {
     /// After `overlay`, for a wait only: what it waits for beside the queue.
     pub fn hold_for_folders(&mut self, phases: &phases::Phases) {
         for f in &mut self.files {
-            if f.state != Validity::Current && f.live.is_none() && phases.awaits_folder(&f.row) {
-                f.live = Some(phases::Phase::Folder);
+            if f.state != Validity::Current
+                && f.live.is_none()
+                && let Some(folder) = phases.awaits_folder(&f.row)
+            {
+                f.live = Some(folder);
                 (f.state, f.verdict) = (Validity::Pending, None);
             }
         }

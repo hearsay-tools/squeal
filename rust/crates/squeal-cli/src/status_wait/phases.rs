@@ -7,10 +7,7 @@ use super::{n, s};
 use squeal_json::Value;
 use squeal_states::model::KeyRow;
 use squeal_store::repos::TestFileRef;
-use std::{
-    collections::{HashMap, HashSet},
-    io,
-};
+use std::{collections::HashMap, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -24,7 +21,8 @@ pub(super) enum Phase {
     /// Hold for the group, but do not promote or retry the file.
     Due,
     /// For a folder that its test lists, in which somebody writes (032-1394).
-    Folder,
+    /// `true`: it has a key meanwhile, so a run can be asked for.
+    Folder(bool),
 }
 
 pub(super) struct EditMove {
@@ -44,8 +42,8 @@ pub(super) struct Phases {
     revision: i64,
     pub moves: Vec<(TestFileRef, EditMove)>,
     files: HashMap<(String, String), (String, Phase)>,
-    /// Somebody writes in a folder that these list.
-    folders: HashSet<(String, String)>,
+    /// Somebody writes in a folder that these list. The key that each has now.
+    folders: HashMap<(String, String), String>,
 }
 
 impl Phases {
@@ -56,11 +54,11 @@ impl Phases {
         (row.revision == self.revision && row.key.as_deref() == Some(key.as_str()))
             .then_some(*phase)
     }
-    /// Its key is none that the store has.
-    pub fn awaits_folder(&self, row: &KeyRow) -> bool {
+    /// While the folder is hidden its key is none that the store has.
+    pub fn awaits_folder(&self, row: &KeyRow) -> Option<Phase> {
         let f = &row.test_file;
-        row.revision == self.revision
-            && (self.folders).contains(&(f.project.clone(), f.path.clone()))
+        let key = self.folders.get(&(f.project.clone(), f.path.clone()))?;
+        (row.revision == self.revision).then(|| Phase::Folder(row.key.as_ref() == Some(key)))
     }
 }
 
@@ -76,7 +74,7 @@ pub(super) fn collect(
         revision,
         moves: vec![],
         files: HashMap::new(),
-        folders: HashSet::new(),
+        folders: HashMap::new(),
     };
     let mut seen = 0u32;
     let mut fence = None;
@@ -138,7 +136,7 @@ pub(super) fn collect(
             }
             if phase.is_none() && !row["awaitsFolder"].is_null() {
                 let name = (s(&row["project"]).into(), s(&row["path"]).into());
-                phases.folders.insert(name);
+                phases.folders.insert(name, s(&row["key"]).into());
             }
             let Some(phase) = phase else { continue };
             let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;

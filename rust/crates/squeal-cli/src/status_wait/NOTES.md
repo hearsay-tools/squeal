@@ -453,6 +453,7 @@ daemon that listens.
 key until it stands still, so it is neither queued nor running. Its row then names the
 folder, `awaitsFolder`. It is `Phase::Folder`, and the wait goes on to its deadline. The
 files that do so when the wait begins are asked about too (`behind_folders`), or nobody
-would move them up later. `run` has the same rule in `selection/follow.rs`, `run --all` in
+would move them up later. While the folder is not hidden such a file has a key, so the wait
+asks for one run of it, as for any other that rests. `run` has the same rule in `selection/follow.rs`, `run --all` in
 the daemon's checkpoint. Only `run --wait` without a number gives up, after half a minute in which
 nothing else was left to wait for.
