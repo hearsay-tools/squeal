@@ -204,6 +204,7 @@ impl WorktreeEngine {
         let waiting = self.first.after_cut.take();
         let unlisted =
             self.inventory.index.is_none() || self.inventory.partial || self.remote.lookup.baseline;
+        crate::assembly::whylog::say(format_args!("BEGIN due {due} open {} unlisted {unlisted} affected {} first.affected {} had {} changed {} first.changed {}", self.first.open, self.affected.len(), self.first.affected.len(), self.first.had.len(), self.changed.len(), self.first.changed.len()));
         if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
             return;
         }
@@ -252,6 +253,7 @@ impl WorktreeEngine {
                 most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
             }
         };
+        crate::assembly::whylog::say(format_args!("PICK due {due} open {} unlisted {unlisted} left_out {} paths {:?} read {:?} most {}", self.first.open, self.first.left_out, pick.paths, pick.read.iter().map(|f| &f.path).collect::<Vec<_>>(), pick.most));
         if !unlisted {
             if !self.is_worth(&pick) {
                 return;
@@ -323,6 +325,7 @@ impl WorktreeEngine {
                 Some((!direct, ms, file))
             })
             .collect();
+        crate::assembly::whylog::say(format_args!("READ {:?}", read.iter().take(40).map(|(far, ms, f)| (*far, *ms, f.path.as_str())).collect::<Vec<_>>()));
         read.sort_by(|a, b| {
             let path = |f: &TestFileRef| (f.path.clone(), f.project.clone());
             (a.0, a.1)
@@ -376,6 +379,7 @@ impl WorktreeEngine {
 
     /// The first part has run, or cannot. List everything.
     pub(super) fn close_first(&mut self) {
+        crate::assembly::whylog::say(format_args!("CLOSE open {}", self.first.open));
         if self.first.open {
             self.cache = self.restore_first();
             self.scan = Scan::default();

@@ -12,7 +12,7 @@ impl PathId {
         self.0
     }
 
-    fn at(index: usize) -> io::Result<Self> {
+    pub(crate) fn at(index: usize) -> io::Result<Self> {
         u32::try_from(index)
             .map(Self)
             .map_err(|_| io::Error::other("worktree path table exhausted"))

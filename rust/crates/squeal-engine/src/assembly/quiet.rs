@@ -184,6 +184,10 @@ impl WorktreeEngine {
         } else {
             return Ok(wake);
         };
+        let waits: Vec<_> = self.scheduler.queued().map(|w| (self.ledger.paths().resolve(PathId::at(w.id.path as usize).unwrap()).map(|p| String::from_utf8_lossy(p).into_owned()), self.scheduler.origin(w.id))).collect();
+        let said = format!("PLAN {} queued {} {:?} partial {} flights {}", match &next { Step::Idle(at) => format!("idle {at:?}"), _ => "starts".into() }, waits.len(), &waits[..waits.len().min(8)], self.inventory.partial, self.flights.len());
+        thread_local!(static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+        LAST.with(|l| if *l.borrow() != said { crate::assembly::whylog::say(format_args!("{said} now {}", self.now)); *l.borrow_mut() = said; });
         self.follow(next, wake, at, sample)
     }
 

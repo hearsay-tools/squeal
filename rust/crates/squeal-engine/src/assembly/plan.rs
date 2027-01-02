@@ -518,6 +518,11 @@ impl WorktreeEngine {
             self.first.before = None;
             self.flights.iter_mut().for_each(|f| f.aside = false);
         }
+        if next.partial || next.entries.len() < 50 {
+            for (id, file) in next.files(&self.ledger) {
+                crate::assembly::whylog::say(format_args!("  LISTED partial {} {} {:?} origin {:?}", next.partial, file.path, self.scheduler.state(id).map(|(_, p)| p), self.scheduler.origin(id)));
+            }
+        } else { crate::assembly::whylog::say(format_args!("PUBLISHED {} files partial {}", next.entries.len(), next.partial)); }
         let last = std::mem::replace(&mut self.inventory, next);
         if ahead {
             self.first.before.get_or_insert(last);
