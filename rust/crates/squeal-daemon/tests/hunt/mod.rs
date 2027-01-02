@@ -37,6 +37,7 @@ mod extra;
 mod groups;
 mod known;
 mod life;
+mod lists;
 mod machine;
 mod steps;
 mod walks;
@@ -239,6 +240,11 @@ impl Hunt {
     fn check(&mut self, at: usize, when: &str, whole: bool) {
         let direct = when == DIRECTLY && self.now == SHADOW;
         let engine = self.trees[at].engine();
+        if engine.unconfirmed() > 0 {
+            // It still asks its runner whether the lists that it took over are
+            // right, and who waits for a test waits for that too (032-1082).
+            return self.count("checks before all lists were confirmed");
+        }
         if engine.control().ready && !engine.partial_inventory() && self.known.restarted.remove(&at)
         {
             self.known.shadowed.remove(&at);
@@ -454,6 +460,10 @@ fn random_steps() {
             .insert("of them with more than a batch".into(), shared);
     }
     let settled = |what: &str| h.counts.get(what).copied().unwrap_or(0);
+    assert!(
+        !lists::asked() || lists::were_shared(&h.repo),
+        "HUNT shared no list"
+    );
     eprintln!("HUNT CLEAN seed {seed}, {count} steps: {:#?}", h.counts);
     assert!(
         settled("settled") > settled("not settled"),
