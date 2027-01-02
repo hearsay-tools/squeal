@@ -107,6 +107,16 @@ impl WorktreeEngine {
         }
     }
 
+    /// The edit before ran this file, and this edit ended that run. So the edit moved
+    /// its key, also if its first part has told of it, and the file need not rest (032-1438).
+    pub(in crate::assembly) fn ended_by_edit(&self, id: FileId) -> bool {
+        let Some((_, Phase::Running(run))) = self.scheduler.state(id) else {
+            return false;
+        };
+        let mut aside = self.flights.iter().filter(|f| f.aside && f.overtaken);
+        aside.any(|f| f.tier.id == run && f.tier.kind != squeal_scheduler::Kind::Backlog)
+    }
+
     /// Somebody asks for new runs of these files. One that waited aside had
     /// ended long before that, and is no answer.
     pub(in crate::assembly) fn answer_anew(&mut self, files: &[TestFileRef]) {
