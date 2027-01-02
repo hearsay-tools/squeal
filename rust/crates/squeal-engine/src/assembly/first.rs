@@ -35,6 +35,9 @@ pub(super) struct First {
     /// not change again.
     told: HashSet<PathId>,
     affected: HashSet<FileId>,
+    /// The tests of first parts since the last whole inventory, with what each
+    /// one read by its own walk there (032-1356).
+    had: HashMap<FileId, Arc<[PathId]>>,
     invalidations: Vec<InvalidatedPath>,
     /// The walks of what is left out, for the listing that follows.
     aside: scan::Cache,
@@ -116,6 +119,12 @@ impl First {
             self.told.remove(&path);
         }
     }
+    /// Tests of earlier first parts that read one of these. What is published
+    /// then can be a later part, which does not name them.
+    pub fn reads(&self, change: PathId) -> impl Iterator<Item = FileId> {
+        let had = self.had.iter().filter(move |(_, i)| i.contains(&change));
+        had.map(|(id, _)| *id)
+    }
     /// The runners start anew before the first part has ended. The edit has not
     /// got its place yet (032-952).
     pub fn again(&mut self) {
@@ -133,6 +142,7 @@ impl First {
     /// The whole inventory is published.
     pub fn listed(&mut self) {
         self.told.clear();
+        self.had.clear();
     }
     /// A scan ends here, complete or not.
     pub fn keep(&mut self, scan: &mut Scan) {
@@ -356,6 +366,12 @@ impl WorktreeEngine {
         let left = affected.filter(|&id| !next.contains(id));
         self.first.affected.extend(left);
         self.reschedule.retain(|&id, _| !next.contains(id));
+        let Some(index) = &next.index else { return };
+        for (id, file) in next.files(&self.ledger) {
+            if let Some(key) = index.get(&self.ledger, &file) {
+                self.first.had.insert(id, key.inputs.clone());
+            }
+        }
     }
 
     /// The first part has run, or cannot. List everything.
