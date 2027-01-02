@@ -1,0 +1,1 @@
+{ "beta": "a6166ede3f9e1b3be928bb5c48ac0274e2b30a5c", "stable": "squeal--v0.1.812", "pairs": 3, "lanes": "used,jest,pytest,vitest-4,docker-node-test" }
