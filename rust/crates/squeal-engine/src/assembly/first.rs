@@ -17,7 +17,7 @@ pub(super) use lanes::Lanes;
 
 use super::*;
 use crate::keying::FileKey;
-use squeal_scheduler::Aside;
+use squeal_scheduler::{Aside, RunId};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -42,8 +42,9 @@ pub(super) struct First {
     /// parts asks for them. In `affected` they would end the run of a test that
     /// wrote the file itself.
     readers: HashSet<FileId>,
-    /// How many edits in a row ended the run of one of these.
-    dropped: HashMap<FileId, u8>,
+    /// How many runs of one of these an edit ended, one after the other, and the
+    /// last of them. More than one change can come while it still ends.
+    dropped: HashMap<FileId, (RunId, u8)>,
     invalidations: Vec<InvalidatedPath>,
     /// The walks of what is left out, for the listing that follows.
     aside: scan::Cache,
@@ -133,9 +134,11 @@ impl First {
         for (&id, _) in self.had.iter().filter(|(_, i)| i.contains(&change)) {
             self.readers.insert(id);
             match scheduler.state(id) {
-                Some((_, Phase::Running(_))) => {
-                    let times = self.dropped.entry(id).or_default();
-                    *times = times.saturating_add(1);
+                Some((_, Phase::Running(run))) => {
+                    let (last, times) = self.dropped.entry(id).or_insert((run, 1));
+                    if *last != run {
+                        (*last, *times) = (run, times.saturating_add(1));
+                    }
                 }
                 Some((_, Phase::Settled)) => _ = self.dropped.remove(&id),
                 _ => (),
@@ -357,7 +360,7 @@ impl WorktreeEngine {
                 // The end of another run must not give its place away (032-1356).
                 let moved = || key.inputs.iter().any(|p| self.changed.contains(p));
                 let turn = open.contains(&id) && !moved();
-                let late = self.first.dropped.get(&id).is_some_and(|n| *n > 1);
+                let late = self.first.dropped.get(&id).is_some_and(|(_, n)| *n > 1);
                 Some(((late, !turn, !direct, ms), file))
             })
             .collect();

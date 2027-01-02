@@ -23,6 +23,9 @@ fn near_and_far(name: &str, takes: fn(usize) -> u64) -> Day {
     for n in [0, 1, 2, 5] {
         t.write(&test(n), &held(n, "t05"));
     }
+    let two = format!("import './more.mjs';{}", held(0, "t05"));
+    t.write(&test(0), &two);
+    t.write("more.mjs", "");
     for n in 6..10 {
         t.write(&test(n), &held(n, "via"));
     }
@@ -105,8 +108,22 @@ fn near_tests_that_wait_for_the_own_test_keep_their_turn() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_near_test_whose_runs_the_edits_end_gives_its_place_to_others() {
-    let mut day = near_and_far("long", |n| if n > 5 || n == 0 { FAR } else { 300 });
+    gives_its_place("long", false);
+}
+
+/// An edit of two files that it reads ends one run, and that counts once.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_of_two_inputs_counts_as_one_ended_run() {
+    gives_its_place("two", true);
+}
+
+fn gives_its_place(name: &str, two: bool) {
+    let mut day = near_and_far(name, |n| if n > 5 || n == 0 { FAR } else { 300 });
     for edit in 1..=4 {
+        if two {
+            day.t.write("more.mjs", &format!("// {edit}"));
+        }
         day.source(1 + edit);
         let limit = day.now + FAR / 2;
         let begins = edit.min(2);
