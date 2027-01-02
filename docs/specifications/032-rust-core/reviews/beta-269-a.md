@@ -1,6 +1,7 @@
 # Combined review of beta.269, part a: daemon, waits, restarts
 
-**Preliminary: no blocker on `1b24ba4f09`.** The difference to the repaired head is still to be reviewed. Part a of two, by Claude Opus 5.6 on Claude code.
+**Preliminary: no blocker on `1b24ba4f09`.** The published line goes on in
+`beta-270-a.md`. Part a of two, by Claude Opus 5.6 on Claude code.
 Source `1b24ba4f09f25216b9cbd382683503026ec7760a`, base `1d12f53e0c415cae38bbedbb648e54ade37375d2`
 (source of beta.268). Import lists that lead elsewhere after a restart (1413 A) and left folders
 with random names (1424) are in repair from other reviews and are left out here, as agreed.
@@ -90,7 +91,8 @@ source, folder, two names, the new source, no name), then `run --all`, status an
 ## Not tested
 
 - What 1413 A and 1424 repair, left out as agreed.
-- The way back to stable 0.1.812, the installer, and an update from the published 267 or 268 files.
+- The installer, and an update from the published files. An update from a build of 268's source was right in 32 of 33 scenes, one
+  without an answer as on the base; the way back to stable 0.1.812 is note 4 of `beta-270-a.md` (both 53289304999).
 - A remote over real SSH; a real large project (the largest here has 600 small files).
 - Vitest 3 (see note 6), pytest, Jest, Codex and Pi hooks.
 - Lint, typecheck, build of the worktree, the Rust tests and the full CI of this head: not run by me.
