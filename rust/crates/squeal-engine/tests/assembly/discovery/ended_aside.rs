@@ -1,7 +1,7 @@
 //! 032-1384. A run that no edit cut ends while the edit's listing goes on, and the
 //! next edit ends that listing. The run still waits for a whole listing. Under edits
 //! that come faster than one, no edit's own test ran until they stopped.
-use super::busy::{now, ready};
+use super::busy::{file, now, ready};
 use super::cut_aside::{Seen, did, start_files};
 use super::*;
 use squeal_engine::outcomes::{Check, Known, Provenance, State};
@@ -81,6 +81,57 @@ fn an_edit_has_its_own_part_beside_a_run_that_ended_before_it() {
     // The edit's own result comes before the whole list, and the run's after.
     assert_eq!(wholes("leaf")[0], 0);
     assert_eq!(wholes("slow"), [1]);
+    e.shutdown().unwrap();
+}
+
+/// 032-1438. The tests of an earlier edit still run, and the next edit reaches all of
+/// them. That ends the run, and the edit's own tests do not wait for a list of all.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_has_its_own_part_after_it_ended_the_run_of_an_earlier_one() {
+    let (t, mut e) = start("ended-overtaken", "");
+    let mut seen = running(&t, &mut e, 2);
+    let run = e.active_tier().unwrap().id;
+    seen.change(&t, &mut e, "y.mjs", "export default 3;");
+    seen.until(&mut e, |seen, _| !seen.parts.is_empty());
+    assert_eq!(
+        seen.parts,
+        [true],
+        "the edit waits for the list of all tests"
+    );
+    // `slow` waits no more when it runs again, so nobody has to open the gate.
+    seen.until(&mut e, |seen, e| {
+        let c = e.control();
+        seen.runs("slow") > 0 && c.ready && !c.running
+    });
+    assert!(e.active_tiers().all(|tier| tier.id != run));
+    assert_eq!(did(&t, "slow"), 2);
+    for name in ["slow", "other", "r0", "r1", "r2", "r3", "r4"] {
+        assert!(file(&e, &format!("{name}.test.mjs")).current, "{name}");
+        assert_eq!(seen.runs(name), 1, "{name}");
+    }
+    e.shutdown().unwrap();
+}
+
+/// 032-1438. Each edit ends the run of the one before. It was the edit that made the
+/// result of `slow` old, so `slow` does not rest like a test that is refused every time.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_that_edits_end_again_and_again_does_not_rest() {
+    let (t, mut e) = start("ended-overtaken-often", "");
+    let mut seen = running(&t, &mut e, 2);
+    for edit in 3..8 {
+        fs::remove_file(t.0.join("entered")).unwrap();
+        seen.change(&t, &mut e, "y.mjs", &format!("export default {edit};"));
+        let entered = || t.0.join("entered").exists();
+        let rests = |e: &WorktreeEngine| file(e, "slow.test.mjs").phase == Some(Phase::Unknown);
+        seen.until(&mut e, |seen, e| {
+            seen.parts.last() == Some(&false) && (entered() || rests(e))
+        });
+        assert!(entered(), "`slow` rests after edit {edit}");
+        assert_eq!(seen.parts.first(), Some(&true), "edit {edit}");
+        seen.forget();
+    }
     e.shutdown().unwrap();
 }
 

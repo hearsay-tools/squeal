@@ -380,8 +380,10 @@ impl WorktreeEngine {
                     self.edit_moves.open(id, self.ledger.number());
                 }
                 let index = next.index.as_ref().unwrap();
+                let ended = self.ended_by_edit(id);
                 let is_code = |&p: &PathId| {
-                    !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
+                    (ended || !self.first.told(&p))
+                        && self.keying.is_code(&self.ledger, &file, index, p)
                 };
                 work.edited = edits_of.iter().any(is_code);
                 work.outside = !edited && self.linked.moved.contains(&id);

@@ -226,9 +226,11 @@ impl Flight {
         done.filter_map(TestFileRef::from_json).collect()
     }
 
-    /// A background run that gave way, and has ended or soon will.
+    /// A background run that gave way, or one of an earlier edit that has no file
+    /// left whose result could count (032-1438). It has ended or soon will.
     pub(in crate::assembly) fn gave_way(&self) -> bool {
-        self.tier.kind == Kind::Backlog
+        let of_an_edit = matches!(self.tier.kind, Kind::Edit | Kind::Turn);
+        (self.tier.kind == Kind::Backlog || of_an_edit && self.overtaken)
             && self.cutting()
             && !self.timed_out
             && (self.active() || self.stopped())

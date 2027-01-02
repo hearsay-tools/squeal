@@ -3,6 +3,9 @@
 //! and cannot judge them. So the run waits aside, and the first whole listing
 //! that begins after its end judges it, as if there had been no first part.
 //!
+//! The same for a run of an earlier edit, if this one reaches all its files and so
+//! ended it. None of its results counts, and the list of all tests takes long (032-1438).
+//!
 //! The same for a run that no edit cut and that ended well, before the edit or
 //! while the listing goes on, if nobody waits for its answer (032-1384).
 //!
@@ -102,6 +105,16 @@ impl WorktreeEngine {
             f.barred.extend(again);
             self.scheduler.wait_aside(f.tier.id);
         }
+    }
+
+    /// The edit before ran this file, and this edit ended that run. So the edit moved
+    /// its key, also if its first part has told of it, and the file need not rest (032-1438).
+    pub(in crate::assembly) fn ended_by_edit(&self, id: FileId) -> bool {
+        let Some((_, Phase::Running(run))) = self.scheduler.state(id) else {
+            return false;
+        };
+        let mut aside = self.flights.iter().filter(|f| f.aside && f.overtaken);
+        aside.any(|f| f.tier.id == run && f.tier.kind != squeal_scheduler::Kind::Backlog)
     }
 
     /// Somebody asks for new runs of these files. One that waited aside had
