@@ -1,0 +1,50 @@
+name: Two tests for 1425
+on:
+  push:
+    branches: ["probe/early-pass-1425-two"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run }
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { include: [{part: both, sha: 97ae443c90c44def37205e98b798abbdcc0816dd}, {part: line, sha: f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed}] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.sha }}" }
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        run: |
+          cd rust; export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run || exit 1
+          T=$(ls -t target/debug/deps/cli-* target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1); T=$PWD/$T; cd crates/squeal-cli; mkdir /tmp/o; export T
+          cat > /tmp/one.sh <<'X'
+          t=$2; f=/tmp/o/$(echo $t | cut -d: -f3)-$1
+          timeout 120 $T --exact $t > $f 2>&1 && mv $f $f.ok || mv $f $f.red
+          X
+          end=$(($(date +%s)+780)); n=0
+          while [ $(date +%s) -lt $end ]; do
+            for i in $(seq 24); do n=$((n+1)); echo "$n daemon::first_look::a_start_with_nothing_changed_says_all_current_without_a_run"; echo "$n daemon::remote::moved_node::the_same_program_with_another_node_is_taken_over_when_a_host_starts"; done | xargs -P5 -L1 sh /tmp/one.sh
+          done
+          for k in first_look remote; do echo "COUNT $k red $(ls /tmp/o/$k-*.red 2>/dev/null | wc -l) ok $(ls /tmp/o/$k-*.ok | wc -l)"; done
+          for f in /tmp/o/*.red; do [ -f $f ] && { echo "RED $f"; cat $f; }; done; exit 0
