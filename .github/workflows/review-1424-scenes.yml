@@ -13,6 +13,7 @@ jobs:
   scenes:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         which: [head, base, stable, fixed]
     runs-on: ubuntu-24.04
