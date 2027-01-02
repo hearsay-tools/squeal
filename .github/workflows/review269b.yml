@@ -1,0 +1,25 @@
+name: Review 269 b checks
+on: {push: {branches: [probe/review-269-b-checks-a]}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1'}
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: b1af41a6a6b9c3b661f24444f7022065617771d1}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "N22=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          set -eu
+          git rev-parse HEAD; pnpm install --frozen-lockfile; pnpm run lint; pnpm run typecheck; pnpm run build
+          git diff --exit-code --stat; test -z "$(git status --short)"; echo TREE CLEAN
+      - if: always()
+        run: node --version; pnpm exec vitest run test/runners/observe test/keys test/code/gate/keep-rewritten.test.ts
+      - if: always()
+        run: export PATH=$N22:$PATH; node --version; pnpm exec vitest run test/runners/observe test/keys test/code/gate/keep-rewritten.test.ts
