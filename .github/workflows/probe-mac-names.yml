@@ -1,0 +1,56 @@
+name: Probe 270 mac names
+on: {push: {branches: ['probe/270-mac-names']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }} ${{ matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [m1, m2]
+        part: [names]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          git checkout -q --detach 729cc79e51b7cea784c986216f68b5ac790f1ea0
+          git rev-parse HEAD; git status --short
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        shell: bash
+        run: |
+          set +e -u
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          N=729cc79e51b7cea784c986216f68b5ac790f1ea0; O=1d12f53e0c415cae38bbedbb648e54ade37375d2
+          git worktree add -q --detach ../w-old $O; ln -s $PWD/node_modules ../w-old/node_modules
+          git -C ../w-old checkout -q $N -- rust/crates/squeal-cli/tests
+          build() { (cd "$1/rust" && cargo build --locked -p squeal-cli && cargo test --locked -p squeal-cli --test cli --no-run) 2>&1 | tail -n 15; }
+          build . ; build ../w-old
+          sysctl -n machdep.cpu.brand_string hw.ncpu; end=$((SECONDS+2700)); n=0
+          while [ $SECONDS -lt $end ] && [ $n -lt 12 ]; do n=$((n+1)); [ $((n%2)) = 0 ] && o=". ../w-old" || o="../w-old ."
+            for d in $o; do for t in who_asks_beside_a_name who_asks_while_a_folder_is_hidden; do
+              [ $t = who_asks_while_a_folder_is_hidden ] && [ $((n%3)) != 1 ] && continue
+              (cd $d/rust && cargo test --locked -p squeal-cli --test cli -- $t --include-ignored --test-threads=1) > "$RUNNER_TEMP/said" 2>&1
+              echo "ROUND $n $d $t $(grep 'test result' "$RUNNER_TEMP/said" | cut -c1-60) | $(grep TABLE "$RUNNER_TEMP/said" | grep -c 'Some(3)') without of $(grep -c TABLE "$RUNNER_TEMP/said") | $(grep -A1 panicked "$RUNNER_TEMP/said" | grep ' of ' | head -1)"
+            done; done; done
