@@ -50,8 +50,8 @@ jobs:
           sub('src/status_wait/live.rs',[('if Instant::now() < end\n            && let Err(e) = self.explicit(Explicit::Wake(None), end)', 'eprintln!("TRACE wake left {:?}",end.saturating_duration_since(Instant::now())); if Instant::now() < end\n            && let Err(e) = self.explicit(Explicit::Wake(None), end)')])
           sub('src/status_wait/mod.rs', [('let mut status = snapshot::read(io, opts, told);','let mut status = snapshot::read(io, opts, told); if refreshing || start.elapsed()>std::time::Duration::from_secs(19) {eprintln!("TRACE status {:?} remote={:?} queue={:?} unconfirmed={:?}",start.elapsed(), status["remoteState"],status["queueUnknown"],status["unconfirmedImports"]);}')])
           sub('src/status_wait/look.rs', [('let waits = match answer {','if (end-LOOK).elapsed()>Duration::from_millis(1400) {eprintln!("TRACE first lookup {:?}: {:?}", (end-LOOK).elapsed(),answer.as_ref().map(|_|()));} let waits = match answer {')])
-          PY
           sub('tests/daemon/first_look.rs', [('for end in [stop, kill, stop] {', 'for (idx,end) in [stop, kill, stop].into_iter().enumerate() { eprintln!("START idx={idx}");')])
+          PY
           git diff
           cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run
           t=$(find ../../target/debug -name 'cli-*' -executable -type f | head -1)
