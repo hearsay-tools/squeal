@@ -95,7 +95,10 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         since: None,
         slow: None,
     };
-    invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit
+    squeal_wire::probe::since(io.origin, format_args!("program.ready {event}"));
+    let exit = invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit;
+    squeal_wire::probe::since(io.origin, format_args!("program.all {event}"));
+    exit
 }
 
 /// The shell entry each harness event runs, or None for an unknown event.

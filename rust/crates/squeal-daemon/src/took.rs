@@ -220,6 +220,15 @@ pub(crate) mod hook {
             let reply = work();
             let took = self.began.elapsed();
             let spent = WATCH.take().map(|w| (w.parts, w.reads)).unwrap_or_default();
+            {
+                let parts = NAMES.iter().zip(spent.0);
+                let parts = parts.map(|(n, t)| format!("{n}={}", t.as_micros()));
+                let parts = parts.collect::<Vec<_>>().join(" ");
+                squeal_wire::probe::since(
+                    self.began,
+                    format_args!("daemon.{} before={} {parts}", self.name.replace(' ', "-"), self.before.as_micros()),
+                );
+            }
             if let Some(line) = line(self.name, self.before, took, spent) {
                 #[cfg(test)]
                 LINES.with_borrow_mut(|lines| lines.push(line.clone()));

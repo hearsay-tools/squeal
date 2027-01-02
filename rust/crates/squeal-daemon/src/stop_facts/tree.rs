@@ -54,6 +54,13 @@ pub(crate) fn bounded_git(
     args: &[&str],
     limit: usize,
 ) -> Option<(i32, Vec<u8>)> {
+    struct Said(Instant, String);
+    impl Drop for Said {
+        fn drop(&mut self) {
+            squeal_wire::probe::since(self.0, format_args!("own-git {}", self.1));
+        }
+    }
+    let _said = Said(Instant::now(), args.iter().take(3).copied().collect::<Vec<_>>().join("_"));
     let mut command = git_command(scratch, env)?;
     command.args(args);
     if Instant::now() >= end {

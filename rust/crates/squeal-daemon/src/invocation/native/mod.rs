@@ -315,8 +315,10 @@ impl Client {
     }
 
     fn live(&self, owner: &Pong, op: &Operation, hook: &Hook, end: Instant) -> Result<Reply> {
-        let value = socket::call(&self.scratch, owner, &self.request(op, hook), end)?
-            .map_err(Error::Refused)?;
+        let from = Instant::now();
+        let value = socket::call(&self.scratch, owner, &self.request(op, hook), end);
+        squeal_wire::probe::since(from, "program.call");
+        let value = value?.map_err(Error::Refused)?;
         let reply = Reply::decode(op, hook, &value).map_err(|_| Error::Invalid)?;
         timely(end)?;
         Ok(reply)

@@ -8,6 +8,7 @@ pub use client::{AFTER_CLOSE, BUNDLE_VERSION, Call, Cancel, Client, ClientError,
 mod frame;
 pub mod leftovers;
 pub mod memory;
+pub mod probe;
 mod message;
 pub mod runner;
 mod start;

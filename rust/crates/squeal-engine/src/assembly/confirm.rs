@@ -269,12 +269,21 @@ impl WorktreeEngine {
         c.ready || c.standing == Standing::Yes || named && c.named() == Standing::Yes
     }
     fn compare(&mut self, at: i64, end: Instant, named: bool) -> io::Result<Option<bool>> {
+        let mut laps = squeal_wire::probe::Laps::new("look");
         let Some(current) = self.producers_current(Some(end))? else {
             return Ok(None);
         };
+        laps.lap("producers");
         // environment_moved includes Config::read and same_settings, even for
         // changes outside the files reported by git.
-        let moved = !current || self.environment_moved()? || !self.check_project_nodes();
+        let moved = !current || {
+            let settings = self.settings_moved();
+            laps.lap("settings");
+            let installs = !self.installs(None)?.stand;
+            laps.lap("packages");
+            settings || installs
+        } || !self.check_project_nodes();
+        laps.lap("nodes");
         if Instant::now() >= end {
             if moved {
                 self.withdraw_producers();
@@ -296,7 +305,9 @@ impl WorktreeEngine {
         let closed = self.state == State::Quiet;
         let hinted = closed && !batch.paths.is_empty();
         self.listing.set_deadline(Some(end));
+        laps.lap("drain");
         let pass = self.observe(&batch, at);
+        laps.lap("files");
         if pass.is_err() {
             self.deferred = Some(batch);
         }

@@ -683,6 +683,27 @@ impl Handle {
         if groups && let Some(before) = BEFORE_GROUPS.take() {
             before();
         }
+        struct Said(Instant, &'static str);
+        impl Drop for Said {
+            fn drop(&mut self) {
+                squeal_wire::probe::since(self.0, format_args!("ask.{}", self.1));
+            }
+        }
+        let _said = Said(
+            Instant::now(),
+            match &command {
+                Command::Fresh { compare: true, .. } => "Fresh-compare",
+                Command::Fresh { .. } => "Fresh",
+                Command::Confirm { compare: true, .. } => "Confirm-compare",
+                Command::Confirm { .. } => "Confirm",
+                Command::Named(_) => "Named",
+                Command::Evidence => "Evidence",
+                Command::Refresh(_) => "Refresh",
+                Command::Rest => "Rest",
+                Command::Last => "Last",
+                _ => "other",
+            },
+        );
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         let rx = self.ask_for(command, deadline, project, (names, waits))?;
         #[cfg(test)]

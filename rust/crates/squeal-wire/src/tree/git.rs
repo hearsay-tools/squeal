@@ -204,6 +204,7 @@ impl Tree<'_> {
             .stderr(Stdio::piped())
             .spawn()?;
         let result = collect(&mut child, input, start, self.timeout, max);
+        crate::probe::since(start, format_args!("git {} in {} out {}", args.iter().take(5).copied().collect::<Vec<_>>().join("_"), input.len(), result.as_ref().map_or(0, |r| r.stdout.len())));
         if result.is_err() {
             // SAFETY: this is our private group. collect never reaps its leader
             // on error, so the PID cannot have been reused for another child.

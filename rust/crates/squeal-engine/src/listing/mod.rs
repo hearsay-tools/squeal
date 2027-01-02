@@ -410,7 +410,9 @@ impl Listing {
             top: told_top,
         }: &mut Around,
     ) -> io::Result<Pass> {
+        let mut laps = squeal_wire::probe::Laps::new("files");
         let (mut status, membership) = self.membership(ledger)?;
+        laps.lap("git-list");
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -442,6 +444,7 @@ impl Listing {
                     && !watch.hold_temp(now, name, false, false))
             })?;
         walk.spill();
+        laps.lap(if full { "select-all" } else { "select-hints" });
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         rules.nested.retain(|id| self.exact(*id));
@@ -464,10 +467,12 @@ impl Listing {
         } else {
             (BTreeSet::new(), BTreeSet::new())
         };
+        laps.lap("ignored");
         let mut inspected = HashMap::with_capacity(selection.len());
         let mut unseen = Vec::new();
         let mut occupied = BTreeSet::new();
         let seen = walk.inspect_all(threads, &root, ledger, &selection)?;
+        laps.lap(&format!("stat of={} threads={}", selection.len(), self.threads));
         for ((id, scope), seen) in selection.into_iter().zip(seen) {
             if preflight && rules.held.contains(&id) {
                 continue;
@@ -599,6 +604,7 @@ impl Listing {
                     .turned(turned),
             );
         }
+        laps.lap("compare");
         walk.spill();
         inner.spill();
         let names = Arc::new(scratch::Names {
@@ -607,6 +613,7 @@ impl Listing {
             nested: std::mem::take(&mut status.nested),
         });
         let top = self.look_top(&root, &membership, &status.ignored, watch, told_top)?;
+        laps.lap("top");
         let batch = Batch {
             trigger,
             created_at,
@@ -617,9 +624,11 @@ impl Listing {
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
             .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
+        laps.lap("stage");
         let pinned =
             (hints.lost.is_none() && !watch.needs_rearm() && root.trusts_times()).then_some(&walk);
         let mut observed = self.observe_views(threads, &root, ledger, &revision, pinned)?;
+        laps.lap("views");
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
@@ -649,6 +658,7 @@ impl Listing {
             *synced = Some(Synced::new(self, ledger, excluded, &rules, listed));
             Some(spec)
         };
+        laps.lap("spec");
         walk.verify(threads, &root)?;
         inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
@@ -658,6 +668,7 @@ impl Listing {
         if let Some(spec) = spec {
             watch.update(spec)?;
         }
+        laps.lap("verify");
         let changed = revision.changes().iter().map(|c| c.path);
         let link = |id: &PathId| self.rules.leading.contains(id) || rules.leading.contains(id);
         let relinked = changed.filter(link).collect();
