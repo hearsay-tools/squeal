@@ -254,6 +254,19 @@ recorder cannot know is refused. Of a folder above a name by chance:
 | asks whether it is there, or for its `stat` | yes. Its times and its number of links change with each name in it, and no row tells that of any folder |
 | gets at the disk past `fs`: an addon, `process.binding` | yes, as with every other input |
 
+**A name from the time (032-1424).** `out/run-<pid>-<time>`, made with `mkdir`, says
+nothing by its look: one run cannot tell it from `out/run-1`, which the next run finds.
+Two runs can (`outcomes/left.rs`). The second result counts if the run is at the same key,
+began after the first had ended, and made another name in the same folder while that of the
+first still stood there, without having asked for it. The row says that by `beside`: each
+name that the test asked for, wrote or tried to make in the folders around `made`. It is
+missing where `unshown` would be, for any listing of such a folder, and for more than 64
+names. So a test that counts up to the first free name is refused, however it looks. What a
+run left is kept in memory, at most 64 folders of a file, and only of its last run. Each
+edit costs two runs, since the proof holds at one key. Such a folder is no input while it
+stands: with a new name each time no key would ever hold. A name from a coarse clock (the
+minute) can pass for a new one when the minute changes between the two runs.
+
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for
 `box/package.json` and `box.js`. No other read of the run asked for it, in any
@@ -556,8 +569,8 @@ at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 - **A run that leaves its scratch behind, but for a name by chance. The stable saves it.**
   The next run
   would find what this one left, so its result says nothing about the next
-  one. Example: a test expects no `marker`, then writes it. A name from the time or the
-  process number is refused too: one run cannot tell it from a fixed one. The user is told
+  one. Example: a test expects no `marker`, then writes it. A name from the time needs
+  a second run. The user is told
   "3 runs in a row left files behind that they had made (...)". With a fixed
   name the next run usually settles it: the file then stood before the run.
 - A temporary file in a directory the test lists. The listing moves and

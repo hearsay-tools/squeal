@@ -21,6 +21,9 @@ pub(crate) struct Scratch {
     pub files: HashMap<TestFileRef, HashMap<String, Own>>,
     /// What each file read that is no change if it stays as it was.
     pub unmoved: HashMap<TestFileRef, Unmoved>,
+    /// What each knows of the folders around what it made, if the row says all of it
+    /// (032-1424).
+    pub beside: HashMap<TestFileRef, HashSet<PathBuf>>,
     /// The run was on another machine, so nothing of this was written here.
     pub(super) there: bool,
     /// If so, what it says that it wrote there, also what is not its own.
@@ -49,6 +52,9 @@ pub(crate) struct Own {
     /// have found it, so `input` is no name of its own (032-1073). Of a run
     /// elsewhere, a listing that would have shown it counts too.
     pub asked: bool,
+    /// The run saw itself make `top`, which still stands. It is no input: with a new
+    /// name each time no key would ever hold. `outcomes/left.rs` says if it may stay.
+    pub made: bool,
 }
 
 /// Why a reported path may be the run's own.
@@ -72,7 +78,7 @@ enum Kind {
     Missed { again: Option<PathBuf> },
 }
 
-/// The topmost folder of `name` that has a random name, or `name` itself.
+/// The topmost folder of `name` that is one of `random`, or `name` itself.
 fn by_chance<'a>(name: &'a str, random: &HashSet<&Path>) -> Option<&'a Path> {
     let parts = Path::new(name).ancestors();
     parts.filter(|dir| random.contains(dir)).last()
@@ -88,6 +94,13 @@ pub(crate) fn gone(root: &Path, rel: &Path) -> bool {
     Root::open(root)
         .and_then(|root| root.inspect(rel))
         .is_ok_and(|entry| matches!(entry, Entry::Missing))
+}
+
+/// True only for what is proved to be a folder there.
+pub(crate) fn is_folder(root: &Path, rel: &Path) -> bool {
+    Root::open(root)
+        .and_then(|root| root.inspect(rel))
+        .is_ok_and(|entry| matches!(entry, Entry::Directory(_)))
 }
 
 /// Is the project's `name` what a load looked for on its way to a module that
@@ -156,6 +169,7 @@ impl Listing {
         let mut asked = vec![];
         let mut other = HashMap::<_, HashSet<_>>::new();
         let mut chance = HashMap::new();
+        let mut beside = HashMap::new();
         for row in rows {
             let Some(file) = TestFileRef::from_json(&row["testFile"]) else {
                 continue;
@@ -180,6 +194,15 @@ impl Listing {
             let unshown = row.get("unshown").and_then(Value::as_bool) == Some(true);
             if local && !loads && unshown && !random.is_empty() {
                 chance.insert(file.clone(), (random.clone(), anew.clone()));
+            }
+            if local
+                && !loads
+                && !anew.is_empty()
+                && let Some(names) = row.get("beside").and_then(Value::as_array)
+            {
+                let names = names.iter().filter_map(Value::as_str);
+                let names: HashSet<_> = names.map(|p| fold(Path::new(p))).collect();
+                beside.insert(file.clone(), (anew.clone(), names));
             }
             let its = |p: &str, fixed: Option<&Path>| {
                 let name = Path::new(p);
@@ -303,9 +326,18 @@ impl Listing {
                 let above = |dir| anew.is_some_and(|anew| anew.contains(dir));
                 !part.ancestors().skip(1).any(above) && !stood.claimed(&fold(rel))
             });
+            let anew = beside.get(&claim.0).map(|(anew, _)| anew);
+            let anew = anew.filter(|_| !matches!(kind, Kind::Missed { .. }));
+            let stands = |top: &Path| matches!(root.inspect(top), Ok(Entry::Directory(_)));
             let top = match launch.there {
                 Some(at) => stood.missing_there(&root, rel, at),
-                None => (stood.missing(rel)).or_else(|| named.map(Path::to_owned)),
+                None => stood
+                    .missing(rel)
+                    .or_else(|| named.map(Path::to_owned))
+                    .or_else(|| {
+                        let top = by_chance(p, anew.filter(|_| !stood.claimed(&fold(rel)))?)?;
+                        stands(top).then(|| top.to_owned())
+                    }),
             };
             // The verification covers only this name. A new parent must
             // still disappear. Neither a link nor a tracked file qualifies.
@@ -323,13 +355,17 @@ impl Listing {
             }
             // All that is left of it lies in that folder, so a later run finds none of it.
             let new = (random.zip(top.as_deref())).is_some_and(|(all, top)| all.contains(top));
-            if new || verified || matches!(kind, Kind::Below { .. } | Kind::Made { .. }) {
+            let made = !new
+                && top
+                    .as_deref()
+                    .is_some_and(|top| anew.is_some_and(|anew| anew.contains(top)) && stands(top));
+            if new || made || verified || matches!(kind, Kind::Below { .. } | Kind::Made { .. }) {
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
             }
             let may_stay = new || verified && matches!(entry, Entry::File(..));
-            own.push((claim, top, verified, may_stay));
+            own.push((claim, top, verified, may_stay, made));
         }
         let mut absent = vec![];
         for (file, p) in asked {
@@ -350,7 +386,7 @@ impl Listing {
             .filter_map(|name| name.strip_prefix(b"./"))
             .collect();
         let mut files = HashMap::<_, HashMap<_, _>>::new();
-        for ((file, p, kind), top, verified, may_stay) in own {
+        for ((file, p, kind), top, verified, may_stay, made) in own {
             let missed = matches!(kind, Kind::Missed { .. });
             let mut lies_in = None;
             let (ask, again) = match kind {
@@ -372,7 +408,8 @@ impl Listing {
                     Some(folder) if part == Path::new(p) && part != top => folder.to_owned(),
                     _ => part,
                 });
-                let input = input.or(lies_in.filter(|_| verified));
+                let made = made && ignored;
+                let input = input.or(lies_in.filter(|_| verified)).filter(|_| !made);
                 let input = input.map(|part| part.to_string_lossy().into_owned());
                 let asked = missed && other[&file].contains(&fold(&top));
                 let own = Own {
@@ -381,6 +418,7 @@ impl Listing {
                     input,
                     missed,
                     asked,
+                    made,
                 };
                 let of = files.entry(file).or_default();
                 of.insert(p.to_owned(), own);
@@ -393,9 +431,11 @@ impl Listing {
                 of.absent.insert(p.to_owned(), lacks);
             }
         }
+        let beside = beside.into_iter().map(|(file, (_, names))| (file, names));
         Ok(Scratch {
             files,
             unmoved,
+            beside: beside.collect(),
             there: launch.there.is_some(),
             wrote,
         })
@@ -405,7 +445,8 @@ impl Listing {
 mod launch;
 pub(crate) use launch::Launch;
 pub(super) use launch::Names;
-use launch::{Stood, fold};
+use launch::Stood;
+pub(crate) use launch::fold;
 mod never;
 mod unmoved;
 use unmoved::unseen;

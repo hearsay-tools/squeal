@@ -70,7 +70,7 @@ const DEPTH: usize = 64;
 const FOLDERS: usize = 1024;
 
 /// Two spellings of one file on a caseless disk must not look like two files.
-pub(super) fn fold(path: &Path) -> PathBuf {
+pub(crate) fn fold(path: &Path) -> PathBuf {
     path.to_string_lossy().to_lowercase().into()
 }
 

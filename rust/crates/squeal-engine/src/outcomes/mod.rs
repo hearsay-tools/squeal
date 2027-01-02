@@ -2,6 +2,7 @@
 //! batch. Never feed unfiltered host results to the scheduler or the store.
 
 mod doubt;
+mod left;
 mod other;
 mod pace;
 mod project;
@@ -78,6 +79,8 @@ pub struct Outcomes {
     doubted: HashMap<Id, String>,
     /// Only of files whose last run told a failure beside a name that moved.
     moving: HashMap<Id, doubt::Moving>,
+    /// Only of files whose last run left folders behind that it had made.
+    left: HashMap<Id, left::Left>,
     failing: pace::Failing,
 }
 
@@ -93,6 +96,7 @@ impl Outcomes {
             pending: None,
             doubted: HashMap::new(),
             moving: HashMap::new(),
+            left: HashMap::new(),
             failing: Default::default(),
         }
     }
@@ -152,6 +156,7 @@ impl Outcomes {
         if let Some(id) = id(ledger, file) {
             self.running.remove(&id);
             self.known.remove(&id);
+            self.left.remove(&id);
             self.failing.forget(&id);
         }
         Ok(())
@@ -255,6 +260,7 @@ impl Outcomes {
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
             selected.unmoved = scratch.unmoved.remove(&selected.file).unwrap_or_default();
+            selected.beside = scratch.beside.remove(&selected.file);
             selected.unmoved.git = match selected.remote {
                 Some(_) => Some(Git::There),
                 None => launch.as_ref().and_then(|launch| launch.git.clone()),
@@ -412,6 +418,10 @@ impl Outcomes {
             let now = now.filter(|now| now.runtime == s.runtime);
             let outside = now.as_ref().is_some_and(|now| now.outside);
             s.settle_scratch(&flight.root, ledger);
+            let last = self.left.remove(&id);
+            if let Some(left) = left::judge(last, &mut s, seq, self.last, &flight.root) {
+                self.left.insert(id.clone(), left);
+            }
             s.never = reply.never(&s, ledger, flight.launch.as_ref());
             let mut own = s.own(ledger);
             // The refreshed key proves presence. A late local edit still

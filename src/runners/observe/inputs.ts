@@ -8,6 +8,7 @@ import { testFileId } from "../../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { ObservedInputs } from "../../core/types/runner.js";
+import { besideOf, isUnshown } from "./beside.js";
 import { outsideOf } from "./outside.js";
 import { type RecordedFile, withFolders } from "./read.js";
 
@@ -23,8 +24,8 @@ import { type RecordedFile, withFolders } from "./read.js";
  * `mkdtemp` named, or whose name holds a value of `randomUUID`, kept paths
  * among them (032-784), `unshown` that no listing which is in no field can have shown one of
  * these (032-1424), `made` those that a `mkdir` made new and that no other test file
- * of the run used (032-1308). `direct` names the kept paths a
- * process the test file started loaded, which put the file in `direct`
+ * of the run used (032-1308), `beside` the names that it knows beside these (032-1424).
+ * `direct` names the kept paths a process the test file started loaded, which put the file in `direct`
  * (spec 016 D4, row 016-22). `rewritten` names the paths the run read and
  * also wrote, which `paths` leaves out, whatever stands there after the run,
  * for the core to key the ones git tracks as files (row 023-47), `unlisted`
@@ -125,6 +126,7 @@ export function observedInputs(
       const temporary = among(entry.temporary);
       const unshown = temporary.length > 0 && isUnshown(temporary, entry, paths);
       const made = among(madeAlone(testFile));
+      const beside = made.length > 0 ? besideOf(made, entry, paths) : undefined;
       // A folder that `mkdtemp` named has to be gone, with what the run wrote there.
       const proven = (abs: AbsolutePath): boolean =>
         entry.verified?.has(abs) === true &&
@@ -151,6 +153,7 @@ export function observedInputs(
         ...(temporary.length > 0 ? { temporary } : {}),
         ...(unshown ? { unshown } : {}),
         ...(made.length > 0 ? { made } : {}),
+        ...(beside !== undefined ? { beside } : {}),
         ...(absent.length > 0 ? { absent } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),
         ...(verifiedScratch.length > 0 ? { verifiedScratch } : {}),
@@ -226,30 +229,6 @@ function rewrittenOf(
     if (path !== null) out.add(path);
   }
   return [...out].sort(compare);
-}
-
-/**
- * Is there nothing that can have shown the run a name beside one of `temporary`, and that the row
- * leaves out (032-1424)? That is a listing of a folder above it that the run also wrote, and each
- * of `shown`. On a disk that takes `Out` for `out` both names are one folder.
- */
-function isUnshown(
-  temporary: readonly RelativePath[],
-  entry: RecordedFile,
-  paths: WorktreePaths,
-): boolean {
-  const hidden = new Set<string>();
-  for (const dir of entry.listed) if (entry.written.has(dir)) hidden.add(dir.toLowerCase());
-  for (const dir of entry.shown) hidden.add(dir.toLowerCase());
-  if (hidden.size === 0) return true;
-  const own = new Set(temporary.map((path) => paths.toAbsolute(path).toLowerCase()));
-  for (const path of own) {
-    const above: string[] = [];
-    for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) above.push(dir);
-    // What lies in a folder of the run's own says nothing of another run.
-    if (!above.some((dir) => own.has(dir)) && above.some((dir) => hidden.has(dir))) return false;
-  }
-  return true;
 }
 
 /**

@@ -166,6 +166,8 @@ pub struct Selection {
     folders: HashSet<String>,
     /// Those of which something is left, with what is left.
     pub(super) left: HashMap<String, Own>,
+    /// `Scratch::beside`.
+    pub(super) beside: Option<HashSet<std::path::PathBuf>>,
     /// Reported paths that are as they were at launch.
     pub(super) unmoved: Unmoved,
     /// See `Report::never`.
@@ -191,7 +193,8 @@ impl Selection {
             if own.asked && self.remote.is_some() && !own.input.as_ref().is_none_or(held) {
                 continue;
             }
-            if own.may_stay || crate::listing::gone(root, &own.top) {
+            // It is no input, as it stood there just now.
+            if own.may_stay || !own.made && crate::listing::gone(root, &own.top) {
                 self.folders.extend(own.input.filter(|_| !own.asked));
                 self.scratch.insert(path);
             } else {
@@ -375,6 +378,7 @@ impl Selection {
             scratch: HashSet::new(),
             folders: HashSet::new(),
             left: HashMap::new(),
+            beside: None,
             unmoved: Unmoved::default(),
             never: HashSet::new(),
             doubt: Doubt::default(),

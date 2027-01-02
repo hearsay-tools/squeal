@@ -553,6 +553,8 @@ mod nested;
 mod removed;
 #[path = "scratch/stays.rs"]
 mod stays;
+#[path = "scratch/stays_beside.rs"]
+mod stays_beside;
 #[path = "scratch/stood.rs"]
 mod stood;
 #[path = "scratch/written.rs"]

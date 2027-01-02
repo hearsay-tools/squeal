@@ -569,6 +569,12 @@ export interface ObservedInputs {
    */
   readonly made?: readonly RelativePath[];
   /**
+   * Row 032-1424: with `made`, each other name that the test asked for, wrote or tried to make in
+   * the folder that one of these lies in. So it knows of no name there that stands in neither.
+   * Absent, something can have shown it more (as for `unshown`), or they are too many.
+   */
+  readonly beside?: readonly RelativePath[];
+  /**
    * Of `paths`, the names that were not there at the moment the run asked for
    * them, each time it did (032-886). Absent: none, or the runner cannot tell.
    */

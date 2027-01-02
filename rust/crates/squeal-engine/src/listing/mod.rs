@@ -18,7 +18,7 @@ mod top;
 mod trees;
 pub(crate) use trees::There;
 mod views;
-pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
+pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, fold, gone, is_folder};
 pub(crate) use subscription::repeats;
 use subscription::{Around, Synced};
 pub use top::Stamp;
