@@ -3,16 +3,33 @@
 //! result current that it found by such a walk.
 use super::*;
 use squeal_json::{Value, parse};
+use std::time::{Duration, Instant};
 
 const WAIT: &str = "--wait=60000";
+
+/// What leads the import reads `.pick`. With `slow` it leads where it did, two
+/// seconds later. With `broken` no runner starts.
+fn config() -> String {
+    let to = "if(to==='two')await new Promise(done=>setTimeout(done,2000));";
+    let more = "if(to!=='one')await new Promise(done=>setTimeout(done,2000));
+     if(to==='slow')return at+'/one.mjs';";
+    let at = "const at=import.meta.dirname;";
+    let broken = "const at=import.meta.dirname;
+     if(readFileSync(at+'/node_modules/.pick','utf8')==='broken')throw Error('no such plugin');";
+    assert!(CONFIG.contains(to) && CONFIG.contains(at));
+    CONFIG.replace(to, more).replace(at, broken)
+}
 
 /// Four tests pass, the daemon ends, and what leads the import of the first one
 /// leads to a file that fails it then. Nothing that Squeal compares tells so, and
 /// its runner needs two seconds to say it. The daemon that comes next runs.
 fn led_elsewhere() -> Repo {
+    started("two")
+}
+fn started(pick: &str) -> Repo {
     let r = Repo::new();
     r.only_vitest("globals:false", "");
-    r.put("vitest.config.mjs", CONFIG);
+    r.put("vitest.config.mjs", &config());
     r.put("one.mjs", "export default 1;");
     r.put("two.mjs", "export default 0;");
     for n in 0..4 {
@@ -35,7 +52,7 @@ fn led_elsewhere() -> Repo {
     until(|| logs(&squeal).contains("4 of 4 stored for other worktrees"));
     let (code, text) = cli(&r, &r.root, &["stop"]);
     assert_eq!(code, Some(0), "{text}");
-    fs::write(r.root.join("node_modules/.pick"), "two").unwrap();
+    fs::write(r.root.join("node_modules/.pick"), pick).unwrap();
     let (code, text) = cli(&r, &r.root, &["start"]);
     assert_eq!(code, Some(0), "{text}");
     r
@@ -120,4 +137,85 @@ fn a_status_answers_at_once_and_says_what_is_not_confirmed() {
     fails(&r, &["t0.test.mjs"]);
     let (_, text) = cli(&r, &r.root, &["status"]);
     assert!(!text.contains(line), "{text}");
+}
+
+/// Most often a list turns out to be the same. Then nothing runs, and the wait ends
+/// with the next look, not with an ordinary one a second later.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_wait_ends_right_after_its_list_is_confirmed() {
+    let r = started("slow");
+    let done = std::thread::scope(|s| {
+        let folder = r.root.join(".git/squeal");
+        let done = s.spawn(move || {
+            until(|| logs(&folder).contains("all confirmed here"));
+            Instant::now()
+        });
+        let (code, told) = status(&r, &[WAIT, "t0.test.mjs"]);
+        let ended = Instant::now();
+        assert_eq!(code, Some(0), "{}", told["selection"]);
+        assert!(told["unconfirmedImports"].is_null(), "{told}");
+        ended.saturating_duration_since(done.join().unwrap())
+    });
+    assert!(done < Duration::from_millis(900), "{done:?}");
+}
+
+/// A wait for a test holds for no list but its own.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_wait_for_another_test_does_not_hold() {
+    let r = led_elsewhere();
+    let (code, told) = status(&r, &[WAIT, "t2.test.mjs"]);
+    assert_eq!(code, Some(0), "{}", told["selection"]);
+    assert_eq!(told["unconfirmedImports"], 1i64, "{told}");
+    let (code, told) = status(&r, &[WAIT, "one.mjs"]);
+    let named = &told["selection"];
+    // `t0` still counts to its readers.
+    assert_eq!(code, Some(0), "{named}");
+    assert_eq!(named["complete"].as_bool(), Some(true), "{named}");
+    assert_eq!(named["testFiles"].as_array().unwrap().len(), 3, "{named}");
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn two_waits_at_once() {
+    let r = led_elsewhere();
+    std::thread::scope(|s| {
+        let named = s.spawn(|| fails(&r, &["t0.test.mjs"]));
+        let all = s.spawn(|| status(&r, &[WAIT]));
+        let (code, told) = all.join().unwrap();
+        assert_eq!(code, Some(0), "{told}");
+        assert!(told["unconfirmedImports"].as_i64() > Some(0), "{told}");
+        named.join().unwrap();
+    });
+}
+
+/// An edit of what the other tests read, while the list of `t0` is open.
+#[test]
+#[ignore = "requires pnpm install"]
+fn an_edit_while_lists_are_open() {
+    let r = led_elsewhere();
+    open(&r);
+    r.put("one.mjs", "export default 0;");
+    for name in ["t1.test.mjs", "one.mjs", "t0.test.mjs"] {
+        fails(&r, &[name]);
+    }
+}
+
+/// The runner cannot start, so no list comes. The wait says why before its limit.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_list_that_no_runner_can_confirm() {
+    let r = started("broken");
+    for args in [&["t0.test.mjs"][..], &["one.mjs"], &[]] {
+        let (code, told) = status(&r, &[&[WAIT][..], args].concat());
+        let named = &told["selection"];
+        let waited = named["waitedMs"]
+            .as_i64()
+            .or(told["wait"]["waitedMs"].as_i64());
+        assert!(waited < Some(20_000), "{told}");
+        assert_eq!(code, Some(3), "{named}");
+        let why = told["failedRunners"].to_string();
+        assert!(why.contains("no such plugin"), "{told}");
+    }
 }
