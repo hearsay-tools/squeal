@@ -161,6 +161,7 @@ impl WorktreeEngine {
         }
     }
     pub(super) fn loss(&mut self, message: String) {
+        crate::assembly::whylog::say(format_args!("LOSS {message}"));
         self.last_loss = Some(message);
         self.seldom = Default::default();
         self.restart = true;

@@ -332,17 +332,17 @@ elif os.environ['SCENE'] == 'open':               # an edit while a background r
     def meets():
         import threading
         def go():
-            end = time.monotonic() + 520; k = 0; since = None; seen = None
+            end = time.monotonic() + 760; k = 0; since = None; seen = None
             while time.monotonic() < end and k < 9:
                 time.sleep(.3)
                 tail = sp.run(['tail', '-c', '6000', '/home/runner/why.log'], capture_output=True, text=True, errors='replace').stdout
                 now = ([l.split(' ', 1)[1] for l in tail.splitlines()[1:] if ' STATE ' in l] or [''])[-1]
                 runs = 'STATE Ready' in now and 'Backlog active' in now and ' cut' not in now
                 since = (since or time.monotonic()) if runs else None
-                if since and time.monotonic() - since > (3 if k % 2 else 1):
+                if since and ('status-at' in now or 'daemon' in now.split('|')[1].replace('commit-daemon-wired', '')) and time.monotonic() - since > (6 if k % 2 else .2):
                     p = trees[0] / SOURCE; p.write_text(p.read_text() + f'// edit {k}\n'); tell(trees[0], k, [p]); k += 1; since = None; time.sleep(40)
         threading.Thread(target=go, daemon=True).start()
-    steady(65, 1, lambda k: SOURCE, trees[:1]); measure('open', 560, begin=meets)
+    steady(65, 1, lambda k: SOURCE, trees[:1]); measure('open', 800, begin=meets)
 elif os.environ['SCENE'] == 'one':
     measure('single', 195, begin=lambda: steady(65, 3, lambda k: SOURCE, trees[:1])); settled()
     HOOKS.clear(); measure('one', 310, begin=lambda: steady(10, 30, both, trees[:1])); measure('one-after', 120)
