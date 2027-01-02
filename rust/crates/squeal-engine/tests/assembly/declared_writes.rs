@@ -2,14 +2,19 @@
 //! background gives way to an edit that reaches one of its tests. New bytes in
 //! such a file are none for the test that is declared to write it.
 use super::*;
+use squeal_scheduler::Kind;
 
 const SOURCE: &str = "made.mjs";
+/// With fewer files the start's own run is one of an edit, and nothing ends it.
+const OTHERS: usize = 12;
 
 struct Scene {
     t: Scratch,
     e: WorktreeEngine,
     start: Instant,
     seen: usize,
+    /// Of each run that `a` began in.
+    kinds: Vec<Kind>,
     told: Vec<(String, Outcome)>,
 }
 
@@ -38,18 +43,24 @@ test('a',async()=>{{const there=fs.existsSync('{SOURCE}');fs.appendFileSync('../
 await new Promise(r=>setTimeout(r,1100));if(!there)throw Error('not there')}});"
             ),
         );
+        for i in 0..OTHERS {
+            let text = "import test from 'node:test';test('other',()=>{});";
+            t.write(&format!("other{i}.test.mjs"), text);
+        }
         if other {
             let text = "import test from 'node:test';import v from './made.mjs';
 test('b',()=>{if(v!==1)throw Error('wrong')});";
             t.write("b.test.mjs", text);
         }
         let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-        let (start, seen, told) = (Instant::now(), 0, vec![]);
+        let (start, seen) = (Instant::now(), 0);
+        let (kinds, told) = (vec![], vec![]);
         Self {
             t,
             e,
             start,
             seen,
+            kinds,
             told,
         }
     }
@@ -68,6 +79,7 @@ test('b',()=>{if(v!==1)throw Error('wrong')});";
         }
         if self.begun() > self.seen {
             self.seen = self.begun();
+            self.kinds.extend(self.e.active_tier().map(|t| t.kind));
             self.e.reconcile();
         }
     }
@@ -76,6 +88,11 @@ test('b',()=>{if(v!==1)throw Error('wrong')});";
             self.pump();
             done(self) || self.seen >= 8
         });
+    }
+    /// The first run of `a` is open now.
+    fn begins(&mut self) {
+        self.until(|s| s.seen == 1);
+        assert_eq!(self.kinds, [Kind::Backlog]);
     }
     fn told(&self, name: &str, outcome: Outcome) -> bool {
         self.told.iter().any(|(f, o)| f == name && *o == outcome)
@@ -98,8 +115,8 @@ test('b',()=>{if(v!==1)throw Error('wrong')});";
 fn a_background_run_goes_on_when_its_test_writes_its_own_file() {
     for created in [true, false] {
         let mut s = Scene::new(created, true, false);
+        s.begins();
         s.until(|s| s.told("a.test.mjs", Outcome::Pass));
-        assert_eq!(s.told.len(), 1, "createdByRun {created}: {:?}", s.told);
         assert_eq!(s.rests(), 1, "createdByRun {created}");
     }
 }
@@ -110,7 +127,7 @@ fn a_background_run_goes_on_when_its_test_writes_its_own_file() {
 #[ignore = "requires SQUEAL_NODE"]
 fn new_bytes_by_somebody_else_are_no_edit_for_it_either() {
     let mut s = Scene::new(false, false, false);
-    s.until(|s| s.seen == 1);
+    s.begins();
     s.t.write(SOURCE, "export default 2;");
     s.e.reconcile();
     s.until(|s| s.told("a.test.mjs", Outcome::Pass));
@@ -124,7 +141,7 @@ fn new_bytes_by_somebody_else_are_no_edit_for_it_either() {
 #[ignore = "requires SQUEAL_NODE"]
 fn a_file_that_somebody_takes_away_repeats_the_run() {
     let mut s = Scene::new(false, false, false);
-    s.until(|s| s.seen == 1);
+    s.begins();
     fs::remove_file(s.t.0.join("repo").join(SOURCE)).unwrap();
     s.e.reconcile();
     s.until(|s| s.told("a.test.mjs", Outcome::Fail));
@@ -136,7 +153,7 @@ fn a_file_that_somebody_takes_away_repeats_the_run() {
 #[ignore = "requires SQUEAL_NODE"]
 fn another_test_that_reads_the_file_has_its_edit() {
     let mut s = Scene::new(false, false, true);
-    s.until(|s| s.seen == 1);
+    s.begins();
     s.t.write(SOURCE, "export default 2;");
     s.e.reconcile();
     s.until(|s| s.told("b.test.mjs", Outcome::Fail) && s.told("a.test.mjs", Outcome::Pass));
