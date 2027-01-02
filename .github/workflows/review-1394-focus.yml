@@ -1,0 +1,63 @@
+name: Review 1394 focus
+on:
+  push:
+    branches: ['probe/review-1394-305246cd-focus']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  focus:
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41f54cce8a1b18d56ac4d3caa26d7baed326b1b1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - if: runner.os == 'Linux'
+        run: pnpm run lint && pnpm run typecheck
+      - if: '!cancelled()'
+        working-directory: rust
+        shell: bash
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR
+          fail=0
+          focus(){
+            "$SQUEAL_NODE" --version
+            cargo test --locked -p squeal-engine --lib restless -- --include-ignored --test-threads=1 || fail=1
+            cargo test --locked -p squeal-engine --test assembly -- busy_folder moving_folder own_writes rests:: --include-ignored --test-threads=1 --nocapture || fail=1
+            cargo test --locked -p squeal-cli --test cli run::rests:: -- --include-ignored --test-threads=1 --nocapture || fail=1
+          }
+          focus
+          if [ "$RUNNER_OS" = macOS ]; then
+            cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration:: -- --include-ignored --test-threads=1 || fail=1
+          else
+            export SQUEAL_PEER_NODE=$SQUEAL_NODE SQUEAL_NODE=$FLOOR PATH=$(dirname "$FLOOR"):$PATH
+            focus
+          fi
+          exit $fail
