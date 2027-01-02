@@ -1,0 +1,80 @@
+name: Catch for 1425
+on:
+  push:
+    branches: ["probe/early-pass-1425-catch"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run }
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { include: [{part: line, sha: f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed}] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.sha }}" }
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        run: |
+          cd rust; export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run || exit 1
+          T=$(ls -t target/debug/deps/cli-* target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1); T=$PWD/$T; cd crates/squeal-cli; export T; mkdir -p /tmp/o /tmp/catch
+          set +e; which gdb || { sudo apt-get update -qq; sudo apt-get install -y -qq gdb >/dev/null 2>&1; which gdb; }; uname -r; lscpu | grep 'Model name'
+          cat > /tmp/catch.sh <<'X'
+          #!/bin/bash
+          # catch.sh <out>: writes down who waits for whom once a named wait is older than 8 s
+          out=$1; mkdir -p $out; n=0
+          dump() { # cli pid, folder
+            local cli=$1 d=$2; mkdir -p $d
+            local root=$(readlink /proc/$cli/cwd); echo "root $root at $(date +%T.%3N)" > $d/facts
+            ps -eo pid,ppid,pgid,stat,etimes,wchan:24,args --forest > $d/ps
+            local home=$(dirname $root)
+            for p in $(ps -eo pid,args | grep -F "$home" | grep -v grep | awk '{print $1}') $cli; do
+              { echo "== $p"; tr '\0' ' ' < /proc/$p/cmdline; echo; cat /proc/$p/wchan; echo; ls -l /proc/$p/fd 2>/dev/null | awk '{print $9,$10,$11}'; } >> $d/procs 2>&1
+            done
+            for p in $(pgrep -f "serve-live.*$root") $cli; do sudo timeout 20 gdb -p $p -batch -ex "set pagination off" -ex "thread apply all bt 45" > $d/stack-$p 2>&1; done
+            cat /proc/locks > $d/locks; sudo ss -xp > $d/sockets 2>&1
+            cp -r $root/.git/squeal $d/squeal 2>/dev/null; cp $home/starts $home/pick $d/ 2>/dev/null
+            find $home -maxdepth 4 -name "*.log" -size -2M -exec cp {} $d/ \; 2>/dev/null
+            echo "end $(date +%T.%3N)" >> $d/facts
+          }
+          while [ $n -lt 4 ]; do
+            for cli in $(ps -eo pid,etimes,args | awk '$2>=8 && /status --wait 20000/ && !/awk/ {print $1}'); do
+              [ -e $out/seen-$cli ] && continue
+              touch $out/seen-$cli; n=$((n+1)); dump $cli $out/$n-a; sleep 5; [ -d /proc/$cli ] && dump $cli $out/$n-b
+            done; sleep 0.3
+          done
+          X
+          cat > /tmp/one.sh <<'X'
+          k=$(echo $2 | cut -d: -f3); f=/tmp/o/$k-$1
+          if timeout 120 $T --exact $2 > $f 2>&1; then mv $f $f.ok; else mv $f $f.red; fi
+          X
+          bash /tmp/catch.sh /tmp/catch & w=$!
+          end=$(($(date +%s)+720)); r=0
+          while [ $(date +%s) -lt $end ] && [ -d /proc/$w ]; do r=$((r+1))
+            for i in 1 2 3 4 5 6 7 8 9 10; do echo "$r-$i daemon::first_look::a_start_with_nothing_changed_says_all_current_without_a_run"; echo "$r-$i daemon::remote::moved_node::the_same_program_with_another_node_is_taken_over_when_a_host_starts"; done | xargs -P5 -L1 sh /tmp/one.sh
+          done
+          for k in first_look remote; do echo "COUNT $k red $(ls /tmp/o/$k-*.red 2>/dev/null | wc -l) ok $(ls /tmp/o/$k-*.ok 2>/dev/null | wc -l)"; done
+          ls /tmp/catch; exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: catch, path: /tmp/catch, include-hidden-files: true }
