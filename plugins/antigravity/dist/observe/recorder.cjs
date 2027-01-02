@@ -179,7 +179,7 @@ if (settings !== null && !workerThreads.isInternalThread && !globalThis.__squeal
 }
 
 function install(settings) {
-  const { appendFileSync, lstatSync, readFileSync, statSync } = fs;
+  const { appendFileSync, lstatSync, readdirSync, readFileSync, statSync } = fs;
   const realpath = fs.realpathSync.native;
   const realSetImmediate = setImmediate;
   const root = settings.root.endsWith(path.sep) ? settings.root : settings.root + path.sep;
@@ -647,6 +647,44 @@ function install(settings) {
   };
 
   /**
+   * 032-1424. `cp` of a folder, also of one behind a link, brings each name and each byte in it, and
+   * Node asks for them below `fs`. So each folder in it counts as listed here, and each file as
+   * read. A `filter` would make Node ask by `fs`, but by another way, with its own errors and
+   * slower. What the run made itself is no input, if the copy does not follow a link in it.
+   */
+  const copies = (from, follows) => {
+    const file = current();
+    if (typeof file !== "string") return;
+    const known = knownOf(file);
+    if (!follows && isMine(file, known, from)) return;
+    if (!follows && isAnew(known, from)) return meets(from);
+    const above = new Set();
+    const walk = (dir, isReal) => {
+      const real = realpath(dir);
+      if (above.has(real)) return;
+      above.add(real);
+      recordKinds(["l"], dir, isReal);
+      meets(dir, false);
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const abs = path.join(dir, entry.name);
+        if (!kept(abs)) continue;
+        const isLink = entry.isSymbolicLink();
+        if (abs === gitEntry) recordKinds(["f"], abs);
+        else if (isLink ? follows && isThere(abs)?.isDirectory() : entry.isDirectory())
+          walk(abs, isReal && !isLink);
+        else recordKinds(["f"], abs, isReal && !isLink);
+      }
+      above.delete(real);
+    };
+    try {
+      walk(from, withSep(realpath(from)) === realRoot + withSep(from).slice(root.length));
+    } catch {
+      // Not all of it is known.
+      meets();
+    }
+  };
+
+  /**
    * A long-lived process that runs several batches, each for its own run, starts each batch
    * here: what is waiting goes to the batch before, every path is new again, and with `nextOut`
    * the records go to that folder, and children get it in `SQUEAL_OBSERVE`, both the one
@@ -947,7 +985,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, removed, making, tells, meets, plain, calls });
+  wrapFs({ scoped, record, proof, removed, making, tells, meets, copies, plain, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
