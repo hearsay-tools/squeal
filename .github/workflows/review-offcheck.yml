@@ -1,0 +1,64 @@
+name: Review 1413 offcheck
+on:
+  push:
+    branches: [probe/review-269-a-offcheck]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: previous, old: 4dda60178d5971c2a4a24f14cf3bdd29312b2582, ref: e0118c6254984cad09ad19956b314a61978683b2}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/probe}
+      - uses: actions/checkout@v4
+        with: {path: source, persist-credentials: false, ref: '${{ matrix.ref }}'}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: source/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: source/.node-version}
+      - name: Clean checkout
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.ref }}'
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          cd rust && rustup toolchain install
+          git status --short; git diff --exit-code
+      - name: Build CLI
+        working-directory: source/rust
+        run: cargo build --locked -p squeal-cli --bin squeal
+      - uses: actions/checkout@v4
+        if: matrix.old
+        with: {path: old, persist-credentials: false, ref: '${{ matrix.old }}'}
+      - name: Build the earlier daemon for its own store
+        if: matrix.old
+        working-directory: old
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.old }}'
+          pnpm install --frozen-lockfile
+          cd rust && rustup toolchain install
+          cargo build --locked -p squeal-cli --bin squeal
+          echo "OLD=$PWD/target/debug/squeal" >> "$GITHUB_ENV"
+          git status --short; git diff --exit-code
+      - name: Replays
+        working-directory: source
+        run: |
+          echo "Node $(node -v)"
+          for scene in rates same alias-query; do
+            python3 -u ../probe/.github/probe/offcheck.py "$scene" previous
+          done
+          unset OLD
+          python3 -u ../probe/.github/probe/offcheck.py rates live
+          git status --short; git diff --exit-code
