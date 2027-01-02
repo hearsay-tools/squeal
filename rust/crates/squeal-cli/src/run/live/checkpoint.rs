@@ -139,13 +139,14 @@ impl Live {
     /// one it was confirmed at. A final live refresh still has to corroborate the selected file keys.
     ///
     /// `Some` is why it ended without a verdict. The caller's read then says
-    /// which files have no result: some can still run (032-737).
+    /// which files have no result: some can still run (032-737). `folder` is one in
+    /// which somebody writes, if that held it up to the deadline.
     pub(in crate::run) fn wait_checkpoint(
         &self,
         id: &str,
         revision: i64,
-        fast: bool,
-        rests: bool,
+        (fast, rests): (bool, bool),
+        folder: &mut Option<String>,
     ) -> io::Result<Option<String>> {
         let late = |_| {
             io::Error::new(
@@ -156,7 +157,7 @@ impl Live {
         let db = self.layout.database(StoreKind::Main)?;
         let worktree = worktree_id_for(&self.root)?;
         let since = Instant::now();
-        let mut asked: Option<Instant> = None;
+        let (mut asked, mut looked) = (None::<Instant>, false);
         loop {
             let remaining = self.end.saturating_duration_since(Instant::now());
             let options = ReadOptions {
@@ -179,6 +180,10 @@ impl Live {
             // The store alone says when the run ends. Whether the daemon still answers and
             // holds nothing is asked once a second, and again at the end (032-638).
             if row.end.is_none() && asked.is_some_and(|at| at.elapsed() < PATIENT) {
+                // Who holds it up is asked once, while the daemon can still answer.
+                if remaining < PATIENT && !looked {
+                    (*folder, looked) = (self.only_folder().ok().flatten(), true);
+                }
                 self.rest(since).map_err(late)?;
                 continue;
             }

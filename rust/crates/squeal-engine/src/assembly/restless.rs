@@ -122,7 +122,10 @@ impl WorktreeEngine {
                 key.is_some_and(|key| below(&|dir| key.lists(dir)))
             })
         };
-        (self.listing).note_moves(ledger, pass, self.now, (patience, lost, cut), own);
+        // The look read the folders after this step began, so they have stood still
+        // since its end at most.
+        let now = self.now + took;
+        (self.listing).note_moves(ledger, pass, now, (patience, lost, cut), own);
         let active = self.flights.iter().filter(|f| f.active());
         self.ran = active.map(|f| f.tier.id).collect();
     }
@@ -149,7 +152,12 @@ impl WorktreeEngine {
         }
         let runs = !self.flights.is_empty();
         let (ledger, now) = (&self.ledger, self.now);
-        if self.listing.moves_alone(ledger, now, runs)? || self.listing.stands_again(ledger, now)? {
+        let (moves, still) = self.listing.moves_alone(ledger, now, runs)?;
+        let again = !moves && self.listing.stands_again(ledger, now)?;
+        if !moves && !still.is_empty() {
+            self.try_listers(&still);
+        }
+        if moves || again {
             self.deferred = Some(Batch {
                 reconcile: false,
                 paths: vec![],
@@ -158,6 +166,19 @@ impl WorktreeEngine {
             self.seldom.why = Why::Other;
         }
         Ok(())
+    }
+
+    /// Nobody writes in these. The last write can have come with the last of the
+    /// runs that were refused, and nothing else ends the rest then.
+    fn try_listers(&mut self, still: &[Option<PathId>]) {
+        let rows = self.inventory.rows().map(|(id, _, key)| (id, key));
+        let listers = rows.filter(|(id, key)| {
+            self.scheduler.rests(*id) && still.iter().any(|&dir| key.lists(dir))
+        });
+        for id in listers.map(|(id, _)| id).collect::<Vec<_>>() {
+            self.scheduler.try_now(self.now, id);
+            self.planner_wake = None;
+        }
     }
 
     /// The next moment for that.

@@ -287,6 +287,19 @@ impl Scheduler {
         }
     }
 
+    /// Nobody moves now what moved during its runs. So one run tells whether the
+    /// test did that itself, and its first rest need not pass before it. It is one
+    /// run in a row, and none in a group that runs only when somebody asks.
+    pub fn try_now(&mut self, now: u64, id: FileId) {
+        let first = (self.files.get(&id))
+            .filter(|e| e.refused == AT_ONCE && e.rest.is_some() && !self.asked_only(&e.work));
+        let Some(key) = first.map(|e| e.work.key.clone()) else {
+            return;
+        };
+        self.files.get_mut(&id).unwrap().end_rest();
+        self.move_up_held(now, id, &key);
+    }
+
     /// Repeated env-only writes will not settle by waiting longer. A new
     /// key or an explicit request wakes the file as usual.
     pub fn wait_for_edit(&mut self, id: FileId) {

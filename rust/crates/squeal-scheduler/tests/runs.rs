@@ -238,6 +238,24 @@ fn what_moves_outside_in_a_rest_starts_it_again_at_the_same_length() {
     rests(&mut s);
 }
 
+/// 032-1394. Nobody moves now what refused its runs, which one run shows at once.
+/// What the test moves itself refuses that one too, and there is no other.
+#[test]
+fn a_first_rest_can_end_with_one_run() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    let id = work(0).id;
+    rekey(&mut s, 0, 1);
+    // It does not rest yet.
+    s.try_now(0, id);
+    rests(&mut s);
+    s.try_now(100, id);
+    let t = start(&mut s, 100);
+    s.finish(t.id, End::Completed, [(id, Report::Unstable)]);
+    assert_eq!(next(&mut s, 200), 60_000);
+    s.try_now(300, id);
+    assert_eq!((next(&mut s, 300), phase(&s, 0)), (59_900, Phase::Unknown));
+}
+
 /// The rest begins when the run has ended, also if the key moved at its start.
 #[test]
 fn a_long_run_is_no_part_of_the_rest_and_a_second_move_counts_once() {

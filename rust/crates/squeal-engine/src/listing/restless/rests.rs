@@ -68,10 +68,11 @@ impl Folder {
     pub(super) fn remembers(&self, since: u64) -> bool {
         self.rounds > 0 && since < KEPT_MS
     }
-    /// What such a look found. It hides the folder if somebody writes there.
-    pub(super) fn probed(&mut self, read: Option<Read>, now: u64) {
+    /// What such a look found. It hides the folder if somebody writes there. Whether
+    /// this was the second look, and nobody does.
+    pub(super) fn probed(&mut self, read: Option<Read>, now: u64) -> bool {
         let Some(mut probe) = self.probe.take().filter(|_| !self.hidden) else {
-            return;
+            return false;
         };
         if read.is_none() || probe.first.is_some() && read != probe.first {
             // However many tests list it, this is one round.
@@ -83,8 +84,9 @@ impl Folder {
             self.gap = 0;
             self.hide(now, least);
             (self.seen, self.last) = (read, now);
-            return;
+            return false;
         }
+        let second = probe.first.is_some() && probe.pause == PROBE_MS;
         if probe.first.is_none() {
             (self.last, probe.first) = (now, read);
         } else {
@@ -92,6 +94,7 @@ impl Folder {
         }
         probe.at = now + probe.pause;
         self.probe = Some(probe).filter(|p| p.pause <= LONGEST_MS);
+        second
     }
 }
 
@@ -109,13 +112,14 @@ impl Listing {
 
     /// Whether somebody writes in a folder of a test that rests. It is hidden
     /// then, which the next look has to tell. `runs`: one that is open can have
-    /// moved it, and its end brings a look of its own.
+    /// moved it, and its end brings a look of its own. And the folders in which the
+    /// second look has just found that nobody writes.
     pub(crate) fn moves_alone(
         &mut self,
         ledger: &Ledger,
         now: u64,
         runs: bool,
-    ) -> io::Result<bool> {
+    ) -> io::Result<(bool, Vec<Directory>)> {
         let folders = self.restless.0.iter_mut();
         let mut due = vec![];
         for (&dir, folder) in folders {
@@ -131,14 +135,16 @@ impl Listing {
             }
         }
         if due.is_empty() {
-            return Ok(false);
+            return Ok((false, vec![]));
         }
         let root = Root::open(&self.repo.root)?;
-        let mut hides = false;
+        let (mut hides, mut still) = (false, vec![]);
         for (dir, folder) in due {
-            folder.probed(now_read(&root, bare(ledger, dir)?)?, now);
+            if folder.probed(now_read(&root, bare(ledger, dir)?)?, now) {
+                still.push(dir);
+            }
             hides |= folder.hidden;
         }
-        Ok(hides)
+        Ok((hides, still))
     }
 }

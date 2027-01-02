@@ -121,9 +121,14 @@ impl Selection {
     }
 }
 
+/// Why there is no result, and who can change that.
+pub(super) fn writes_in(folder: &str) -> String {
+    format!(
+        "a program writes in {folder} all the time, and a test that lists this folder has no result before that ends"
+    )
+}
 /// For a request without a limit.
 pub(in crate::run) fn gives_up(folder: &str) -> String {
-    format!(
-        "a program writes in {folder} all the time, and a test that lists this folder has no result before that ends; end the program, or wait for longer with --wait <ms>"
-    )
+    let why = writes_in(folder);
+    format!("{why}; end the program, or wait for longer with --wait <ms>")
 }

@@ -100,7 +100,11 @@ fn who_asks_while_a_program_writes_waits_to_the_limit() {
         let text = r.cli(&[args, &["--wait", "6000"]].concat(), 3);
         println!("{args:?}: {:?} {text}", began.elapsed());
         assert!((5..10).contains(&began.elapsed().as_secs()), "{text}");
-        assert!(text.contains("a.test.mjs"), "{text}");
+        let why = match args[1] {
+            "--all" => "writes in data all the time",
+            _ => "a.test.mjs",
+        };
+        assert!(text.contains(why), "{text}");
     }
     writer.end();
     r.stop();

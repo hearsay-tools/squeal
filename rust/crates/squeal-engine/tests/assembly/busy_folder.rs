@@ -163,7 +163,9 @@ impl Bed {
 fn edits_count_while_a_folder_moves(slow_git: bool, first_part: bool) {
     let mut bed = Bed::new(slow_git, first_part);
     let writer = Writer::new(&bed.t);
-    bed.edits(3, 25);
+    bed.edits(1, 25);
+    // It is hidden now. A slow look is no time in which the folder stood still.
+    bed.edits(2, 8);
     drop(writer);
     bed.e.shutdown().unwrap();
 }
