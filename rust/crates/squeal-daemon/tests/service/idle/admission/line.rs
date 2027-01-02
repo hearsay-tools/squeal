@@ -67,21 +67,39 @@ fn a_line_stays_open_until_a_write_to_its_own_session() {
 }
 
 /// Another program can write into the store itself, as the hooks of the stable
-/// do, and only a question finds that. So a waiter in a turn keeps asking.
+/// do, and only a question finds that. So a waiter in a turn asks every 5 s.
 #[test]
 fn a_waiter_in_a_turn_learns_of_an_end_that_somebody_else_wrote() {
     let f = Fixture::new();
     let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
     let wait = s.polled(pending(admit(&s).unwrap()));
-    assert!(!s.leaves(&wait).open(), "in its turn");
+    let line = s.leaves(&wait);
+    let kept = Instant::now();
+    f.service.tick(kept + Duration::from_millis(4_500));
+    assert!(line.open(), "in its turn");
     let store = f.service.scratch.database(StoreKind::Main).unwrap();
     let ended = rusqlite::Connection::open(store).unwrap().execute(
         r#"UPDATE meta SET value=replace(value,'"in-turn"','"idle"') WHERE value LIKE '%"in-turn"%'"#,
         [],
     );
     assert_eq!(ended.unwrap(), 1);
+    f.service.tick(kept + Duration::from_secs(5));
+    assert!(!line.open(), "it asks again");
     let wait = s.polled(wait);
-    assert!(s.leaves(&wait).open(), "idle");
+    let line = s.leaves(&wait);
+    f.service.tick(Instant::now() + Duration::from_secs(50));
+    assert!(line.open(), "idle");
+}
+
+#[test]
+fn the_end_of_the_turn_lets_go_at_once() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let wait = s.polled(pending(admit(&s).unwrap()));
+    let line = s.leaves(&wait);
+    assert!(line.open());
+    quiet_end(&s);
+    assert!(!line.open());
 }
 
 #[test]

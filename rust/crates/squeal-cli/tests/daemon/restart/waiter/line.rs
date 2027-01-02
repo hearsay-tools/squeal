@@ -1,7 +1,7 @@
 //! 032-1429: a waiting hook sleeps on the connection of its last question and
 //! asks again when the daemon closes it.
 use super::super::handover::{killed::kill, start};
-use super::late_end::relay;
+use super::late_end::{open, relay};
 use super::resumed::{Idle, LONG, alive, end_turn};
 use super::*;
 
@@ -50,6 +50,30 @@ fn a_later_end_of_the_turn_ends_the_sleep_and_its_news_wake_once() {
     end_turn(&s.repo);
     s.gate = None;
     woke(s.woken());
+    s.told_no_more();
+}
+
+/// The daemon does not hear of it, so the waiter finds it at its next question.
+#[test]
+fn an_end_of_the_turn_that_another_program_wrote_wakes_within_seconds() {
+    let mut s = open();
+    sleeps_on_the_line(&s.waiter);
+    let db = db(&s.repo);
+    let file = r#""app\u0000x.test.mjs""#;
+    let wrote = db.execute(
+        &format!(
+            r#"UPDATE meta SET value=replace(value,'"in-turn"','"idle","testFiles":[{file}],
+             "newTestFiles":false,"keys":{{{file}:"'||(SELECT key FROM test_file_keys
+             WHERE worktree_id=?1 AND path='x.test.mjs')||'"}}') WHERE value LIKE '%"in-turn"%'"#
+        ),
+        [worktree(&s.repo)],
+    );
+    assert_eq!(wrote.unwrap(), 1);
+    s.gate = None;
+    let failed = Instant::now();
+    woke(s.woken());
+    let took = failed.elapsed();
+    assert!(took < Duration::from_secs(9), "{took:?}");
     s.told_no_more();
 }
 
