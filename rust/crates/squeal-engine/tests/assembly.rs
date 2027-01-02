@@ -314,6 +314,8 @@ mod first_run;
 mod folder_packages;
 #[path = "assembly/gathered.rs"]
 mod gathered;
+#[path = "assembly/gathered_edit.rs"]
+mod gathered_edit;
 #[path = "assembly/git_entry.rs"]
 mod git_entry;
 #[path = "assembly/git_fails.rs"]

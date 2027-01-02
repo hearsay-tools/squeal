@@ -274,6 +274,13 @@ impl Scheduler {
             .any(|e| e.origin == Origin::Edit && !e.work.many)
     }
 
+    /// A file that an edit changed or reached is due or runs. `ended` do not run
+    /// any more: only their results are missing.
+    pub fn edit_goes_on(&self, now: u64, ended: &[RunId]) -> bool {
+        let runs = |id: &RunId| !ended.contains(id) && self.is_edit(*id);
+        self.flights.keys().any(runs) || self.due(now).any(|e| e.origin == Origin::Edit)
+    }
+
     /// The named waits that this run is for: each asked for all its files at once.
     pub fn batches_of(&self, id: RunId) -> impl Iterator<Item = u64> {
         self.files_of(id).filter_map(|e| e.batch)
