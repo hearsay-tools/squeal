@@ -14,6 +14,8 @@ class Scene:
   self.env=dict(HOME=str(self.d),PATH=os.environ['PATH'],TMPDIR=str(self.d),XDG_RUNTIME_DIR=str(self.d),CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='1800000',SQUEAL_RUNNER_HOST=host[v],GIT_NO_REPLACE_OBJECTS='1')
   git=lambda *a:call(['git',*a],r,self.env)
   git('init','-q'); (r/'squeal.config.json').write_text(json.dumps(dict(nodeTest=[dict(name='app',include=['**/*.test.mjs'])],coverage=dict(enabled=False),lint=dict(enabled=False),complexity=dict(enabled=False),stop=dict(waitMs=0))))
+  if 'groups' in sys.argv[1]:
+   config=r/'squeal.config.json';cfg=json.loads(config.read_text());cfg['checks']=[dict(name='core',at='edit',runner='nodeTest',project='app')];config.write_text(json.dumps(cfg))
   (r/'x.test.mjs').write_text("import test from 'node:test';test('initial',()=>{});")
   (r/'.gitignore').write_text('node_modules/\n');git('add','.');git('-c','user.name=T','-c','user.email=t@example.org','commit','-qm','seed')
   for w in self.roots[1:]:git('worktree','add','-q','--detach',str(w))
@@ -77,13 +79,17 @@ test('gated',async()=>{{await new Promise((ok,fail)=>net.connect('{path}').on('e
  return peer,sock
 
 def triggered(a,r,s,label,method,ver=None,more=None):
- a.hook(r,s,'user-prompt-submit'); peer,sock=gate(a,r,label,method);a.hook(r,s,'post-tool-batch')
- if method in ('stable','late','empty','external'):
-  p=a.hook(r,s,'waiter','Stop' if method=='late' else 'UserPromptSubmit',ver,more,90000)
+ a.hook(r,s,'user-prompt-submit')
+ if method in ['idleTS','idleSQL']:
+  assert not a.hook(r,s,'stop');print('IDLE before',turn(a,r,s));p=a.hook(r,s,'waiter','Stop',ms=90000);time.sleep(1.0);peer,sock=gate(a,r,label,method)
+ else:
+  peer,sock=gate(a,r,label,method);a.hook(r,s,'post-tool-batch')
+ if method in ('stable','late','empty','external','idleTS','idleSQL'):
+  if method not in ['idleTS','idleSQL']:p=a.hook(r,s,'waiter','Stop' if method=='late' else 'UserPromptSubmit',ver,more,90000)
   time.sleep(0.85)
-  if method=='stable':
+  if method in ('stable','idleTS'):
    print('stable before',turn(a,r,s));print('TS Stop',a.hook(r,s,'stop',ver='stable')[:200]);print('stable after',turn(a,r,s))
-  elif method=='external':
+  elif method in ('external','idleSQL'):
    wt=hashlib.sha256(str(r).encode()).hexdigest()[:16]
    with sqlite3.connect(a.db) as c:
     key=c.execute("select key from test_file_keys where worktree_id=? and path='x.test.mjs'",(wt,)).fetchone()[0]
@@ -98,7 +104,10 @@ def triggered(a,r,s,label,method,ver=None,more=None):
   if method=='kill':
    for rt in a.roots:
     if rt!=r:a.cli(rt,'start')
- state=turn(a,r,s); wchan=Path(f'/proc/{p.pid}/wchan'); channel=wchan.read_text() if wchan.exists() else 'exited'
+ if method=='branch':call(['git','switch','-qc',label],r,a.env)
+ state=turn(a,r,s)
+ if method in ['idleTS','idleSQL']:print('IDLE after',state)
+ wchan=Path(f'/proc/{p.pid}/wchan'); channel=wchan.read_text() if wchan.exists() else 'exited'
  t=now();peer.close()
  try:rc=p.wait(75)
  except sp.TimeoutExpired:p.terminate();rc=p.wait(4)
@@ -108,7 +117,7 @@ def triggered(a,r,s,label,method,ver=None,more=None):
  return ms if ok else None
 
 def mixed():
- for i,(daemon,hook,method) in enumerate([('base','base','stable'),('head','head','stable'),('base','base','external'),('head','head','external'),('head','stable','normal'),('compat','old','empty'),('old','compat','empty'),('head','old','normal'),('old','head','normal')]):
+ for i,(daemon,hook,method) in enumerate([('base','base','stable'),('head','head','stable'),('base','base','external'),('head','head','external'),('head','stable','normal'),('compat','old','empty'),('old','compat','empty'),('base','old','normal'),('old','base','normal'),('head','old','normal'),('old','head','normal')]):
   a=Scene(daemon,1);r=a.roots[0];s='session';a.open(r,s);time.sleep(1)
   try:triggered(a,r,s,'mixed'+str(i),method,hook)
   finally:a.stop()
@@ -119,7 +128,7 @@ def pair(n,methods):
   for i,r in enumerate(a.roots):
    s=f'session{i}';a.open(r,s);a.hook(r,s,'stop');sessions[v,i]=a.hook(r,s,'waiter','Stop')
  for method in methods:
-  for j in range(20):
+  for j in range(1 if method in ['idleTS','idleSQL'] else 20):
    for v,a in scenes.items():
     i=j%n;r=a.roots[i];s=f'session{i}';a.hook(r,s,'user-prompt-submit');p=sessions[v,i];assert p.wait(4)==0,(p.returncode,p.stderr.read())
     val=triggered(a,r,s,method+str(j),method);counts[v,method].append(val);a.hook(r,s,'stop');sessions[v,i]=a.hook(r,s,'waiter','Stop')
