@@ -1,0 +1,23 @@
+name: Probe old names at a start
+on: { push: { branches: ["probe/old-names5-1418"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile; cd rust; rustup toolchain install
+      - uses: astral-sh/setup-uv@v7
+        with: { version: "0.12.2" }
+      - run: |
+          cd rust; export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/idle-pytest"; uv sync --locked --python 3.13 --project ../test/keys/validity/python
+          PATH="${SQUEAL_NODE%/*}:$UV_PROJECT_ENVIRONMENT/bin:$PATH" cargo test --locked -q -p squeal-cli --test cli -- --include-ignored asleep::idle_pytest
