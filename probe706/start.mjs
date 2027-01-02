@@ -325,8 +325,9 @@ await kit.measure(async () => {
     await sleep(30_000);
     for (const kind of ["text", "json"]) await asks(v, 1, "30 s later", KNOWN, kind);
     await asks(v, 1, "a source", "src/delivery/format.ts", "text");
-    const run = await side.squeal(["retry", KNOWN, "--wait", "120000"], { cwd: first, ms: 150_000 });
+    const run = await side.squeal(["retry", KNOWN], { cwd: first, ms: 150_000 });
     console.log("run", run.code, run.text.slice(0, 500));
+    await asks(v, 1, "after retry", KNOWN, "text");
     await stopAll();
     await up(v);
     for (const kind of ["json", "text"]) await asks(v, 2, "first wait, it has a result", KNOWN, kind);
