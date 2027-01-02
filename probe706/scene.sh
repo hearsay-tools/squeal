@@ -21,8 +21,11 @@ times() { # name, filter, how often
 }
 lscpu | grep "Model name"
 bin
+if [ "$1" = file ]; then
+  times "in the file" shared_walks:: 20; [ $bad = 0 ] || rc=1
+  exit $rc
+fi
 times "alone" $T 20; [ $bad = 0 ] || rc=1
-times "in the file" shared_walks:: 20; [ $bad = 0 ] || rc=1
 
 python3 -I - $M "$LOOK" <<'PY'
 import sys
@@ -41,7 +44,7 @@ sub('/mod.rs', a, a + '''
                 use std::io::Write as _;
                 let begun = asked.runner + STEP_NS;
                 let mut f = std::fs::OpenOptions::new().create(true).append(true).open("%s").unwrap();
-                let _ = writeln!(f, "LOOK old {old} first {}: the runner began {} ms after the newest change of the worktree, {} ms after that of the list, {:?}", first.get(&asked.runner).and_then(|r| r.get()).is_some_and(same), (begun - tree.newest) / 1_000_000, (begun - changed) / 1_000_000, print::NEWEST.with(|n| n.borrow().clone()));
+                let _ = writeln!(f, "LOOK old {old} first {}: the runner began {} ms after the newest change of the worktree, {} ms after that of the list, {:?}", first.get(&asked.runner).is_some_and(same), (begun - tree.newest) / 1_000_000, (begun - changed) / 1_000_000, print::NEWEST.with(|n| n.borrow().clone()));
             }''' % look)
 PY
 bin
