@@ -98,6 +98,20 @@ impl Live {
         .ok()?
     }
 
+    /// A folder that holds up a test, if nothing else is left to wait for.
+    fn only_folder(&self) -> io::Result<Option<String>> {
+        let reply = self.inventory(false)?;
+        let rows = reply["files"].as_array().into_iter().flatten();
+        let mut folder = None;
+        for row in rows {
+            if matches!(row["phase"].as_str(), Some("queued" | "running")) {
+                return Ok(None);
+            }
+            folder = folder.or(row["awaitsFolder"].as_str());
+        }
+        Ok(folder.map(String::from))
+    }
+
     /// Why a file has no result, as its last run left it in the store.
     pub(in crate::run) fn reason(&self, file: &TestFileRef) -> Option<String> {
         let db = self.layout.database(StoreKind::Main).ok()?;
@@ -154,8 +168,10 @@ impl Live {
             })
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::NotFound)?;
+            // One that was open before this request has the revision of its own until
+            // it is complete.
             if owner != worktree
-                || row.revision < revision
+                || row.completed_at.is_some() && row.revision < revision
                 || row.lane.as_deref() != fast.then_some("fast")
             {
                 return Err(io::Error::other("checkpoint provenance changed"));
@@ -189,6 +205,11 @@ impl Live {
                         );
                     }
                     return Ok(Some(why));
+                }
+                None if self.gives_up(since)
+                    && let Some(folder) = self.only_folder()? =>
+                {
+                    return Err(io::Error::other(selection::gives_up(&folder)));
                 }
                 None => self.rest(since).map_err(late)?,
             }

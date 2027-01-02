@@ -88,6 +88,8 @@ impl WorktreeEngine {
         // The short gathering deadline is not the lifetime of the answer.
         for (file, key) in files {
             if let Some(id) = self.inventory.id(&self.ledger, file) {
+                let now = self.inventory.key(&self.ledger, file);
+                let key = if key == crate::ANY_KEY { now } else { key };
                 self.scheduler.await_result(id, key);
                 self.planner_wake = None;
             }

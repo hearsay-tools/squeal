@@ -115,8 +115,8 @@ fn file(f: File) -> Value {
     if again && let Value::Object(o) = &mut row {
         o.insert("looksAgain", true);
     }
-    if let (Some(patience), Value::Object(o)) = (folder, &mut row) {
-        o.insert("awaitsFolderMs", patience.as_millis() as i64);
+    if let (Some(folder), Value::Object(o)) = (folder, &mut row) {
+        o.insert("awaitsFolder", folder);
     }
     if unconfirmed && let Value::Object(o) = &mut row {
         o.insert("unconfirmed", true);
@@ -276,13 +276,13 @@ mod tests {
             moment_pending: false,
             rests: false,
             looks_again: true,
-            awaits_folder: Some(std::time::Duration::from_secs(3)),
+            awaits_folder: Some("dist".into()),
             unconfirmed: true,
             known: None,
         };
         assert_eq!(
             squeal_json::to_string(&file(waiting)),
-            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"awaitsFolderMs":3000,"unconfirmed":true}"#
+            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"awaitsFolder":"dist","unconfirmed":true}"#
         );
     }
 

@@ -450,8 +450,8 @@ daemon that listens.
   enters this code.
 
 **A folder in which somebody writes** (032-1394). A test that lists it has no key
-until it stands still, so it is neither queued nor running. Its row then has
-`awaitsFolderMs`: for how long a request holds for it (`FolderWait` in the engine).
-It is `Phase::Folder` for that long once nothing else is pending, and unknown after
-that. `run` has the same rule in `selection/follow.rs`, `run --all` in the daemon's
-checkpoint.
+until it stands still, so it is neither queued nor running. Its row then names the
+folder, `awaitsFolder`. It is `Phase::Folder`, and the wait goes on to its deadline.
+`run` has the same rule in `selection/follow.rs`, `run --all` in the daemon's
+checkpoint. Only `run --wait` without a number gives up, after half a minute in which
+nothing else was left to wait for.

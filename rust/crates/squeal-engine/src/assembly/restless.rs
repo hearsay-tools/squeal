@@ -2,7 +2,6 @@
 //! that moves all the time, and when it may be listed again.
 use super::*;
 use squeal_watch::Batch;
-use std::time::Instant;
 
 /// A moment that came while the folder may not be listed again yet.
 const AGAIN_MS: u64 = 250;
@@ -19,28 +18,18 @@ pub(super) struct Rustles {
     pub lost_ms: u64,
 }
 
-/// A request waits for the folders that the tests list which still owe it a
-/// result, once nothing else does. It gives up if a program goes on there.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FolderWait(Option<Instant>);
-
-impl FolderWait {
-    /// `others`: it waits for something else too. `patience`: of each such test
-    /// (`FileView::awaits_folder`).
-    pub fn holds(&mut self, others: bool, patience: impl Iterator<Item = Duration>) -> bool {
-        let Some(shortest) = patience.min() else {
-            self.0 = None;
-            return false;
-        };
-        if others {
-            self.0 = None;
-            return true;
-        }
-        self.0.get_or_insert_with(Instant::now).elapsed() <= shortest
-    }
-}
-
 impl WorktreeEngine {
+    /// Somebody asks for results. Each request that comes to the daemon says so.
+    pub fn somebody_asks(&mut self) {
+        self.listing.asks(self.now);
+    }
+
+    /// Somebody writes in this folder, which the test lists, so it has no key.
+    pub(super) fn awaited_folder(&self, file: &TestFileRef) -> Option<&str> {
+        let key = self.inventory.index.as_ref()?.get(&self.ledger, file)?;
+        self.listing.hidden_of(&self.ledger, |dir| key.lists(dir))
+    }
+
     /// To list a folder again begins a listing, so it ends none, and it takes no
     /// run that has ended its proof.
     fn may_free(&self) -> bool {

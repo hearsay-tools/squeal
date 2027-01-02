@@ -13,6 +13,8 @@ const MOST: usize = 1_000;
 /// as long, and after so many rounds in a row its tests only rest. Somebody else
 /// writes at other times too, see `Folder::touched`.
 const ROUNDS: u32 = 10;
+/// Half of the pause in the second round. In the first a moment is enough.
+pub(super) const ROUND_MS: u64 = 500;
 /// A round is forgotten after this. A few runs of a slow test take a while.
 const KEPT_MS: u64 = 600_000;
 
@@ -50,11 +52,9 @@ impl Folder {
     }
     /// Somebody asks for a result. A moment of stillness is enough then, and there
     /// is one more round.
-    pub(super) fn asked(&mut self) {
+    pub(super) fn asked(&mut self, now: u64) {
         self.rounds = self.rounds.min(ROUNDS - 1);
-        if self.hidden {
-            (self.pause, self.checked) = (self.pause.min(STILL_MS), 0);
-        }
+        (self.least, self.eager) = (0, now);
     }
     pub(super) fn remembers(&self, since: u64) -> bool {
         self.rounds > 0 && since < KEPT_MS
@@ -65,15 +65,15 @@ impl Folder {
             return;
         };
         if read.is_none() || probe.first.is_some() && read != probe.first {
-            // The runs that it refused were moves too.
-            self.moves = MOVES - 1;
-            self.moved(now, u64::MAX, false);
             // However many tests list it, this is one round.
-            let longer = (STILL_MS << self.rounds.min(5)).min(LONGEST_MS);
-            self.pause = self.pause.max(longer);
+            let least = match self.rounds {
+                0 => 0,
+                n => (ROUND_MS << n.min(6)).min(LONGEST_MS),
+            };
             self.rounds += 1;
-            self.seen = read;
-            self.found(now);
+            self.gap = 0;
+            self.hide(now, least);
+            (self.seen, self.last) = (read, now);
             return;
         }
         if probe.first.is_none() {

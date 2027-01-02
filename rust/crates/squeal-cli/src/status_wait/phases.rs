@@ -7,7 +7,10 @@ use super::{n, s};
 use squeal_json::Value;
 use squeal_states::model::KeyRow;
 use squeal_store::repos::TestFileRef;
-use std::{collections::HashMap, io, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -41,8 +44,8 @@ pub(super) struct Phases {
     revision: i64,
     pub moves: Vec<(TestFileRef, EditMove)>,
     files: HashMap<(String, String), (String, Phase)>,
-    /// For how long a wait holds for the folder of each of these.
-    folders: HashMap<(String, String), Duration>,
+    /// Somebody writes in a folder that these list.
+    folders: HashSet<(String, String)>,
 }
 
 impl Phases {
@@ -54,10 +57,10 @@ impl Phases {
             .then_some(*phase)
     }
     /// Its key is none that the store has.
-    pub fn folder(&self, row: &KeyRow) -> Option<Duration> {
+    pub fn awaits_folder(&self, row: &KeyRow) -> bool {
         let f = &row.test_file;
-        let patience = self.folders.get(&(f.project.clone(), f.path.clone()))?;
-        (row.revision == self.revision).then_some(*patience)
+        row.revision == self.revision
+            && (self.folders).contains(&(f.project.clone(), f.path.clone()))
     }
 }
 
@@ -73,7 +76,7 @@ pub(super) fn collect(
         revision,
         moves: vec![],
         files: HashMap::new(),
-        folders: HashMap::new(),
+        folders: HashSet::new(),
     };
     let mut seen = 0u32;
     let mut fence = None;
@@ -133,11 +136,9 @@ pub(super) fn collect(
                     },
                 ));
             }
-            if let (None, Some(ms)) = (phase, row["awaitsFolderMs"].as_i64()) {
-                phases.folders.insert(
-                    (s(&row["project"]).into(), s(&row["path"]).into()),
-                    Duration::from_millis(ms as u64),
-                );
+            if phase.is_none() && !row["awaitsFolder"].is_null() {
+                let name = (s(&row["project"]).into(), s(&row["path"]).into());
+                phases.folders.insert(name);
             }
             let Some(phase) = phase else { continue };
             let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;
