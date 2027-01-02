@@ -120,24 +120,55 @@ describe("observedInputs: a new folder with the time of this run in its name", {
     expect(row?.temporary).toBeUndefined();
   });
 
-  // Jest runs `globalSetup` in the process of the tests, and that can keep a time for the next run.
-  it("not with a time from before the last call of this process for no test or another one", () => {
-    const wait = "const at = Date.now(); while (Date.now() === at);";
-    const seen = (stamp: string, before: string) =>
-      observe(
+  // Who ran before this file in its process can keep a time for the next run: Jest's `globalSetup`,
+  // and another file of a worker that runs several, with which this one can share a module.
+  describe("after others in its process", () => {
+    const wait = "while (Date.now() === at);";
+    const seenAfter = (before: string, stamp: string) => {
+      const seen = observe(
         {
-          "main.mjs": `import fs from "node:fs"; globalThis.__vitest_worker__ = {}; const t = process.env.VITEST_FILE; const set = (file) => { globalThis.__vitest_worker__.filepath = file; }; ${before} ${wait} set(t); const d = "out/in/" + ${stamp}; fs.mkdirSync(d); fs.writeFileSync(d + "/f", "x"); fs.existsSync(d + "/f"); process.stdout.write(d);`,
+          "main.mjs": `import fs from "node:fs"; globalThis.__vitest_worker__ = {}; const t = process.env.VITEST_FILE; const first = t.replace("test.ts", "first.ts"); const vitest = (file) => { globalThis.__vitest_worker__.filepath = file; }; const jest = (file) => { if (file) globalThis[Symbol.for("squeal.testFileStarted")] = Date.now(); globalThis[Symbol.for("squeal.currentTestFile")] = file; }; const keep = () => { const now = Date.now(); fs.writeFileSync("stamp", String(now)); return now; }; let now; ${before} const at = Date.now(); ${wait} const d = "out/in/" + ${stamp}; fs.mkdirSync(d); fs.writeFileSync(d + "/f", "x"); fs.existsSync(d + "/f"); process.stdout.write(d);`,
           "out/in/old": "x",
         },
         "main.mjs",
         { viaVitest: true },
       );
-    const keep = 'const now = Date.now(); fs.writeFileSync("stamp", String(now));';
-    for (const before of [keep, `set(t.replace("test.ts", "first.ts")); ${keep}`]) {
-      expect(seen("now", before).inputs[0]?.temporary, before).toBeUndefined();
-      const own = seen("Date.now()", before);
-      expect(own.inputs[0]?.temporary, before).toEqual([own.stdout]);
-    }
+      expect(seen.inputs[0]?.made).toEqual([seen.stdout]);
+      return { temporary: seen.inputs[0]?.temporary, d: seen.stdout };
+    };
+    const pause = `{ const at = Date.now(); ${wait} }`;
+
+    it.each([
+      ["a setup in Vitest's worker", `now = keep(); ${pause} vitest(t);`, true],
+      ["a setup in Jest's process", `now = keep(); ${pause} jest(t);`, true],
+      [
+        "another file in Jest's process",
+        `jest(first); now = keep(); jest(); ${pause} jest(t);`,
+        true,
+      ],
+      // No time at all: the second file can share one that a module takes for both.
+      ["another file of the worker", `vitest(first); now = keep(); ${pause} vitest(t);`, false],
+      [
+        "one before that",
+        `vitest(first); now = keep(); vitest(); ${pause} keep(); vitest(t);`,
+        false,
+      ],
+    ])("not with a time of %s", (_, before, own) => {
+      expect(seenAfter(before, "now").temporary).toBeUndefined();
+      const { temporary, d } = seenAfter(before, "Date.now()");
+      expect(temporary).toEqual(own ? [d] : undefined);
+    });
+
+    // Jest calls `fs` for no file between, and a module that the test loads is such a call too.
+    it("with the time that a file in Jest's process took before a `require`", () => {
+      const load =
+        'jest(); fs.existsSync("src"); globalThis[Symbol.for("squeal.currentTestFile")] = t;';
+      const { temporary, d } = seenAfter(
+        `jest(t); ${pause} now = Date.now(); ${pause} ${load}`,
+        "now",
+      );
+      expect(temporary).toEqual([d]);
+    });
   });
 
   // What the test did there before can have left what it finds now.

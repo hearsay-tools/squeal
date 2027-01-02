@@ -271,17 +271,21 @@ names that nobody here can tell from fixed ones.
 
 No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
 `process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
-what the runner's own process lists (`globalSetup`, `import.meta.glob`).
+what the runner's own process lists (`globalSetup`, `import.meta.glob`). For a made-up
+name or one from the time (below) that is also one that the test itself keeps in
+`node:sqlite` and takes again in the next run, or that a server hands it which `globalSetup`
+started. The TypeScript engine has the same limit.
 
 *A name from the time.* `out/run-${process.pid}-${Date.now()}`, made with `mkdir`, is such a
 name too: no run that begins later has that millisecond. The recorder takes the 13 digits
 at the start or the end of any longer number in the name, and they have to lie between the
-last call to `fs` that this process made for somebody else and now. A time that is kept for
-a later run was written or read by then: by Jest's `globalSetup`, which runs in the process
-of the tests, by another test file of the worker, or by an earlier run. Or the test itself
-keeps it, and then the run has changed something elsewhere. The start of the process and
-its reset for a new run count as such a call. So a test that Jest loads a module for after it
-took the time can lose the gain.
+start of the test file and now. An older time can come from who ran before it in the process
+and keeps it for a later run, and nothing that the file does tells of that: Jest's
+`globalSetup`, a test environment, or another file. Jest's runtime tells the recorder when
+each file starts (`squeal.testFileStarted`). For Vitest and `node:test` it is the last call
+that the process made before its first one for the file. There a module can take a time for
+all files of a worker (`isolate: false`) after any of them started, so once a process or a
+thread has worked for another file, no name from the time counts.
 A whole second is none either: a time rounded to a second, a minute or a day comes again. So
 one name in a thousand costs a run more.
 Another process can have such a name in the same second, so it counts only for a folder that
