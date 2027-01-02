@@ -1,5 +1,5 @@
 //! One engine with its journal over one worktree, driven as the daemon does.
-use super::machine::Machine;
+use super::{first, machine::Machine};
 use crate::{
     hunt_engine::journal::Repo,
     journal::{self, Journal},
@@ -50,7 +50,11 @@ impl Life {
     fn begin(&mut self, repo: &Repo, name: &str) {
         let mut j = match &self.machine {
             Some(machine) => machine.start(repo, &self.root, name),
-            None => repo.at(&self.root, name),
+            None => {
+                let mut reg = repo.registration(&self.root, name);
+                first::short(&mut reg);
+                Journal::start(&repo.scratch, &repo.writer, reg, 0, 100).unwrap()
+            }
         };
         let id = j.engine().worktree().to_owned();
         self.id.clone_from(&id);
