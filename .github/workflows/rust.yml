@@ -160,6 +160,10 @@ jobs:
             sed -i 's/.filter(|_| now.here == before.here)//' $M/mod.rs; red "CHANGED SINCE" $E --lib -- shared_walks
             sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
           else
+            C="-p squeal-cli -- --ignored --test-threads=1 a_daemon_that_starts_again"
+            git restore --source=e669fde4dd --worktree -- crates/squeal-engine/src; red "BEFORE THE REPAIR" $C
+            sed -i 's/.filter(|p| !p.doubted);/.filter(|_| true);/' $M/marks.rs; red "MARKS IN DOUBT" $C
+            sed -i 's/true => std::mem::take(&mut unconfirmed.known),/true => HashSet::new(),/' $M/confirm.rs; red "MARKS AFTER A DIFFERENCE" $E --test assembly -- $I shared_walks::marks
             sed -i 's/let parts: \[&\[u8\]; 6\] = \[FORMAT, &self.here.worktree, /let parts: [\&[u8]; 6] = [FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
             sed -i 's/, packages, scope, print, &list\];/, FORMAT, scope, print, \&list];/' $M/marks.rs; red "ANY PACKAGE" $E --lib -- shared_walks
             sed -i 's/, packages, scope, print, &list\];/, packages, scope, print, FORMAT];/' $M/marks.rs; red "ANY LIST" $E --lib -- shared_walks
