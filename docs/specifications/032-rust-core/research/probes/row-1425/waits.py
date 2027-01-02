@@ -1,4 +1,4 @@
-"""032-1425, run from a pnpm checkout: python3 waits.py BASE MERGE [scenes|measure].
+"""032-1425, run from a pnpm checkout: python3 waits.py BASE MERGE [scenes|measure|repair].
 Use an isolated machine. Each of BASE and MERGE is an absolute CLI path. The
 fixture repositories and their separate homes stay in TMPDIR for inspection.
 """
@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import select
 import shutil
+import signal
 import sqlite3
 import statistics
 import subprocess as sp
@@ -231,12 +232,70 @@ def measure():
             p.run('stop')
 
 
-if MODE != 'measure':
+def repair():
+    p = Project(MERGE, True)
+
+    def regular():
+        code, _, status = p.wait('', 2500)
+        assert code == 0 and status['wait']['outcome'] == 'quiet'
+        assert not any(key.startswith('unconfirmed') for row in [status, status['wait']] for key in row)
+        text = p.ok('status', '--wait', '2500')
+        print('ordinary', text)
+        assert 'all 4 test files current' in text and 'failure may still come' not in text
+
+    def open_list(ms, silent=False):
+        code, _, status = p.wait('', ms)
+        wait = status['wait']
+        assert code == 0 and wait['complete'] is False
+        untold = status.get('unconfirmedUntold')
+        assert untold == wait.get('unconfirmedUntold')
+        if ms == 0 or silent:
+            assert untold is True
+        assert status['unconfirmedImports'] == wait['unconfirmedImports'] == (4 if untold else 1)
+        assert 'failure may still come' in status['unconfirmedNote']
+        text = p.ok('status', '--wait', str(ms))
+        print('pathless text', ms, text)
+        lines = [line for line in text.splitlines() if 'known failures' in line.lower()]
+        assert len(lines) == 2 and all('failure may still come' in line and 'current' not in line for line in lines)
+        assert p.wait(TEST, ms)[0] == 3
+
+    try:
+        p.seed()
+        regular()
+        p.switch(False, 'stuck')
+        for ms in [0, 1, 25, 2500]:
+            open_list(ms)
+        # Pause only the daemon that serves the private fixture.
+        found = []
+        for proc in Path('/proc').glob('[0-9]*/cmdline'):
+            try:
+                args = proc.read_bytes().split(b'\\0')
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                continue
+            if b'--serve-live-inherited' in args and os.fsencode(p.root/'.git') in args:
+                found.append(int(proc.parent.name))
+        pid, = found
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            open_list(1000, True)
+            result, _ = p.run('status')
+            print('silent plain', result.stdout)
+            assert 'No verdict' in result.stdout and 'all 4 test files current' not in result.stdout
+        finally:
+            os.kill(pid, signal.SIGCONT)
+    finally:
+        p.run('stop')
+        os.close(p.fd)
+
+
+if MODE == 'repair':
+    repair()
+elif MODE != 'measure':
     for binary, vitest, fresh, mode in [
         (MERGE, True, False, 'stuck'), (MERGE, True, False, 'change'),
         (MERGE, True, True, 'change'), (MERGE, True, True, 'edit'),
         (MERGE, False, False, 'change'), (MERGE, False, True, 'change'),
         (BASE, True, False, 'change'), (BASE, True, False, 'stuck')]:
         case(binary, vitest, fresh, mode)
-if MODE != 'scenes':
+if MODE not in ('scenes', 'repair'):
     measure()
