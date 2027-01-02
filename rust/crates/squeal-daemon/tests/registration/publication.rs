@@ -1,5 +1,5 @@
 use super::*;
-use crate::late::beside_edit;
+use crate::late::{beside_edit, told};
 
 /// The looks at the disk that found nothing new. macOS can tell of an edit after
 /// a read that has it already: the engine looks once more, and says "ask again"
@@ -162,8 +162,7 @@ fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
 /// It edits until a step fails. So the news of one edit must not come during the
 /// next: a look then finds that one in time, no step fails, and this edits again,
 /// without end. FSEvents is that late once a listing takes less than the news
-/// (032-1366). It edits by a second name of the file, outside the worktree, as the
-/// engine hears of a file with two names at once on both systems.
+/// (032-1366), so this waits for it before the look.
 fn failing_first_keys(
     repo: &Repo,
     files: usize,
@@ -178,8 +177,7 @@ fn failing_first_keys(
     let source = repo.root.join("wide.mjs");
     const WIDE: &str = "export {};\n";
     fs::write(&source, WIDE).unwrap();
-    let twin = repo.root.with_file_name("wide-twin.mjs");
-    fs::hard_link(&source, &twin).unwrap();
+    let root = repo.root.clone();
     let moved = std::sync::atomic::AtomicBool::new(false);
     let imports = format!("import './wide.mjs';\n{}", fixture::journal::PASS);
     fs::write(repo.root.join("wide0.test.mjs"), imports).unwrap();
@@ -190,7 +188,8 @@ fn failing_first_keys(
     let probe = move |cut, j: &mut Journal| {
         let e = j.engine();
         if matches!(cut, Cut::BeforePoll) && moved.swap(false, Ordering::SeqCst) {
-            fs::write(&twin, WIDE).unwrap();
+            fs::write(&source, WIDE).unwrap();
+            told(&root);
         }
         if !matches!(cut, Cut::Published) || seen.load(Ordering::SeqCst) {
             return;
@@ -208,7 +207,7 @@ fn failing_first_keys(
             && e.discovered_closures() > files
         {
             let n = edits.fetch_add(1, Ordering::SeqCst);
-            fs::write(&twin, format!("export {{}}; // {n}\n")).unwrap();
+            fs::write(&source, format!("export {{}}; // {n}\n")).unwrap();
             moved.store(true, Ordering::SeqCst);
         }
     };
