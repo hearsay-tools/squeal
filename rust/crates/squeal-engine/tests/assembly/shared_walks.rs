@@ -14,6 +14,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[path = "shared_walks/late.rs"]
+mod late;
 #[path = "shared_walks/marks.rs"]
 mod marks;
 #[path = "pnpm.rs"]
@@ -133,6 +135,8 @@ fn start(t: &Scratch, store: Option<&Arc<Store>>) -> (WorktreeEngine, Said) {
     start_with(t.reg(), store)
 }
 fn start_with(mut reg: Registration, store: Option<&Arc<Store>>) -> (WorktreeEngine, Said) {
+    // A runner that starts beside the last write of a file marks nothing.
+    std::thread::sleep(Duration::from_millis(100));
     let said = Said::default();
     let log = said.0.clone();
     reg.log_host = Arc::new(move |line| {

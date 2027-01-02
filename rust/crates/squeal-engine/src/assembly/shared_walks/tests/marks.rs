@@ -26,7 +26,8 @@ fn made(r: &Repo, memory: &Memory) {
 fn mark(r: &Repo, memory: &Memory) {
     let p = [project()];
     let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
-    let kept = keepable(&mut tree, (&now, &now), &p, vec![(walk(r), LATER)]);
+    let first = since(LATER, &now);
+    let kept = keepable(&mut tree, (&now, &now), &first, &p, vec![(walk(r), LATER)]);
     let marks = marked(&now, &now, &kept);
     memory.mark(&r.0, &marks).unwrap();
 }
@@ -256,8 +257,15 @@ fn a_change_since_the_question_gives_no_mark() {
     let before = seen(&r, &p[0]);
     r.write("node_modules/plugin/package.json", r#"{"version":"2"}"#);
     let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
-    let kept = keepable(&mut tree, (&before, &now), &p, vec![(walk(&r), LATER)]);
-    assert_eq!(kept.len(), 1, "the lockfile is the same");
+    let first = since(LATER, &now);
+    let kept = keepable(
+        &mut tree,
+        (&before, &now),
+        &first,
+        &p,
+        vec![(walk(&r), LATER)],
+    );
+    assert_eq!(kept.rows.len(), 1, "the lockfile is the same");
     assert_eq!(marked(&before, &now, &kept), Vec::<WalkMark>::new());
     assert_eq!(marked(&now, &now, &kept).len(), 1);
 }
@@ -276,7 +284,100 @@ fn a_project_that_cannot_be_sure_of_its_plugins_has_no_marks() {
     assert_eq!(next_with(&r, &memory, NODE, doubted()), Confirms);
     let p = [doubted()];
     let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
-    let kept = keepable(&mut tree, (&now, &now), &p, vec![(walk(&r), LATER)]);
-    assert_eq!(kept.len(), 1);
+    let first = since(LATER, &now);
+    let kept = keepable(&mut tree, (&now, &now), &first, &p, vec![(walk(&r), LATER)]);
+    assert_eq!(kept.rows.len(), 1);
     assert!(marked(&now, &now, &kept).is_empty());
+}
+
+/// A runner keeps where an import led it. Each of these could lead it elsewhere,
+/// and the print of now has it: the walk of a runner that started before does not
+/// belong to that print for sure. Others may have it, as they make their own.
+#[test]
+fn a_change_since_the_runner_started_gives_no_mark() {
+    let changes: [(&str, fn(&Repo), usize); 11] = [
+        ("nothing", |_| {}, 1),
+        ("no part of it", |r| r.write("packages/q/x.txt", ""), 1),
+        ("a file beside one", |r| r.write("src/a.js", ""), 0),
+        (
+            "the file that took it over is gone",
+            |r| fs::remove_file(r.0.join("src/index.ts")).unwrap(),
+            0,
+        ),
+        (
+            "a file in place of an index",
+            |r| r.write("alias/index.js", ""),
+            0,
+        ),
+        (
+            "a nearer package",
+            |r| r.write("src/node_modules/near/index.js", ""),
+            0,
+        ),
+        (
+            "a nearer package, in a folder that was there",
+            |r| r.write("packages/p/node_modules/more/index.js", ""),
+            0,
+        ),
+        (
+            "the same bytes again",
+            |r| {
+                let at = r.0.join("src/a.ts");
+                let text = fs::read(&at).unwrap();
+                fs::write(at, text).unwrap();
+            },
+            0,
+        ),
+        (
+            "what a tsconfig extends",
+            |r| r.write("conf/strict.json", "{ }"),
+            0,
+        ),
+        ("the settings", |r| r.write(".env", "A=3"), 0),
+        ("a public file", |r| r.write("public/new.svg", ""), 0),
+    ];
+    for (n, (what, change, marks)) in changes.into_iter().enumerate() {
+        let r = worktree(&format!("marks-runner-{n}"));
+        // The clock of a file system has steps.
+        std::thread::sleep(Duration::from_millis(20));
+        let runner = now();
+        std::thread::sleep(Duration::from_millis(20));
+        change(&r);
+        let p = [project()];
+        let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
+        let asked = Asked { runner, ..LATER };
+        let first = since(asked, &now);
+        let kept = keepable(&mut tree, (&now, &now), &first, &p, vec![(walk(&r), asked)]);
+        assert_eq!(kept.rows.len(), 1, "{what}");
+        assert_eq!(marked(&now, &now, &kept).len(), marks, "{what}");
+    }
+}
+
+/// Two readings are the same, but the runner started with another one: what it
+/// keeps is of that. Or nobody read what it started with.
+#[test]
+fn a_scope_that_the_runner_did_not_start_with_gives_no_mark() {
+    let changes: [fn(&Repo); 5] = [
+        |r| r.write("conf/strict.json", "{ }"),
+        |r| fs::remove_file(r.0.join("conf/build.json")).unwrap(),
+        |r| r.write(".env", "A=3"),
+        |r| fs::remove_file(r.0.join("public/logo.svg")).unwrap(),
+        |r| r.write("node_modules/plugin/package.json", r#"{"version":"2"}"#),
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let (r, p) = (worktree(&format!("marks-first-{n}")), [project()]);
+        let began = seen(&r, &p[0]);
+        change(&r);
+        let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
+        for (first, marks) in [
+            (since(LATER, &began), 0),
+            (since(asked(1), &now), 0),
+            (since(LATER, &now), 1),
+        ] {
+            let walks = vec![(walk(&r), LATER)];
+            let kept = keepable(&mut tree, (&now, &now), &first, &p, walks);
+            assert_eq!(kept.rows.len(), 1, "{n}");
+            assert_eq!(marked(&now, &now, &kept).len(), marks, "{n}");
+        }
+    }
 }

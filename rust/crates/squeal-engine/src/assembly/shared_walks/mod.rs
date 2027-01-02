@@ -21,10 +21,7 @@ use aliases::Aliases;
 use marks::{Here, Marks};
 use print::{Digest, Tree, texts};
 use squeal_keys::packages::{Fingerprints, RunnerPackages};
-use squeal_wire::{
-    HostStarted,
-    runner::{Closure, Environment, WalkSettings},
-};
+use squeal_wire::runner::{Closure, Environment, Session, WalkSettings};
 use std::{
     sync::{
         Arc,
@@ -62,8 +59,31 @@ const STEP_NS: i128 = 50_000_000;
 
 /// Since 1970, as a file's times are.
 fn now() -> i128 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    now.map_or(0, |now| i128::try_from(now.as_nanos()).unwrap_or_default())
+    since_1970(SystemTime::now())
+}
+
+fn since_1970(time: SystemTime) -> i128 {
+    let since = time.duration_since(UNIX_EPOCH);
+    since.map_or(0, |t| i128::try_from(t.as_nanos()).unwrap_or_default())
+}
+
+/// A question to a runner.
+#[derive(Clone, Copy)]
+struct Asked {
+    at: i128,
+    /// When that runner started. It keeps where an import led it, and nothing
+    /// tells it of a file that came later and would take the import over.
+    runner: i128,
+}
+
+impl Asked {
+    /// Now.
+    fn of(runner: SystemTime) -> Self {
+        Self {
+            at: now() - STEP_NS,
+            runner: since_1970(runner) - STEP_NS,
+        }
+    }
 }
 
 type Log = Arc<dyn Fn(&str) + Send + Sync>;
@@ -203,16 +223,30 @@ fn take(
     taken
 }
 
-/// The walks that another worktree may take over, of those asked for here.
-/// `before` was read before the first of them was asked for.
+#[derive(Default)]
+struct Keep {
+    /// Another worktree may take these over. It makes its own afterwards.
+    rows: Vec<(WalkScope, WalkPrint, Closure)>,
+    /// Of each: the runner that made it saw what the print and the scope say, so
+    /// the walk needs no second look. Nothing that led it is newer than that
+    /// runner, and the scope is the one that it started with.
+    sure: Vec<bool>,
+}
+
+/// What each runner started with, by when it started: the first reading since.
+type First = HashMap<i128, Seen>;
+
+/// What to keep of the walks that were asked for here. `before` was read before
+/// the first of them was.
 fn keepable(
     tree: &mut Tree,
     (before, now): (&Seen, &Seen),
+    first: &First,
     projects: &[Project],
-    walks: Vec<(Closure, i128)>,
-) -> Vec<(WalkScope, WalkPrint, Closure)> {
-    let (before, now) = (&before.scopes, &now.scopes);
-    let mut out = vec![];
+    walks: Vec<(Closure, Asked)>,
+) -> Keep {
+    let (before, here, now) = (&before.scopes, &now.here, &now.scopes);
+    let mut keep = Keep::default();
     for (walk, asked) in walks {
         let name = &walk.test_file.project;
         let Some(p) = projects.iter().find(|p| p.name == *name) else {
@@ -229,22 +263,27 @@ fn keepable(
             continue;
         };
         // Otherwise the walk may have found another file than the print.
-        if changed < asked && (walk.imports.iter().flatten()).all(|i| tree.has(&i.path, &i.sha1)) {
-            out.push((*scope, print, walk));
+        if changed < asked.at && (walk.imports.iter().flatten()).all(|i| tree.has(&i.path, &i.sha1))
+        {
+            let same = |f: &Seen| f.scopes.get(name) == Some(scope) && f.here == *here;
+            let old = changed.max(tree.newest) < asked.runner;
+            keep.sure
+                .push(old && first.get(&asked.runner).is_some_and(same));
+            keep.rows.push((*scope, print, walk));
         }
     }
-    out
+    keep
 }
 
 /// That this worktree has made these. Nothing if it is not the one any more
 /// that they were asked for in.
-fn marked(before: &Seen, now: &Seen, walks: &[(WalkScope, WalkPrint, Closure)]) -> Vec<WalkMark> {
+fn marked(before: &Seen, now: &Seen, keep: &Keep) -> Vec<WalkMark> {
     let Some(here) = now.here.as_ref().filter(|_| now.here == before.here) else {
         return vec![];
     };
     let mut marks = Marks::of(here);
-    let all = walks.iter();
-    all.filter_map(|(scope, print, walk)| marks.mark(scope, print, walk))
+    let sure = keep.rows.iter().zip(&keep.sure).filter(|(_, sure)| **sure);
+    sure.filter_map(|((scope, print, walk), _)| marks.mark(scope, print, walk))
         .collect()
 }
 
@@ -367,9 +406,9 @@ pub(super) struct Stored {
 pub(super) struct Walks {
     pub on: Option<On>,
     /// Asked of the runner, and when. Not stored yet.
-    asked: HashMap<TestFileRef, i128>,
+    asked: HashMap<TestFileRef, Asked>,
     /// The same, to confirm one that is stored. Not marked yet.
-    again: HashMap<TestFileRef, i128>,
+    again: HashMap<TestFileRef, Asked>,
     /// Read while the first of `asked` waited.
     before: Option<Receiver<Seen>>,
     known: Seen,
@@ -377,6 +416,10 @@ pub(super) struct Walks {
     node: String,
     /// When `before` was asked for.
     since: i128,
+    /// The runner that `before` was asked for.
+    reader: i128,
+    /// A runner that has none here gives no marks.
+    first: First,
     pub unconfirmed: confirm::Unconfirmed,
     /// The last question to the store was for a whole listing.
     whole: bool,
@@ -401,7 +444,7 @@ impl Walks {
     /// The store may have some of these. None: walk them.
     pub fn ask(
         &mut self,
-        host: &HostStarted,
+        host: &Session,
         envs: &[&Environment],
         mut files: Vec<TestFileRef>,
     ) -> Option<Stored> {
@@ -414,10 +457,13 @@ impl Walks {
         self.whole = true;
         self.fresh = true;
         if !self.know() {
+            // Nobody reads that answer, and the next one is not the first.
+            self.first.entry(self.reader).or_default();
             self.asked.clear();
             self.again.clear();
         }
-        let of = &host.host;
+        let of = &host.started().host;
+        self.reader = Asked::of(host.began()).runner;
         self.node = format!("{:?} {:?} {:?}", of.node_version, of.platform, of.arch);
         let node = self.node.clone();
         self.since = now();
@@ -465,21 +511,21 @@ impl Walks {
         Some(taken.walks)
     }
 
-    /// Before the runner is asked for a walk.
-    pub fn asks(&mut self, file: &TestFileRef) {
+    /// Before the runner, which started then, is asked for a walk.
+    pub fn asks(&mut self, file: &TestFileRef, runner: SystemTime) {
         self.walked += 1;
         self.again.remove(file);
         if self.can_keep() {
-            self.asked.insert(file.clone(), now() - STEP_NS);
+            self.asked.insert(file.clone(), Asked::of(runner));
         }
     }
     fn can_keep(&self) -> bool {
         self.before.is_some() || !self.known.scopes.is_empty()
     }
     /// The walk that was asked for then is the one that was taken over.
-    fn made_again(&mut self, file: TestFileRef, at: i128) {
+    fn made_again(&mut self, file: TestFileRef, asked: Asked) {
         if self.can_keep() {
-            self.again.insert(file, at);
+            self.again.insert(file, asked);
         }
     }
 
@@ -498,11 +544,12 @@ impl Walks {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Seen::default(),
         };
+        self.first.entry(self.reader).or_insert_with(|| now.clone());
         if now != self.known {
             // The older ones were asked for in another worktree, so to say.
             let first = self.since - STEP_NS;
-            self.asked.retain(|_, at| *at >= first);
-            self.again.retain(|_, at| *at >= first);
+            self.asked.retain(|_, asked| asked.at >= first);
+            self.again.retain(|_, asked| asked.at >= first);
             self.known = now;
         }
         self.before = None;
@@ -560,17 +607,20 @@ impl WorktreeEngine {
         let stored: HashSet<_> = again.keys().cloned().collect();
         asked.extend(again);
         if !known {
-            asked.retain(|_, at| *at >= walks.since - STEP_NS);
+            asked.retain(|_, asked| asked.at >= walks.since - STEP_NS);
         }
         if asked.is_empty() || known && walks.known.scopes.is_empty() {
             return;
         }
         let node = walks.node.clone();
+        let (reader, mut first) = (walks.reader, walks.first.clone());
         let (mut projects, mut own) = (vec![], vec![]);
         for part in self.cache.values() {
             projects.extend(part.environments().iter().filter_map(Project::of));
-            let walked = asked.iter().filter_map(|(f, at)| Some((part.walk(f)?, at)));
-            own.extend(walked.map(|(walk, at)| (copy(walk), *at)));
+            let walked = asked
+                .iter()
+                .filter_map(|(f, asked)| Some((part.walk(f)?, asked)));
+            own.extend(walked.map(|(walk, asked)| (copy(walk), *asked)));
         }
         if projects.is_empty() || own.is_empty() {
             return;
@@ -589,25 +639,32 @@ impl WorktreeEngine {
             if before.scopes.is_empty() {
                 return;
             }
+            first.entry(reader).or_insert_with(|| before.clone());
             let all = own.len();
             let new = own.iter().filter(|(w, _)| !stored.contains(&w.test_file));
             let new = new.count();
             let Some((mut tree, now)) = look(&on.root, &node, &projects) else {
                 return;
             };
-            let mut kept = keepable(&mut tree, (&before, &now), &projects, own);
-            let marks = marked(&before, &now, &kept);
+            let mut keep = keepable(&mut tree, (&before, &now), &first, &projects, own);
+            let marks = marked(&before, &now, &keep);
+            let late = keep.sure.iter().filter(|sure| !**sure).count();
             let log = |said: String| (on.log)(&format!("walks of test files: {said}"));
             if new > 0 {
-                kept.retain(|(_, _, walk)| !stored.contains(&walk.test_file));
-                log(match on.store.write(&kept) {
-                    Ok(()) => format!("{} of {new} stored for other worktrees", kept.len()),
+                let rows = &mut keep.rows;
+                rows.retain(|(_, _, walk)| !stored.contains(&walk.test_file));
+                log(match on.store.write(rows) {
+                    Ok(()) => format!("{} of {new} stored for other worktrees", rows.len()),
                     Err(e) => format!("not stored for other worktrees: {e}"),
                 });
             }
             // A mark without its walk says nothing, so a failed write is no harm.
             log(match on.store.mark(&on.root, &marks) {
-                Ok(()) => format!("{} of {all} marked as made here", marks.len()),
+                Ok(()) if late == 0 => format!("{} of {all} marked as made here", marks.len()),
+                Ok(()) => format!(
+                    "{} of {all} marked as made here, {late} not: a change since the runner started",
+                    marks.len()
+                ),
                 Err(e) => format!("not marked as made here: {e}"),
             });
         };

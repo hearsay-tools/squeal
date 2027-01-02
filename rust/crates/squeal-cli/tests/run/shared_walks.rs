@@ -4,6 +4,7 @@ use super::{Repo, repairs::until};
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 #[path = "../../../squeal-engine/tests/assembly/pnpm.rs"]
@@ -143,6 +144,76 @@ fn starts_again(config: &str) {
     let logs = logs(&squeal);
     assert!(logs.contains("4 taken over from other worktrees"), "{logs}");
     assert!(!logs.contains(" 4 of those taken over were"), "{logs}");
+}
+
+/// Git ignores what a build and a tool write, so nothing tells the daemon of it.
+/// Its runner goes on with what it has read, and the daemon after it must not.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_daemon_that_starts_again_asks_what_its_runner_did_not_hear_of() {
+    let built = "import {one} from './core';import {x} from './types';export const v=one;";
+    let strict = r#"{"compilerOptions":{"verbatimModuleSyntax":true}}"#;
+    for (late, text, then) in [
+        // Takes the place of built.ts, and the test fails with it.
+        ("src/built.js", "export const v=2;", None),
+        // Loads a module that only types were used of. It is broken afterwards.
+        ("dist/tsconfig.json", strict, Some("src/types.ts")),
+    ] {
+        let r = Repo::new();
+        r.only_vitest("globals:false", "");
+        for folder in ["src", "dist"] {
+            fs::create_dir(r.root.join(folder)).unwrap();
+        }
+        r.put(".gitignore", "node_modules\nsrc/*.js\ndist/\n");
+        r.put(
+            "vitest.config.mjs",
+            "export default {test:{cache:false,include:['*.test.ts'],maxWorkers:2}};",
+        );
+        r.put("tsconfig.json", r#"{"extends":"./dist/tsconfig.json"}"#);
+        r.put("dist/tsconfig.json", "{}");
+        r.put("src/core.ts", "export const one=1;");
+        r.put("src/types.ts", "export interface X{a:1}\nexport const x=1;");
+        r.put("src/built.ts", built);
+        r.put(
+            "a.test.ts",
+            "import {test,expect} from 'vitest';import {v} from './src/built';test('a',()=>expect(v).toBe(1));",
+        );
+        r.put("b.test.ts", "import {test} from 'vitest';test('b',()=>{});");
+        let git = |args: &[&str]| assert!(r.cmd("git").args(args).status().unwrap().success());
+        git(&["add", "-A"]);
+        let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+        git(&[&user[..], &["commit", "-qm", "tests"]].concat());
+        let _ = fs::remove_dir_all(r.root.join("node_modules"));
+        pnpm::install(&r.root);
+        let run = ["run", "--all", "--wait", "60000"];
+        let (code, said) = cli(&r, &r.root, &run);
+        assert_eq!(code, Some(0), "{said}");
+        let squeal = r.root.join(".git/squeal");
+        until(|| logs(&squeal).contains("2 of 2 marked as made here"));
+        r.put(late, text);
+        std::thread::sleep(Duration::from_millis(500));
+        r.put("src/core.ts", "export const one=1;// edited");
+        r.put("src/more.ts", "export const more=1;");
+        // The runner that is there answers as before: nothing told it.
+        let (_, said) = cli(&r, &r.root, &["status", "--wait", "60000", "src/core.ts"]);
+        let marked = || logs(&squeal).matches("marked as made here").count();
+        let end = Instant::now() + Duration::from_secs(90);
+        while marked() < 2 {
+            assert!(Instant::now() < end, "{late}: {said} {}", logs(&squeal));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let (code, _) = cli(&r, &r.root, &["stop"]);
+        assert_eq!(code, Some(0), "{said}");
+        let (code, said) = cli(&r, &r.root, &run);
+        let Some(then) = then else {
+            assert_eq!(code, Some(1), "{late}: {said} {}", logs(&squeal));
+            continue;
+        };
+        assert_eq!(code, Some(0), "{late}: {said} {}", logs(&squeal));
+        r.put(then, "throw new Error('broken');export const x=1;");
+        let (code, said) = cli(&r, &r.root, &run);
+        assert_eq!(code, Some(1), "{late}: {said} {}", logs(&squeal));
+    }
 }
 
 fn install(at: &Path, pick: &str) {

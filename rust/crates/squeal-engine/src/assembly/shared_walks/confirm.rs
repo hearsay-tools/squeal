@@ -21,7 +21,7 @@ const NAMED: usize = 5;
 struct Call {
     file: TestFileRef,
     part: usize,
-    asked: i128,
+    asked: Asked,
     reply: Pending<Closure>,
 }
 
@@ -205,7 +205,7 @@ impl WorktreeEngine {
             let Host::Js(host) = &mut self.hosts[part] else {
                 unreachable!()
             };
-            let asked = now() - STEP_NS;
+            let asked = Asked::of(host.began());
             let reply = host.closure(&file, budget).map_err(io::Error::other)?;
             let call = Call {
                 file,

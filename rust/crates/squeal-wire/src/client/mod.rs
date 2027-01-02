@@ -18,7 +18,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use channel::Channel;
 pub use launch::Launch;
@@ -163,6 +163,7 @@ pub enum Cancel {
 
 pub struct Client {
     started: HostStarted,
+    began: SystemTime,
     events: mpsc::Receiver<Event>,
     channel: Channel,
     marks: Option<Marks>,
@@ -270,6 +271,7 @@ impl Client {
         timeout: Duration,
         wait: impl FnOnce(Call) -> Reply,
     ) -> Result<Self, ClientError> {
+        let began = SystemTime::now();
         let (mut channel, events) = Channel::open(command)?;
         let value = wait(channel.submit(handshake.request(1), timeout, None)?)?;
         let started = HostStarted::try_from(&value)?;
@@ -281,6 +283,7 @@ impl Client {
         }
         Ok(Self {
             started,
+            began,
             events,
             channel,
             marks: None,
@@ -289,6 +292,10 @@ impl Client {
 
     pub fn started(&self) -> &HostStarted {
         &self.started
+    }
+    /// Before the process was there, so it has read nothing that is older.
+    pub fn began(&self) -> SystemTime {
+        self.began
     }
     pub fn events(&self) -> &mpsc::Receiver<Event> {
         &self.events
