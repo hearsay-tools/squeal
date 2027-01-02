@@ -544,8 +544,9 @@ time made each small edit a wide one, with a second listing. Differences to the 
   edit reaches them too. One that waits or runs since an earlier part stays in
   the next one: else the end of any run, which can list again, gives its place to
   the tests that no part had yet. They count as nobody's edit and wait for a pause.
-  But a test whose run ended well gives up its place at once, not only once it is
-  judged: else the near tests that had no room wait for a slow own test.
+  What ran and is not judged yet stays in the next part as well, on top of
+  `tierSize` (`Pick::ended`): without it there its results are lost, and with a
+  place among the others the next near tests wait one run longer.
   A test whose run two edits in a row ended goes last, or it begins and ends with
   each edit. All of this is an order too, and ends with the next whole list.
 - What a checkout or a pull moved (`Moves`, 032-734) is no edit, here neither:
