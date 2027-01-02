@@ -292,7 +292,7 @@ impl Listing {
             if writers > 1 || matches!(entry, Entry::Outside) {
                 continue;
             }
-            let (random, anew) = chance.get(&claim.0).unzip();
+            let (random, anew) = chance.get(&claim.0).map(|(r, a)| (r, a)).unzip();
             // This name is new in each run, so nothing had it at launch. If the run made
             // the folder that it is in, only a look at the launch can prove that one.
             let named = random.and_then(|random| by_chance(p, random));
