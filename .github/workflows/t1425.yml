@@ -1,0 +1,46 @@
+name: Proof for 1439
+on:
+  push:
+    branches: ["probe/late-dormant-1439-proof"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run }
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, folders] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        run: |
+          cd rust; export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run || exit 1
+          T=$PWD/$(ls -t target/debug/deps/cli-* target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1); cd crates/squeal-cli
+          set +e; uname -r; lscpu | grep 'Model name'
+          if [ "${{ matrix.part }}" = folders ]; then
+            for i in $(seq 1 15); do timeout 100 $T --exact --include-ignored daemon::first_look::folders::a_name_that_git_ignores_and_that_came_while_stopped_leaves_no_pass_current > /tmp/f$i 2>&1 || { rc=1; cat /tmp/f$i; }; grep "test result" /tmp/f$i; done; exit ${rc:-0}
+          fi
+          $T --list status_wait:: daemon:: run::shared_walks --skip daemon::remote::asleep 2>/dev/null | sed -n 's/: test$//p' | sort | awk 'NR%3==("${{ matrix.part }}"+0)' > /tmp/list; wc -l < /tmp/list
+          $T --exact --include-ignored --test-threads=3 $(cat /tmp/list) > /tmp/o.txt 2>&1; rc=$?
+          grep -E "FAILED|test result" /tmp/o.txt; [ $rc = 0 ] || cat /tmp/o.txt; exit $rc
