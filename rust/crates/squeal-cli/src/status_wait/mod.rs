@@ -227,10 +227,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .as_ref()
             .filter(|_| !opts.paths.is_empty() || window.is_some())
             .and_then(|l| {
-                heard(match opts.paths.is_empty() {
+                let look = || match opts.paths.is_empty() {
                     true => l.status(!refreshed, by),
                     false => l.look(!refreshed, (&names, named_wait), by),
-                })
+                };
+                if !wake_pending || refreshed || probing {
+                    return heard(look());
+                }
+                let (seen, woken) = l.waking(&store, by, io, look);
+                wake_pending = !woken;
+                heard(seen)
             });
         let call = pass.elapsed();
         refreshed |= observation.is_some();

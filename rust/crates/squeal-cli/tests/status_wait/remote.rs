@@ -22,6 +22,43 @@ fn a_cold_named_wait_wakes_before_discovery() {
     assert_eq!(verdict["testFilesListed"].as_bool(), Some(true));
 }
 
+/// 032-1439: the daemon notes that its remote sleeps when the wait has looked
+/// for that, also after its short first look. Nothing lists until the wait wakes
+/// the remote, and the one call that waits for the list had the whole wait.
+#[test]
+fn a_remote_that_is_told_to_sleep_during_the_long_look_is_woken() {
+    let r = dormant(Repo::new(), "local");
+    let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let key = "substr(key,1,15)='remote-summary:'";
+    let note = format!("SELECT key,value FROM meta WHERE {key}");
+    let note = || db.query_row(&note, [], |r| Ok((r.get(0)?, r.get(1)?)));
+    let end = Instant::now() + Duration::from_secs(10);
+    let (name, told): (String, String) = loop {
+        match note() {
+            Ok(row) => break row,
+            Err(e) => assert!(Instant::now() < end, "{e}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(told.contains("dormant"), "{told}");
+    db.execute(&format!("DELETE FROM meta WHERE {key}"), [])
+        .unwrap();
+    let mut wait = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    wait.args(["status", "--json", "--wait=15000", "x.test.mjs"]);
+    let wait = std::thread::spawn(move || wait.output().unwrap());
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(note().is_err(), "the daemon told it again");
+    assert!(!r.home.join("ssh.log").exists());
+    let row = [&name, &told];
+    db.execute("INSERT INTO meta(key,value) VALUES(?,?)", row)
+        .unwrap();
+    let out = wait.join().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(asked(&r) > 0);
+}
+
 /// Every connection to the machine starts with one call of `ssh`.
 fn asked(r: &Repo) -> usize {
     let log = fs::read_to_string(r.home.join("ssh.log")).unwrap_or_default();
