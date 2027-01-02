@@ -34,6 +34,12 @@ pub type WalkMark = [u8; 32];
 /// Another one whenever a mark is made of something else.
 const FORMAT: &[u8] = b"squeal walk made here 1\n";
 
+/// No mark is made or believed. An import can lead elsewhere by a file that the
+/// print does not name: `../rates` led to what `rates/package.json` names, and a new
+/// `rates.mjs` wins. Only the runner, asked again after each start, finds that.
+/// The unit tests still hold what a mark rests on.
+const BELIEVED: bool = cfg!(test);
+
 /// What the marks of a worktree have in common.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Here {
@@ -46,7 +52,7 @@ pub(super) struct Here {
 impl Here {
     /// `node` says which Node makes the walks.
     pub fn look(root: &Path, node: &str, projects: &[Project]) -> Option<Self> {
-        let sure = projects.iter().filter(|p| !p.doubted);
+        let sure = projects.iter().filter(|p| BELIEVED && !p.doubted);
         let of = |p: &Project| Some((p.name.clone(), packages(root, &p.folder)?));
         Some(Self {
             worktree: texts([&*worktree(root)?, node]),
