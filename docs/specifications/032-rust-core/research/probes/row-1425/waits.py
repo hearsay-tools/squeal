@@ -269,7 +269,7 @@ def repair():
         found = []
         for proc in Path('/proc').glob('[0-9]*/cmdline'):
             try:
-                args = proc.read_bytes().split(b'\\0')
+                args = proc.read_bytes().split(b'\0')
             except (FileNotFoundError, ProcessLookupError, PermissionError):
                 continue
             if b'--serve-live-inherited' in args and os.fsencode(p.root/'.git') in args:
