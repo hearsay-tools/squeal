@@ -9,7 +9,7 @@ const FILES: usize = 200;
 const RED: usize = 121;
 
 /// Quick tests, each with a module of its own, on four slots.
-fn crowd() -> Repo {
+fn crowd(files: usize, ms: [usize; 5]) -> Repo {
     let r = Repo::new();
     fs::write(
         r.root.join("squeal.config.json"),
@@ -18,8 +18,8 @@ fn crowd() -> Repo {
     .unwrap();
     let ends = r.root.with_file_name("ends");
     let ends = Value::from(ends.to_str().unwrap()).to_string();
-    for n in 0..FILES {
-        let ms = [3, 10, 30, 100, 300][n % 5];
+    for n in 0..files {
+        let ms = ms[n % 5];
         let value = if n == RED { 0 } else { 1 };
         let module = format!("export const N={value};");
         fs::write(r.root.join(format!("m{n}.mjs")), module).unwrap();
@@ -43,7 +43,7 @@ fn ends(r: &Repo) -> std::collections::HashMap<usize, u128> {
 
 #[test]
 fn a_wait_for_one_file_answers_while_the_others_still_run() {
-    let r = crowd();
+    let r = crowd(FILES, [3, 10, 30, 100, 300]);
     r.run(&["start"], 0);
     let mut told = vec![];
     // The last ones in the queue, each moved up by its wait.
@@ -69,4 +69,20 @@ fn a_wait_for_one_file_answers_while_the_others_still_run() {
     // The files, how long after their own runs they were told, and how many had run.
     assert!(told.iter().all(|t| t.2 < FILES), "{told:?}");
     assert!(told.iter().all(|t| t.1 < 4_000), "{told:?}");
+}
+
+/// 032-1395: a result lands in nearly every look, and the answer does not wait for
+/// the last of them.
+#[test]
+fn a_wait_for_one_file_answers_while_results_land_all_the_time() {
+    const MANY: usize = 1_500;
+    let r = crowd(MANY, [1; 5]);
+    r.run(&["start"], 0);
+    for (file, red) in [(MANY - 1, false), (RED, true)] {
+        let name = format!("t{file}.test.mjs");
+        let text = r.run(&["status", "--wait", "120000", &name], red.into());
+        assert_eq!(text.contains("  FAIL  "), red, "{text}");
+        let ran = ends(&r).len();
+        assert!(ran < MANY * 2 / 3, "{file}: {ran} had run");
+    }
 }

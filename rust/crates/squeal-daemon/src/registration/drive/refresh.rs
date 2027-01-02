@@ -98,7 +98,7 @@ impl Driver {
             }
             // The save of a run that ended takes milliseconds, and beside
             // many short runs one is nearly always under way (032-602).
-            _ if (named || matches!(call.command, Command::Confirm { .. }))
+            _ if (named || matches!(call.command, Command::Confirm { .. } | Command::Last))
                 && matches!(j.engine().pending(), Some((_, Write::Results(_)))) =>
             {
                 return Ok(false);
@@ -214,6 +214,9 @@ impl Driver {
             return Ok(true);
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
+        if let (Command::Last, Response::Projected(s)) = (&call.command, &mut snapshot) {
+            s.detail = analysis.named(&j.engine().standing_view(None), &call.names);
+        }
         if let (Command::Rest, Response::Projected(s)) = (&call.command, &mut snapshot) {
             s.observation.rest = j.engine_mut().rest_compared();
             if s.observation.rest.is_none() {

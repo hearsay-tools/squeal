@@ -36,8 +36,16 @@ impl Handler for Service {
                 }
                 Ok(status)
             }
-            Request::Look { root, names, .. } => {
-                Ok(object! {"root"=>root.to_str().unwrap(),"names"=>names})
+            Request::Look {
+                root, names, waits, ..
+            } => Ok(object! {"root"=>root.to_str().unwrap(),"names"=>names,"waits"=>waits}),
+            Request::Last {
+                root,
+                registration,
+                names,
+            } => {
+                assert_eq!(registration, "cd".repeat(16));
+                Ok(object! {"last"=>root.to_str().unwrap(),"names"=>names})
             }
             Request::Run {
                 root,
@@ -168,12 +176,23 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
             "test.js"
         );
         let names = vec!["a/x.test.js".to_owned(), "y.test.js".to_owned()];
-        let look = Request::Look {
+        for waits in [false, true] {
+            let look = Request::Look {
+                registration: "cd".repeat(16),
+                root: "/peer".into(),
+                names: names.clone(),
+                waits,
+            };
+            let told = object! {"root"=>"/peer","names"=>names.clone(),"waits"=>waits};
+            assert_eq!(ask(look).unwrap(), told);
+        }
+        let last = Request::Last {
             registration: "cd".repeat(16),
             root: "/peer".into(),
             names: names.clone(),
         };
-        assert_eq!(ask(look).unwrap(), object! {"root"=>"/peer","names"=>names});
+        let told = object! {"last"=>"/peer","names"=>names};
+        assert_eq!(ask(last).unwrap(), told);
         assert_eq!(
             ask(Request::Explicit {
                 registration: "cd".repeat(16),

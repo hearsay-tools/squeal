@@ -79,6 +79,9 @@ impl WorktreeEngine {
     /// Somebody waits for an answer, and the runs that ended go first.
     pub fn set_asked(&mut self, asked: bool) {
         self.gather.asked = asked;
+        if !asked {
+            self.raised.clear();
+        }
     }
     /// A wait has asked for the end of these files.
     pub fn await_files(&mut self, files: &[(TestFileRef, String)]) {

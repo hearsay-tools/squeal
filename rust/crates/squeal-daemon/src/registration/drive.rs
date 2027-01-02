@@ -102,7 +102,7 @@ impl Refresh {
         self.flight_withdrawals.is_some()
             || matches!(
                 self.call.command,
-                Command::Confirm { .. } | Command::Named(_) | Command::Rest
+                Command::Confirm { .. } | Command::Named(_) | Command::Rest | Command::Last
             )
     }
 }
@@ -419,6 +419,9 @@ impl Driver {
             return;
         }
         self.yield_look(e, &call.command, pool.now());
+        if call.waits {
+            e.raise(&call.names);
+        }
         let result = match &call.command {
             Command::Remote(payload) => self
                 .remote
@@ -460,6 +463,7 @@ impl Driver {
             | Command::Confirm { .. }
             | Command::Named(_)
             | Command::Rest
+            | Command::Last
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
@@ -470,7 +474,8 @@ impl Driver {
             | Command::Fresh { .. }
             | Command::Confirm { .. }
             | Command::Named(_)
-            | Command::Rest => {
+            | Command::Rest
+            | Command::Last => {
                 let view = e.status_view();
                 let c = view.control();
                 // A hook must not restart a remote walk or wait for a dormant
@@ -706,7 +711,7 @@ impl Driver {
         let view = match &call.command {
             command if command.hook() => e.hook_view(),
             // Compared before this answer (`finish_refresh`).
-            Command::Refresh(false) => e.standing_view(None),
+            Command::Refresh(false) | Command::Last => e.standing_view(None),
             _ => e.status_view(),
         };
         if matches!(
@@ -720,9 +725,13 @@ impl Driver {
         }
         let observation = self.counters.observe(view.control(), pool.now());
         if call.project {
+            let detail = match files {
+                true => Some(projection::detail(&view)),
+                false => (!call.names.is_empty()).then(|| projection::named(&view, &call.names)),
+            };
             Response::Projected(Snapshot {
                 observation,
-                detail: files.then(|| projection::detail(&view)),
+                detail,
             })
         } else {
             Response::Full(Snapshot {

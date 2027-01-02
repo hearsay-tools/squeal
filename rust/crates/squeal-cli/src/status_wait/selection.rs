@@ -66,9 +66,14 @@ pub(super) struct Selection {
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
     pub holds: Holds,
+    /// What the verdicts of these files rest on, one row for each, if a wait names
+    /// each file itself (`own_proof.rs`).
+    pub rows: Vec<String>,
+    /// What counts for more than these files.
+    pub wide: wide::Wide,
     /// The named paths on disk when the look began.
     pub disk: Vec<disk::Stamp>,
-    listed: i64,
+    pub(super) listed: i64,
     /// A runner that failed may own a path that no listed file holds (003-52).
     pub failed: bool,
 }
@@ -88,7 +93,9 @@ impl Selection {
             ready: None,
             not_run: vec![],
             marker: None,
+            wide: Default::default(),
             holds: [None, None],
+            rows: vec![],
             disk: vec![],
             listed: 0,
             failed: false,
@@ -176,6 +183,8 @@ pub(super) struct Store {
     pub id: String,
     pub names: Vec<(String, bool)>,
     checks: Vec<String>,
+    /// It waits for whole files, so their own results can be proved alone.
+    own: bool,
 }
 impl Store {
     pub fn new(root: &Path, cwd: &Path, opts: &Options) -> Option<Self> {
@@ -199,6 +208,7 @@ impl Store {
             id,
             names,
             checks: opts.checks.clone(),
+            own: opts.wait.is_some() && opts.checks.is_empty(),
         })
     }
     pub(super) fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
@@ -236,13 +246,15 @@ impl Store {
             .collect()
     }
     /// What the disk and the store tell against a cut since it was read, with
-    /// no question to the daemon: an edit, another revision or another hold.
+    /// no question to the daemon: an edit, another revision than `status` has, another hold, or
+    /// another failure that counts for the whole project.
     /// `None`: nothing, but a named path is one that they cannot compare.
     pub fn moved_on(&self, cut: &Selection, status: &Value) -> Option<bool> {
         let told = self.now(|db| {
             let now = latest_revision(db, &self.id)?.map_or(0, |r| r.number);
             Ok(now != n(&status["revision"])
                 || self.held(db)? != cut.holds
+                || self.wide(db, &cut.files)? != cut.wide
                 || !self.unseen(db, cut)?.is_empty())
         });
         if told.unwrap_or(true) {
@@ -259,6 +271,9 @@ impl Store {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
             asks.observe(db)?;
             let mut selected = self.select(db, live)?;
+            if self.own {
+                selected.rows = self.rows(db, &selected.files)?;
+            }
             // From this same cut: a daemon that starts now may record the edit next.
             if compare {
                 selected.unseen = self.unseen(db, &selected)?;
@@ -477,6 +492,7 @@ impl Store {
         }
         Ok(Selection {
             focus: focus::project(db, &self.id, &files, &self.checks)?,
+            wide: self.wide(db, &files)?,
             files,
             paths,
             hits,
@@ -491,6 +507,7 @@ impl Store {
             failed: !failed.is_empty(),
             marker: self.marker(db)?,
             holds: self.held(db)?,
+            rows: vec![],
             disk: vec![],
         })
     }

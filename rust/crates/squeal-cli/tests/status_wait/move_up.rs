@@ -199,6 +199,16 @@ fn a_refusal_for_good_is_named_and_not_repeated() {
     });
 }
 
+/// 032-1377: its look already said that somebody waits for it.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_named_file_runs_though_the_daemon_is_busy_for_its_question() {
+    let r = edited();
+    let file = queued(&r);
+    let relay = Relay::sooner(&r, |_, _| BUSY);
+    wait(&r, &relay, 30_000, &[&file]).passed(1);
+}
+
 // Two questions, each with its own answer: the one taken is not asked again
 // for the other's sake.
 #[test]

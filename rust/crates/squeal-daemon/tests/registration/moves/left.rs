@@ -28,6 +28,15 @@ impl Bed {
         let took = self.hook();
         assert!(took < NO_WAIT, "{took:?}");
     }
+    /// Lines at the begin of the engine's Git. The daemon may run it at this moment,
+    /// so the new file takes its place whole.
+    fn git_first(&self, lines: &str) {
+        let git = self.repo.root.parent().unwrap().join("git");
+        let (text, new) = (fs::read_to_string(&git).unwrap(), git.with_extension("new"));
+        fs::write(&new, text.replacen('\n', lines, 1)).unwrap();
+        fs::set_permissions(&new, fs::metadata(&git).unwrap().permissions()).unwrap();
+        fs::rename(new, git).unwrap();
+    }
     /// The commits with a report, the newest first.
     fn told(&self) -> Vec<String> {
         let row = reports(&self.repo).unwrap();
@@ -180,10 +189,7 @@ fn a_stop_during_the_look_loses_no_report() {
 fn a_look_that_fails_silences_no_later_one() {
     let bed = Bed::new();
     let fails = bed.repo.root.parent().unwrap().join("fails");
-    let git = bed.repo.root.parent().unwrap().join("git");
-    let text = fs::read_to_string(&git).unwrap();
-    let text = text.replacen('\n', "\n[ -e ../fails ] && exit 128\n", 1);
-    fs::write(&git, text).unwrap();
+    bed.git_first("\n[ -e ../fails ] && exit 128\n");
     fs::write(&fails, "").unwrap();
     let commit = bed.commit();
     bed.hook();
@@ -209,10 +215,7 @@ fn a_look_that_fails_silences_no_later_one() {
 fn a_look_that_is_cut_off_has_its_report_and_silences_no_session() {
     let bed = Bed::new();
     let home = bed.repo.root.parent().unwrap();
-    let git = home.join("git");
-    let text = fs::read_to_string(&git).unwrap();
-    let slow = "\n[ -e ../slow ] && /bin/sleep .6\n";
-    fs::write(&git, text.replacen('\n', slow, 1)).unwrap();
+    bed.git_first("\n[ -e ../slow ] && /bin/sleep .6\n");
     fs::write(home.join("slow"), "").unwrap();
     let commit = bed.commit();
     let (hook, began) = (bed.owner.clone(), Instant::now());

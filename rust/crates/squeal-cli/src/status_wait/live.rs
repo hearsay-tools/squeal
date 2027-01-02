@@ -260,26 +260,62 @@ impl Live {
     /// so is each look after it: only then no host has to open (032-1264).
     /// With `names`, all of them files: an answer for these test files alone can
     /// come before the whole list. It is `named` in what this returns (032-1362).
-    pub(super) fn look(&self, refresh: bool, names: &[String], end: Instant) -> io::Result<Value> {
+    /// `waits`: for their results too, so they start first (032-1377).
+    pub(super) fn look(
+        &self,
+        refresh: bool,
+        (names, waits): (&[String], bool),
+        end: Instant,
+    ) -> io::Result<Value> {
         if self.rest.take().is_none() && !refresh {
             return self.status(false, end);
         }
         let seen = if names.is_empty() {
             self.refresh(true, end)?
         } else {
-            let reply = self.call(end, |root, registration| Request::Look {
-                root,
-                registration,
-                names: names.to_vec(),
-            })?;
-            let mut seen = reply["observation"].clone();
-            if !reply["files"].is_null() {
-                super::insert(&mut seen, "named", reply["files"].clone());
+            let (mut seen, files) = self.ask_named(names, waits, end)?;
+            // Of a whole list `named` asks this, after the store was read.
+            if !super::yes(&seen["ready"]) && !files.is_null() {
+                super::insert(&mut seen, "named", files);
             }
             seen
         };
         self.rest.set(seen["rest"].as_i64());
         Ok(seen)
+    }
+    /// Whether the daemon has a whole list by then. This reads only what it last told.
+    pub(super) fn lists(&self, end: Instant) -> bool {
+        use super::own_proof::AGAIN;
+        loop {
+            match self.status(false, end) {
+                Ok(seen) if super::own_proof::stopped(&seen) => return false,
+                Ok(seen) if super::yes(&seen["ready"]) => return true,
+                Ok(_) if Instant::now() + AGAIN < end => std::thread::sleep(AGAIN),
+                _ => return false,
+            }
+        }
+    }
+    /// What the daemon says of these test files, once it has compared everything
+    /// that it lists with the disk. They are `named` in what this returns, if it
+    /// says anything of them (032-1395).
+    pub(super) fn named(&self, names: &[String], end: Instant) -> io::Result<Value> {
+        let reply = self.call(end, |root, registration| Request::Last {
+            root,
+            registration,
+            names: names.to_vec(),
+        })?;
+        let mut seen = reply["observation"].clone();
+        super::insert(&mut seen, "named", reply["files"].clone());
+        Ok(seen)
+    }
+    fn ask_named(&self, names: &[String], waits: bool, end: Instant) -> io::Result<(Value, Value)> {
+        let reply = self.call(end, |root, registration| Request::Look {
+            root,
+            registration,
+            names: names.to_vec(),
+            waits,
+        })?;
+        Ok((reply["observation"].clone(), reply["files"].clone()))
     }
     fn refresh(&self, rest: bool, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| Request::Refresh {

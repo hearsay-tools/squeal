@@ -9,14 +9,16 @@ pub(super) enum Stamp {
     /// Size, inode, and the times of the content and of the inode.
     File([i64; 6]),
     Gone,
-    /// A folder, a link or a pattern: what it stands for can change unseen.
+    /// What is in it can change unseen.
+    Folder,
+    /// A link or a pattern: so can what it stands for.
     Unknown,
 }
 
 impl Stamp {
     pub fn of(root: &Path, path: &str, dir: bool) -> Self {
         if dir {
-            return Self::Unknown;
+            return Self::Folder;
         }
         match std::fs::symlink_metadata(root.join(path)) {
             Ok(m) if m.is_file() => Self::File([
@@ -43,7 +45,8 @@ pub(super) fn moved(then: &[Stamp], now: &[Stamp]) -> Option<bool> {
     if then != now {
         return Some(true);
     }
-    (!now.contains(&Stamp::Unknown)).then_some(false)
+    let told = |s: &Stamp| !matches!(s, Stamp::Folder | Stamp::Unknown);
+    now.iter().all(told).then_some(false)
 }
 
 #[cfg(test)]
