@@ -14,7 +14,7 @@ const QUIET_CALLS = 30;
 const NEWS_CALLS = 10;
 const REST_MS = 60_000;
 /** What the agent does after an edit: it waits with a name or without, or works on and is told. Three breaks each. */
-const WAITS = ["the test", "the source file", "no name", "told by a hook"];
+const WAITS = ["told by a hook, asked every 250 ms", "told by a hook, asked every 20 ms"];
 
 const kit = new Kit({ arm, install, lane, out, total: files + 1 }); // and the probe
 const { side, meter, first, second } = kit;
@@ -66,14 +66,19 @@ async function edit(i, broken, way) {
   let told = said(await side.toolCall("Edit", path, first), broken);
   let took = null;
   let after = () => {};
-  if (way === "told by a hook") {
+  if (way.startsWith("told by a hook")) {
+    const step = way.includes("every 20 ms") ? 20 : 250;
     while (!told && seconds(from) < 60) {
-      await sleep(250);
+      await sleep(step);
       told = said(await side.toolCall("Read", path, first), broken);
     }
     if (told) took = seconds(from);
     else kit.wrong(`${what} ${i}: never told`);
-    kit.cell(`${what} until the agent is told by a hook`, took);
+    kit.cell(`${what}, ${way}`, took);
+    after = () => {
+      const recorded = kit.recorded(plan.testPath(i), since);
+      kit.cell(`${what}, ${way}: result in the store`, recorded === null ? null : recorded / 1000);
+    };
   } else {
     const asked = { "the test": [plan.testPath(i)], "the source file": [path] }[way] ?? [];
     const ask = ["status", "--wait", "120000", ...asked];
@@ -98,13 +103,13 @@ async function edit(i, broken, way) {
 }
 
 async function edits() {
-  const turns = WAITS.length * 3;
+  const turns = WAITS.length * 12;
   for (let n = 0; n < turns; n++) {
     for (const broken of [true, false]) {
       await edit(5 + n, broken, WAITS[n % WAITS.length]);
       await sleep(2000);
     }
-    if (!docker && (n === 4 || n === 9)) {
+    if (n < 0) {
       setModule(5 + n, false);
       await side.toolCall("Edit", plan.modulePath(5 + n), first);
       const used = meter.seconds();
@@ -177,7 +182,7 @@ async function session() {
   await kit.quiet(first);
   await sleep(3000);
   await edits();
-  await broad();
+  return;
   if (!docker) {
     await hooks();
     await kit.all(first, 0, "before the rest");

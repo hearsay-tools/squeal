@@ -13,7 +13,7 @@ export const JOBS = [
   { lane: "pytest", files: 100 },
   { lane: "lint", files: 100 },
   { lane: "writes", files: 200 },
-  { lane: "used", files: 2950, pairs: 1 },
+  { lane: "used", files: 2950 },
   { lane: "docker-jest", files: 100 },
   { lane: "docker-node-test", files: 100 },
   { lane: "docker-pytest", files: 100 },

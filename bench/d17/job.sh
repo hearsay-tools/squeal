@@ -58,10 +58,10 @@ case $LANE in
   used) LEG=used.mjs ;;
   *) LEG=leg.mjs ;;
 esac
-ARMS=(stable beta control)
+ARMS=(stable beta)
 for pair in $(seq 1 "$PAIRS"); do
-  for k in 0 1 2; do
-    arm=${ARMS[$(((k + pair - 1) % 3))]}
+  for k in 0 1; do
+    arm=${ARMS[$(((k + pair - 1) % 2))]}
     package=$PACKAGES/$([ "$arm" = beta ] && echo beta || echo stable)
     echo "== $LANE pair $pair $arm, $(date -u +%T)"
     timeout 3000 node "$HERE/$LEG" "$arm" "$package" "$LANE" "$FILES" "$OUT/$LANE-$arm-$pair.json" ||

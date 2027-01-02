@@ -1,7 +1,7 @@
 // A long-used store of Squeal's own repository, 2,950 test files: `node used.mjs <arm> <install> used <files> <out.json>`.
 // The project, its packages and its CI results are in $D17_PROJECT and $D17_RESULTS (d17-table.yml).
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { put } from "../runners/project.mjs";
@@ -18,6 +18,33 @@ const TEST = "test/d17-probe.test.ts";
 let version = 0;
 const text = (broken) =>
   `export const version = ${++version};\nexport const f = (x: number) => x + ${broken ? 2 : 1};\n`;
+
+/** What git itself needs for the daemon's question here, and with less to do. Best and middle of 9. */
+function gits() {
+  const env = { ...side.env, GIT_OPTIONAL_LOCKS: "0" };
+  const status = ["status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--no-renames", "--ignore-submodules=all"];
+  const ask = (name, args) => {
+    const took = [];
+    for (let n = 0; n < 9; n++) {
+      const from = now();
+      execFileSync("git", args, { cwd: first, env, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 });
+      took.push(now() - from);
+    }
+    took.sort((a, b) => a - b);
+    kit.cell(`git: ${name}, ms`, took[4]);
+  };
+  const all = ["--untracked-files=all", "--ignored=matching"];
+  ask("as the daemon asks", [...status, ...all]);
+  ask("without ignored files", [...status, "--untracked-files=all"]);
+  ask("without untracked files", [...status, "--untracked-files=no"]);
+  ask("rev-parse HEAD", ["rev-parse", "HEAD"]);
+  ask("config core", ["config", "-z", "--get-regexp", "^core\\."]);
+  ask("one thread", ["-c", "core.preloadIndex=false", ...status, ...all]);
+  kit.git(first, "update-index", "--untracked-cache");
+  execFileSync("git", ["status"], { cwd: first, env: side.env, stdio: "ignore" });
+  ask("with git's untracked cache, as the daemon asks", [...status, ...all]);
+  ask("with git's untracked cache, without ignored files", [...status, "--untracked-files=all"]);
+}
 
 function setUp() {
   const quiet = { stdio: "ignore" };
@@ -100,6 +127,7 @@ await kit.measure(async () => {
   const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
   kit.cell("import of the CI results", taken.ms / 1000);
   if (taken.code !== 0) kit.wrong("import", taken.text);
+  writeFileSync(join(side.env.HOME, "probe.log"), "");
   const began = now();
   await side.squeal(["start"], { cwd: first });
   if (!(await listed(first, "first start"))) return;
@@ -117,15 +145,22 @@ await kit.measure(async () => {
   kit.cell("start of the long-used store until the first edit's result", seconds(again));
   await edit(first, "its repair", false, TEST);
   await sleep(20_000);
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < 0; n++) {
     const named = n % 4 < 2;
     const broken = n % 2 === 0;
     const what = `${broken ? "break" : "fix"} until its result, wait for ${named ? "the test" : "the source file"}`;
     await edit(first, what, broken, named ? TEST : MODULE); // many test files read every source file
     await sleep(4000);
   }
+  await sleep(30_000);
+  writeFileSync(join(side.env.HOME, "probe.log"), "");
+  const used = meter.seconds();
   await hooks();
-  await sleep(20_000);
+  kit.cell("processor seconds of the hook rounds", meter.seconds() - used);
+  copyFileSync(join(side.env.HOME, "probe.log"), `${out}.probe.log`);
+  if (arm === "beta") gits();
+  return;
+  // eslint-disable-next-line no-unreachable
   await kit.rest();
   const joined = now();
   await side.start(second);
