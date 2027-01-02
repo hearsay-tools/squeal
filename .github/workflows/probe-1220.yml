@@ -1,0 +1,34 @@
+name: Probe looks of an edit numbers
+on: { push: { branches: ["probe/one-look-1397"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  build:
+    strategy: { fail-fast: false, matrix: { v: [base, head] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          [ ${{ matrix.v }} = base ] && git checkout -q 259e64884a -- rust; cd rust; rustup toolchain install; cargo build --locked -q --release -p squeal-cli; mv target/release/squeal ../squeal-${{ matrix.v }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "squeal-${{ matrix.v }}", path: "squeal-${{ matrix.v }}", retention-days: 3 }
+  numbers:
+    needs: build
+    strategy: { fail-fast: false, matrix: { k: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: |
+          set +e; chmod +x out/*; O=$PWD/out; cp cpu8.py $RUNNER_TEMP/; cd $RUNNER_TEMP; W=$GITHUB_WORKSPACE; export TMPDIR=$RUNNER_TEMP RH=$W/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          mkdir s; git -C $W archive squeal--v0.1.812 plugins/claude-code | tar -x -C s; printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > squeal-stable; chmod +x squeal-stable
+          st(){ awk '{print $0}' /proc/stat | head -1 | cut -d' ' -f3-11; }
+          for m in rot one; do st; timeout 200 python3 cpu8.py base $O/squeal-base $m 10; timeout 200 python3 cpu8.py head $O/squeal-head $m 10; RH= timeout 200 python3 cpu8.py stable $RUNNER_TEMP/squeal-stable $m 10; st; done
+          export SHIM=1; [ ${{ matrix.k }} = 1 ] && { timeout 200 python3 cpu8.py base $O/squeal-base rot 10; timeout 200 python3 cpu8.py head $O/squeal-head rot 10; RH= timeout 200 python3 cpu8.py stable $RUNNER_TEMP/squeal-stable rot 10; }; true
