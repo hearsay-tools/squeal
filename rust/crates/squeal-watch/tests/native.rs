@@ -226,6 +226,9 @@ fn a_name_in_a_folder_is_news_if_a_test_lists_the_folder() {
         listed: [PathBuf::from(listed)].into(),
         ..WatchSpec::default()
     };
+    // FSEvents still tells of folders that were made just before the start.
+    #[cfg(target_os = "macos")]
+    std::thread::sleep(Duration::from_secs(2));
     let mut live = Live::start(root, spec.clone());
     for round in 0..3 {
         for dir in [held, listed] {
@@ -234,7 +237,10 @@ fn a_name_in_a_folder_is_news_if_a_test_lists_the_folder() {
             fs::remove_file(root.join(dir).join("file")).unwrap();
         }
         let seen = live.until(&[listed]);
-        assert!(seen.iter().all(|p| p == Path::new(listed)), "{seen:?}");
+        assert!(
+            seen.iter().all(|p| p == Path::new(listed)),
+            "{round}: {seen:?}"
+        );
     }
     // The folder itself goes, comes back and is another thing.
     fs::remove_dir_all(root.join(held)).unwrap();

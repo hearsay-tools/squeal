@@ -568,6 +568,9 @@ impl WorktreeEngine {
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };
+        if let Some(launch) = &mut f.launch {
+            launch.judged();
+        }
         let others = before.iter_mut().chain(after);
         for launch in others.filter_map(|f| f.launch.as_mut()) {
             launch.share(&scratch);

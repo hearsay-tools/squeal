@@ -32,6 +32,10 @@ on:
         description: A short list is long already, so an edit lists its nearest tests first, and edits come in bursts
         type: boolean
         default: false
+      lists:
+        description: Share import lists between the engines, and rest before a restart
+        type: boolean
+        default: false
       parallel:
         description: How many seeds at the same time
         type: string
@@ -62,6 +66,7 @@ env:
   HUNT_GROUPS: ${{ inputs.groups && '1' || '' }}
   HUNT_FIRST: ${{ inputs.first && '1' || '' }}
   HUNT_BESIDE: ${{ inputs.beside && '1' || '' }}
+  HUNT_LISTS: ${{ inputs.lists && '1' || '' }}
 
 jobs:
   plan:
