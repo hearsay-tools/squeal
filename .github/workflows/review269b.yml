@@ -1,0 +1,51 @@
+name: Review 269 b checks
+'on':
+  push:
+    branches:
+    - probe/review-269-b-names270
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+jobs:
+  names:
+    name: A name that comes and goes, macOS, beside the base
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        pair:
+        - floor-first
+      max-parallel: 1
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Toolchain from rust-toolchain.toml
+      working-directory: rust
+      run: rustup toolchain install && rustc --version
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.19.0
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - name: Build the squeal binary
+      working-directory: rust
+      run: cargo build --locked -p squeal-cli
+    - name: Remember Node 22.19
+      run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - name: Select Node pairing
+      env:
+        PAIR: ${{ matrix.pair }}
+      run: "dev=$(command -v node)\ncase \"$PAIR\" in\n  floor-first) primary=$FLOOR_NODE; peer=$dev ;;\n  dev-first) primary=$dev; peer=$FLOOR_NODE ;;\n  *) exit 1 ;;\nesac\necho \"SQUEAL_NODE=$primary\" >> \"$GITHUB_ENV\"\necho \"SQUEAL_PEER_NODE=$peer\" >> \"$GITHUB_ENV\"\n"
+    - name: Names
+      working-directory: rust
+      run: "set -uo pipefail\nT=$RUNNER_TEMP/t; mkdir -p $T\nBIN=$(cargo test --locked --no-run -p squeal-cli --test cli --message-format=json | jq -r 'select(.executable != null and .target.name == \"cli\") | .executable' | tail -1)\ncp target/debug/squeal $T/head\ngit worktree add -q --detach $RUNNER_TEMP/base 4dda60178d5971c2a4a24f14cf3bdd29312b2582\n(cd $RUNNER_TEMP/base && pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null; cd rust && cargo build --locked -q -p squeal-cli)\ncp $RUNNER_TEMP/base/rust/target/debug/squeal $T/base\nexport PATH=\"${SQUEAL_NODE%/*}:$PATH\"\ncd crates/squeal-cli\nfor n in 1 2 3 4; do for arm in head base; do\n if [ $arm = head ]; then cp $T/head ../../target/debug/squeal; else cp $T/base ../../target/debug/squeal; fi\n ../../target/debug/squeal --version\n \"$BIN\" run::rests::builds::who_asks_beside_a_name_that_comes_and_goes_is_answered --ignored --nocapture --test-threads=1 > $T/out 2>&1\n echo \"ROUND $arm $n exit $?\"; grep -a \"TABLE\\\
+        |panicked\\| of [0-9]\\|refus\\|version\" $T/out | cut -c1-200\ndone; done\nexit 0\n"
+    timeout-minutes: 60
