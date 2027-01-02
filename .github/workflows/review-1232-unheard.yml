@@ -1,0 +1,64 @@
+name: Review 1232 unheard
+on:
+  push:
+    branches: [probe/review-269-a-unheard]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: before, ref: 51cebb2a4c7819d5e6e9a31573658c284b0569f1}
+          - {which: after, ref: bb8a9cb1fc9e4b139606dad675b75b382ae96bbe}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/probe}
+      - uses: actions/checkout@v4
+        with: {path: source, persist-credentials: false, ref: '${{ matrix.ref }}'}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: source/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: source/.node-version}
+      - name: Clean checkout
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.ref }}'
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          cd rust && rustup toolchain install
+          git status --short; git diff --exit-code
+      - name: Author tests
+        working-directory: source/rust
+        run: |
+          rc=0
+          cargo test --locked -p squeal-cli --test cli -- daemon::sessions::launcher_sessions_share_one_registration_but_validation_settings_must_match daemon::hung::a_stopped_daemon_is_told_once_per_session_and_so_is_its_return --exact --test-threads=1 || rc=$?
+          echo "AUTHOR RC=$rc"
+          if [ '${{ matrix.which }}' = before ]; then test "$rc" = 101; else test "$rc" = 0; fi
+      - name: Pipe and overlapping hooks
+        if: always()
+        working-directory: source
+        run: |
+          python3 -u ../probe/.github/probe/unheard.py '${{ matrix.which }}'
+          git status --short; git diff --exit-code
+      - name: Existing budget and version checks
+        if: always() && matrix.which == 'after'
+        working-directory: source/rust
+        run: |
+          cargo test --locked -p squeal-cli --test cli -- daemon::budget:: lifecycle::other_version:: daemon::saturation::full_registry_answers_once_and_never_blames_the_shared_process --test-threads=1
+      - name: Candidate checks
+        if: always() && matrix.which == 'after'
+        working-directory: source
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short; git diff --exit-code
