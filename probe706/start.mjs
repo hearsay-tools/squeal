@@ -189,12 +189,19 @@ async function scene(name, began, withHooks) {
   }
   mark(n, "start");
   const from = now();
+  const told = [];
   for (const cwd of began) {
     await side.start(cwd);
     await side.squeal(["start"], { cwd });
+    told.push(seconds(from).toFixed(1));
   }
-  for (const cwd of began) await listed(cwd);
+  const each = began.map(async (cwd) => {
+    await listed(cwd);
+    return seconds(from).toFixed(1);
+  });
+  const lists = await Promise.all(each);
   const at = seconds(from);
+  kit.note(`PAIR ${n} started ${told.join(" ")} listed ${lists.join(" ")}`);
   mark(n, "listed");
   if (withHooks) await hooks(name);
   mark(n, "hooks");
@@ -240,10 +247,6 @@ await kit.measure(async () => {
   await listed(first);
   await sleep(10_000);
   await stopAll();
-  for (const n of ["1", "2"]) {
-    await scene(`${n} a new daemon, one known worktree`, trees, false);
-    await stopAll();
-  }
   const added = more(3);
   await side.squeal(["start"], { cwd: first });
   for (const cwd of added) {
@@ -253,9 +256,17 @@ await kit.measure(async () => {
   for (const cwd of trees) await listed(cwd);
   await sleep(45_000);
   await stopAll();
-  for (const n of ["4", "5"]) {
+  // The other version takes its turns beside this one, never at the same time.
+  const turn = (name) => join(process.env.TURNS, `${arm}.${name}`);
+  writeFileSync(turn("ready"), "");
+  for (;;) {
+    await sleep(500);
+    if (existsSync(turn("end"))) break;
+    const n = "12345678".split("").find((k) => existsSync(turn(k)) && !existsSync(turn(`${k}.done`)));
+    if (!n) continue;
     await scene(`${n} a new daemon, four known worktrees`, trees, false);
     await stopAll();
+    writeFileSync(turn(`${n}.done`), "");
   }
 });
 if (!kit.record.finished) process.exitCode = 1;

@@ -1,5 +1,5 @@
 name: Probe 1413 start
-on: {push: {branches: ['probe/1413-wayout-start*']}}
+on: {push: {branches: ['probe/1413-order*']}}
 permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
@@ -12,7 +12,7 @@ jobs:
     name: Where the time of a start with new worktrees goes
     runs-on: ubuntu-24.04
     strategy: {fail-fast: false, matrix: {round: [1, 2, 3]}}
-    timeout-minutes: 100
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none"}
@@ -59,16 +59,27 @@ jobs:
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
           r=${{ matrix.round }}
-          case $r in 1) order="before after stable";; 2) order="stable after before";; 3) order="after stable before";; esac
-          for a in $order; do
-            echo "== $a round $r $(date -u +%T)"; export PERF=
-            timeout 1800 node probe706/start.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 || { rc=1; tail -8 $O/$a-$r.txt | cut -c1-600; }
-            sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true; rm -rf ~/work/used-$a; df -h / | tail -1
+          case $r in 2) order="after before before after after before before after";; *) order="before after after before before after after before";; esac
+          export TURNS=$RUNNER_TEMP/turns PERF=; mkdir $TURNS
+          until_there() { # a file, and the program that writes it
+            for _ in $(seq 1200); do [ -e "$1" ] && return 0; kill -0 "$2" 2> /dev/null || break; sleep 1; done
+            echo "::error::$1 never came"; tail -20 $O/*.txt | cut -c1-600; exit 1
+          }
+          declare -A pid
+          for a in ${order%% *} $(echo $order | cut -d" " -f2); do
+            echo "== set up $a $(date -u +%T)"
+            node probe706/start.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 & pid[$a]=$!
+            until_there $TURNS/$a.ready ${pid[$a]}
           done
-          echo "=== READ"; python3 probe706/read.py $O; python3 probe706/marks.py $O/*.marks
-          grep -hoE "marked as made here|[0-9]+ of [0-9]+ marked.*" $O/*.daemon.log | sort | uniq -c | head -20
-          for f in $O/*.daemon.log; do echo "== $f"; grep -iE "walk|import list|marked" $f | tail -6 | cut -c1-300; done
-          exit $rc
+          k=0
+          for a in $order; do
+            k=$((k + 1)); touch $TURNS/$a.$k; until_there $TURNS/$a.$k.done ${pid[$a]}
+            echo "turn $k $a $(date -u +%T) $(grep -hoE "PAIR $k .*" $O/$a-$r.txt | head -1)"
+          done
+          touch $TURNS/before.end $TURNS/after.end; wait || true
+          echo "=== READ"; python3 probe706/marks.py $O/*.marks | grep -E "^==|listed|calm" | cut -c1-330
+          grep -hE "listed after" $O/*.txt | cut -c1-200
+          for f in $O/*.daemon.log; do echo "== $f"; grep -iE "slow|walks of|looks? " $f | tail -12 | cut -c1-260 || true; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: {name: "start-${{ matrix.round }}", path: "${{ runner.temp }}/out", retention-days: 5}
