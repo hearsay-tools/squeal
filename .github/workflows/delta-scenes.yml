@@ -1,0 +1,42 @@
+name: Beta delta comparisons
+on: {push: {branches: [probe/review-268-delta-scenes]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  review:
+    strategy: {fail-fast: false, max-parallel: 2, matrix: {kind: ['fresh name source quiet','five back drop whole']}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = c42d032e1d35367bbb154427602bb0d9b1d42e38
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: {ref: squeal--v0.2.0-beta.267, persist-credentials: false, path: prev, sparse-checkout: plugins/claude-code}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          test "$(git -C prev rev-parse HEAD)" = 42c5c4bf2f27b14638229819ff1e3c0a6238b37d
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53231158796
+          pattern: pair-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bins
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53238889457
+          name: delta
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR/bins/head" "$TMPDIR/bins/base" "$TMPDIR/bins/delta"
+          sha256sum "$TMPDIR/bins/head" "$TMPDIR/bins/base" "$TMPDIR/bins/delta"
+          python3 -u .github/delta.py ${{ matrix.kind }}
