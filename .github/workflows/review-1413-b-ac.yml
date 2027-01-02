@@ -1,0 +1,97 @@
+name: Review 1413 b ac
+on:
+  push:
+    branches: ["probe/review-1413-b-ac"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  build:
+    name: Build ${{ matrix.arm.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arm:
+          - { name: candidate, sha: 66e9ca106247819fbf23cfe2ca70c4c4bd0fdfa7 }
+          - { name: ac, sha: dc32ca50a8698e1496db94b3f604b1e63221cc5a }
+          - { name: base, sha: bc6f11afbded2e3a87c22a11cc11f62fdef90a10 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -q --detach ${{ matrix.arm.sha }} && git log --oneline -1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          cd rust && rustup toolchain install && cargo build --locked -p squeal-cli --bin squeal && cd ..
+          a=$RUNNER_TEMP/out; mkdir -p $a/plugins/claude-code && cp rust/target/debug/squeal $a/ && cp -r plugins/claude-code/dist $a/plugins/claude-code/
+      - uses: actions/upload-artifact@v4
+        with: { name: "arm-${{ matrix.arm.name }}", path: "${{ runner.temp }}/out", retention-days: 3 }
+  scene:
+    name: ${{ matrix.arm }} v${{ matrix.v }} ${{ matrix.mode }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [ac, base, candidate]
+        v: [3, 4, 5]
+        mode: ["off", live, kill]
+        exclude:
+          - { arm: candidate, v: 3 }
+          - { arm: candidate, mode: "kill" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.13.0 }
+      - uses: actions/download-artifact@v4
+        with: { name: "arm-${{ matrix.arm }}", path: "${{ runner.temp }}/p/${{ matrix.arm }}" }
+      - env: { ARM: "${{ matrix.arm }}", V: "${{ matrix.v }}", MODE: "${{ matrix.mode }}" }
+        run: |
+          export TMPDIR=$RUNNER_TEMP/p; mkdir -p $TMPDIR/v$V; chmod +x $TMPDIR/$ARM/squeal
+          npm i -g pnpm@10.32.0 >/dev/null
+          case $V in 3) n=3.2.4;; 4) n=4.1.10;; 5) n=5.0.3;; esac
+          (cd $TMPDIR/v$V && echo '{"name":"x","private":true}' > package.json && pnpm add -D --config.node-linker=hoisted vitest@$n >/dev/null)
+          cp .github/probe/moments.mjs $TMPDIR/; cd $TMPDIR
+          echo shadow index folderfile nearer relink exports swap config configfile rename branch public | tr ' ' '\n' | xargs -P 4 -I{} sh -c "node moments.mjs $ARM $V $MODE {} 1 > o-{} 2>&1"
+          for f in o-*; do head -1 $f; done; for f in o-*; do cut -c1-400 $f; done
+  tests:
+    name: Tests of A and C
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: dc32ca50a8698e1496db94b3f604b1e63221cc5a }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && (cd rust && rustup toolchain install)
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
+          set +e
+          cargo test --locked --no-fail-fast -p squeal-engine --lib --test assembly -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/a
+          env -u CI -u GITHUB_ACTIONS cargo test --locked --no-fail-fast -p squeal-cli --test cli -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/b
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- --test-threads=3 walks packed 2>&1 | tee $RUNNER_TEMP/c
+          grep -hE "^test .*(FAILED|ok)$|^test result|^error" $RUNNER_TEMP/{a,b,c} | sed 's/^/SUMMARY /'
