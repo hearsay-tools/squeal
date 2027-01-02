@@ -41,8 +41,8 @@ source, folder, two names, the new source, no name), then `run --all`, status an
 | Vitest 3.2.4 | 14 | 0 | 0 | both programs refuse: `vitest.standalone is not a function` |
 | macOS | 29 | 26 | 25 | 3 without an answer (base 1), 1 Stop hook at 1,810 ms (base 1 at 1,811) |
 
-- CI results that arrive while lists are open (1427 with 1425): right on the head in all 18 scenes. The
-  base gave a wrong pass in every one of those where the import had moved to a failing file.
+- CI results that arrive while lists are open (1427 with 1425): right on the head in all 24 scenes. The
+  base gave a wrong pass in all 6 of those where the import had moved to a failing file.
 - The sleeping remote: 32 of 32 right on both programs, so the one scene without an answer in the
   first run did not come back in 12 repeats of its kind.
 - Of the 10 scenes without an answer on Vitest 4 and Node 22.19, 6 are the same on the base (a
