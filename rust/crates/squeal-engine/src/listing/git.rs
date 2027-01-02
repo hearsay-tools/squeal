@@ -270,23 +270,6 @@ impl super::Listing {
         same.then(|| (raw.clone(), shut.clone()))
     }
 
-    pub(super) fn membership(&self, ledger: &mut Ledger) -> io::Result<(Status, Arc<Membership>)> {
-        if let Some(known) = self.known(ledger)? {
-            return Ok(known);
-        }
-        self.git_looks.set(self.git_looks.get() + 1);
-        let start = stands::now();
-        let lists = self.ignore_lists();
-        let settings = self.repo.settings()?;
-        if let Some(standing) = self.standing(ledger, &lists, &settings)? {
-            self.standing_looks.set(self.standing_looks.get() + 1);
-            return Ok(standing);
-        }
-        let (status, members) = self.ask(ledger, lists, settings)?;
-        self.keep(ledger, start, (&members, &status))?;
-        Ok((status, members))
-    }
-
     fn ask(
         &self,
         ledger: &mut Ledger,

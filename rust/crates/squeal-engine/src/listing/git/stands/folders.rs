@@ -2,9 +2,7 @@
 use crate::listing::inspect::{FLAGS, NOFOLLOW, Root};
 use rustix::fs::{Dir, FileType, Mode, Stat, fstat, openat, statat};
 use std::{
-    ffi::OsStr,
     hash::{BuildHasher, RandomState},
-    os::unix::ffi::OsStrExt,
     path::Path,
 };
 
@@ -16,33 +14,38 @@ pub fn is_old((secs, nanos): (i64, i64), start: i128) -> bool {
     i128::from(secs) * 1_000_000_000 + i128::from(nanos) < start - TICK
 }
 
+/// Each change of a file or a folder moves `changed`, and another one in its
+/// place has another number.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Seen {
-    at: (u64, u64),
-    size: i64,
-    written: (i64, i64),
-    pub changed: (i64, i64),
+    disk: u64,
+    inode: u64,
+    changed: (i64, i64),
 }
 impl Seen {
     fn of(s: &Stat) -> Self {
         Self {
-            at: (s.st_dev as _, s.st_ino as _),
-            size: s.st_size as _,
-            written: (s.st_mtime as _, s.st_mtime_nsec as _),
+            disk: s.st_dev as _,
+            inode: s.st_ino as _,
             changed: (s.st_ctime as _, s.st_ctime_nsec as _),
         }
     }
 }
 
-#[derive(Clone)]
 pub struct Folder {
     /// Before the names were read. None: so young that it may have changed
     /// after that and look the same.
     pub seen: Option<Seen>,
     pub names: u64,
-    /// Its `.gitignore`.
+    /// Its `.gitignore`, and whether that was old enough too.
     pub rules: Option<Seen>,
-    pub below: Vec<Box<Path>>,
+    rules_known: bool,
+    pub below: Box<[Box<[u8]>]>,
+}
+impl Folder {
+    pub fn is_known(&self) -> bool {
+        self.seen.is_some() && self.rules_known
+    }
 }
 
 pub fn look(root: &Root, path: &Path) -> Option<Seen> {
@@ -95,7 +98,7 @@ pub fn read(root: &Root, hasher: &RandomState, path: &Path, start: i128) -> Opti
             rules = Some(Seen::of(&stat));
         }
         if kind == FileType::Directory {
-            below.push(path.join(OsStr::from_bytes(bytes)).into());
+            below.push(bytes.into());
         }
         names.push((bytes.to_vec(), kind.as_raw_mode()));
     }
@@ -105,6 +108,7 @@ pub fn read(root: &Root, hasher: &RandomState, path: &Path, start: i128) -> Opti
         seen: is_old(seen.changed, start).then_some(seen),
         names: hasher.hash_one(&names),
         rules,
-        below,
+        rules_known: rules.is_none_or(|r| is_old(r.changed, start)),
+        below: below.into(),
     })
 }

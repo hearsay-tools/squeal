@@ -6,6 +6,10 @@ use super::*;
 use std::os::unix::fs::symlink;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+fn pause() {
+    std::thread::sleep(Duration::from_millis(70));
+}
+
 impl Tree {
     /// Whether a look at everything took the names from the one before it.
     fn stands(&mut self) -> bool {
@@ -15,7 +19,7 @@ impl Tree {
     }
     /// Until no time on the disk is too young to tell.
     fn old(&mut self) {
-        std::thread::sleep(Duration::from_millis(70));
+        pause();
         self.rest();
     }
 }
@@ -191,8 +195,11 @@ fn what_comes_while_git_answers_is_no_part_of_what_stands() {
     all(cases.into_iter().flatten().map(|(at, what)| {
         let run = move || {
             let mut t = tree(false);
-            // This look has to ask, and its answer is kept.
-            t.write("src/other", "");
+            if at != "tracked" {
+                // This look has to ask, and its answer is kept.
+                t.write("src/other", "");
+                pause();
+            }
             let line = format!("cd '{}' && {{ {what}; }}\n", t.root.display());
             fs::write(t.tmp.join(at), line).unwrap();
             t.full();
@@ -203,6 +210,34 @@ fn what_comes_while_git_answers_is_no_part_of_what_stands() {
             t.stands();
         };
         (format!("{at}: {what}"), Box::new(run) as _)
+    }));
+}
+
+/// Git saw it, and before the next look all is as it was before git's answer.
+#[test]
+fn what_only_git_saw_does_not_stand() {
+    let whats = [
+        (": > src/during", "rm src/during"),
+        ("rm db/new", ": > db/new"),
+        ("mkdir -p empty/y && : > empty/y/z", "rm -r empty/y"),
+        ("mv db/new src/new", "mv src/new db/new"),
+    ];
+    all(whats.into_iter().map(|(what, back)| {
+        let run = move || {
+            let mut t = tree(false);
+            t.write("src/other", "");
+            pause();
+            let line = format!("cd '{}' && {{ {what}; }}\n", t.root.display());
+            fs::write(t.tmp.join("status"), line).unwrap();
+            t.full();
+            let mut sh = Command::new("sh");
+            let sh = sh.args(["-c", back]).current_dir(&t.root);
+            assert!(sh.status().unwrap().success());
+            pause();
+            t.stands();
+            t.stands();
+        };
+        (what.to_owned(), Box::new(run) as _)
     }));
 }
 
@@ -224,4 +259,36 @@ fn a_change_in_the_same_moment_as_the_look_is_seen() {
         }
         t.full();
     }
+}
+
+/// One that changed in the moment of the look may change once more and keep its
+/// time, so nothing that it says is kept.
+#[test]
+fn what_is_too_young_to_tell_is_not_kept() {
+    let whats: [(&str, Change); 5] = [
+        ("folder", |t| t.write("src/young", "")),
+        ("rules", |t| t.write("db/.gitignore", "nix\n")),
+        ("outside list", |t| outside(t, "x.extra\n")),
+        ("own list", |t| t.write(".git/info/exclude", "")),
+        ("index", |t| {
+            let index = t.root.join(".git/index");
+            fs::write(&index, fs::read(&index).unwrap()).unwrap();
+        }),
+    ];
+    all(whats.into_iter().map(|(what, change)| {
+        let run = move || {
+            let mut t = tree(false);
+            // A busy machine can take longer than the clock of the disk.
+            let kept = |t: &mut Tree| {
+                change(t);
+                t.full();
+                pause();
+                t.stands()
+            };
+            assert!((0..5).any(|_| !kept(&mut t)), "{what}");
+            t.old();
+            assert!(t.stands(), "{what}: later");
+        };
+        (what.to_owned(), Box::new(run) as _)
+    }));
 }

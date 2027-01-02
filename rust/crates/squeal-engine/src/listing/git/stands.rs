@@ -8,12 +8,12 @@
 //! Where this cannot tell, it keeps nothing, and the next look asks as well.
 use super::*;
 use crate::listing::{inspect::Root, split::Threads};
-use folders::{Folder, Seen, is_old, look, read};
-use std::{collections::HashMap, hash::RandomState, os::unix::ffi::OsStrExt, time::SystemTime};
+use folders::{Folder, is_old, look, read};
+use std::{
+    collections::HashMap, ffi::OsStr, hash::RandomState, os::unix::ffi::OsStrExt, time::SystemTime,
+};
+mod agrees;
 mod folders;
-
-/// Tests ask git as well each time, and stop where it says something else.
-const ASKS_TOO: bool = cfg!(debug_assertions);
 
 /// What git's answer about these names rests on.
 pub(in crate::listing) struct Kept {
@@ -23,7 +23,11 @@ pub(in crate::listing) struct Kept {
     /// With this index the folders hold something that this does not judge.
     refused: Option<Index>,
     hasher: RandomState,
-    folders: Vec<(Box<Path>, Folder)>,
+    /// As they were before git's answer, or since the last look.
+    folders: HashMap<Box<Path>, Folder>,
+    /// A later look found each of them untouched, so git read these names too.
+    /// Until then a name can have come for git alone, and be gone again.
+    confirmed: bool,
 }
 
 /// Of the answer of `git status`. Git names the tracked files first.
@@ -33,7 +37,7 @@ fn others(raw: &[u8]) -> io::Result<usize> {
     Ok(first.map_or(raw.len(), |r| r.as_ptr() as usize - raw.as_ptr() as usize))
 }
 
-pub(super) fn now() -> Option<i128> {
+fn now() -> Option<i128> {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     Some(now.ok()?.as_nanos() as i128)
 }
@@ -62,57 +66,90 @@ fn plain(core: &[u8]) -> bool {
 }
 
 impl Kept {
-    /// Reads what git read for `members`, right after its answer. `start`: before
-    /// git began. What did not change since then was there as git saw it.
-    pub fn new(
-        (members, status): (&Arc<Membership>, &Status),
+    fn new() -> Self {
+        Self {
+            then: None,
+            refused: None,
+            hasher: RandomState::new(),
+            folders: HashMap::new(),
+            confirmed: false,
+        }
+    }
+
+    /// Looks at each folder, before git is asked. Whether all of them have the
+    /// names and the rules that git saw. `start`: before this look.
+    fn look(&mut self, root: &Root, threads: Threads, start: i128) -> bool {
+        let hasher = &self.hasher;
+        // None: as it was. Some(None): gone, or nothing that this can judge.
+        let one = |path: &Path, old: &Folder| -> Option<Option<Folder>> {
+            let rules = || look(root, &path.join(".gitignore"));
+            let same = old.is_known()
+                && old.seen == look(root, path)
+                && (old.rules.is_none() || old.rules == rules());
+            if same {
+                return None;
+            }
+            Some(read(root, hasher, path, start))
+        };
+        let all: Vec<_> = self.folders.iter().collect();
+        let news = threads.each(&all, |part| {
+            let news = part
+                .iter()
+                .map(|(path, old)| one(path, old).map(|new| ((*path).clone(), new)));
+            news.collect::<Vec<_>>()
+        });
+        let mut stands = true;
+        let mut untouched = true;
+        for (path, new) in news.into_iter().flatten().flatten() {
+            untouched = false;
+            let Some(new) = new else {
+                self.folders.remove(&path);
+                stands = false;
+                continue;
+            };
+            // A file that somebody saved by another name leaves the same names.
+            let (names, rules) = (new.names, new.rules);
+            let old = self.folders.insert(path, new);
+            stands &= old.is_some_and(|old| old.names == names && old.rules == rules);
+        }
+        self.confirmed = untouched || self.confirmed && stands;
+        self.confirmed
+    }
+
+    /// After git's answer. `look` came before it, so only new folders are read
+    /// here: none of them changed since `start`, or the answer is not kept.
+    fn renew(
+        &mut self,
+        (status, members): &(Status, Arc<Membership>),
         ledger: &Ledger,
         root: &Root,
         threads: Threads,
         start: i128,
-        last: Option<Self>,
-    ) -> Option<Self> {
+    ) {
+        let odd = !status.closed.is_empty() || !status.nested.is_empty();
+        if odd || !self.walk(members, status, ledger, root, threads, start) {
+            self.folders = HashMap::new();
+            self.refused.clone_from(&members.index);
+            return;
+        }
+        self.confirmed = false;
         let old = |at: (i64, i64)| is_old(at, start);
-        let Some(Index::Present { ctime, .. }) = members.index else {
-            return None;
+        let rests = || {
+            let Some(Index::Present { ctime, .. }) = members.index else {
+                return None;
+            };
+            let excludes = members.settings.as_ref()?.excludes;
+            let lists = members.lists.as_ref()?.iter().flatten();
+            let mut times = (lists.map(|l| (l.1, l.2)))
+                .chain(excludes.map(|e| (e.2, e.3)))
+                .chain([ctime]);
+            let known = times.all(old) && self.folders.values().all(Folder::is_known);
+            known.then_some(others(&members.status).ok()?)
         };
-        let settings = members.settings.as_ref()?;
-        let lists = members.lists.as_ref()?.iter().flatten();
-        let plain = plain(&settings.core)
-            && status.closed.is_empty()
-            && status.nested.is_empty()
-            && root.trusts_times();
-        if !plain {
-            return None;
-        }
-        let mut next = last.unwrap_or_else(|| Self {
-            then: None,
-            refused: None,
-            hasher: RandomState::new(),
-            folders: vec![],
-        });
-        next.then = None;
-        if next.refused.is_some() && next.refused == members.index {
-            return Some(next);
-        }
-        next.refused = None;
-        if !next.walk(members, status, ledger, root, threads, start) {
-            next.folders = vec![];
-            next.refused.clone_from(&members.index);
-            return Some(next);
-        }
-        let folder = |f: &Folder| f.seen.is_some() && f.rules.is_none_or(|r| old(r.changed));
-        if settings.excludes.is_none_or(|e| old((e.2, e.3)))
-            && lists.map(|l| (l.1, l.2)).chain([ctime]).all(old)
-            && next.folders.iter().all(|(_, f)| folder(f))
-        {
-            let at = others(&members.status).ok()?;
-            next.then = Some((members.clone(), members.status[at..].to_vec()));
-        }
-        Some(next)
+        self.then = rests().map(|at| (members.clone(), members.status[at..].to_vec()));
     }
 
-    /// All folders that git read, from the last ones where these stand.
+    /// Keeps the folders that git reads now, with those that are new.
     fn walk(
         &mut self,
         members: &Membership,
@@ -122,139 +159,123 @@ impl Kept {
         threads: Threads,
         start: i128,
     ) -> bool {
-        let last: HashMap<_, _> = std::mem::take(&mut self.folders).into_iter().collect();
-        let hasher = &self.hasher;
-        let one = |path: &Path| -> Option<Folder> {
-            let mut folder = match last.get(path) {
-                Some(same) if same.seen.is_some() && same.seen == look(root, path) => same.clone(),
-                _ => read(root, hasher, path, start)?,
-            };
-            if folder.rules.is_some() {
-                folder.rules = look(root, &path.join(".gitignore"));
-            }
-            Some(folder)
-        };
         // A submodule is a name in the index and a folder here.
         let member = |path: &Path| {
             let id = ledger.paths().lookup(path.as_os_str().as_bytes());
             id.is_some_and(|id| members.ids.binary_search(&id).is_ok())
         };
+        let mut last = std::mem::take(&mut self.folders);
         let mut next: Vec<Box<Path>> = vec![Path::new("").into()];
         while !next.is_empty() {
-            let each = |part: &[Box<Path>]| {
-                part.iter()
-                    .map(|path| one(path))
-                    .collect::<Option<Vec<_>>>()
-            };
-            let found: Option<Vec<_>> = threads.each(&next, each).into_iter().collect();
-            let Some(found) = found else { return false };
-            let found: Vec<Folder> = found.into_iter().flatten().collect();
-            let below = found.iter().flat_map(|f| &f.below);
-            // Git goes into no folder that it calls ignored as a whole.
-            let below = below.filter(|path| !status.excluded.contains(&***path));
-            let below: Vec<_> = below.cloned().collect();
-            if below.iter().any(|path| member(path)) {
+            let (old, new): (Vec<_>, Vec<_>) =
+                (next.into_iter()).partition(|path| last.contains_key(path));
+            let hasher = &self.hasher;
+            let found = threads.each(&new, |part| {
+                let found = part.iter().map(|path| read(root, hasher, path, start));
+                found.collect::<Option<Vec<_>>>()
+            });
+            let Some(found) = found.into_iter().collect::<Option<Vec<_>>>() else {
                 return false;
-            }
-            let here = std::mem::replace(&mut next, below);
-            self.folders.extend(here.into_iter().zip(found));
-        }
-        true
-    }
-
-    /// Whether each folder has the names and the rules that it had.
-    fn stands(&mut self, root: &Root, threads: Threads) -> bool {
-        let Some(now) = now() else { return false };
-        let hasher = &self.hasher;
-        let one = |(path, old): &(Box<Path>, Folder)| -> Option<Option<Seen>> {
-            let same = old.seen.is_some() && old.seen == look(root, path);
-            let seen = if same {
-                old.seen
-            } else {
-                // A file that somebody saved by another name leaves the same names.
-                let new = read(root, hasher, path, now)?;
-                (new.names == old.names).then_some(new.seen)?
             };
-            let rules = old.rules.is_none() || old.rules == look(root, &path.join(".gitignore"));
-            rules.then_some(seen)
-        };
-        let each = |part: &[_]| part.iter().map(one).collect::<Option<Vec<_>>>();
-        let found: Option<Vec<_>> = threads.each(&self.folders, each).into_iter().collect();
-        let Some(found) = found else { return false };
-        for ((_, folder), seen) in self.folders.iter_mut().zip(found.into_iter().flatten()) {
-            folder.seen = seen;
+            let old = old.into_iter().filter_map(|path| last.remove_entry(&path));
+            let here: Vec<_> = old
+                .chain(new.into_iter().zip(found.into_iter().flatten()))
+                .collect();
+            next = vec![];
+            for (path, folder) in here {
+                for name in &folder.below {
+                    let path = path.join(OsStr::from_bytes(name));
+                    // Git goes into no folder that it calls ignored as a whole.
+                    if status.excluded.contains(&path) {
+                        continue;
+                    }
+                    if member(&path) {
+                        return false;
+                    }
+                    next.push(path.into());
+                }
+                self.folders.insert(path, folder);
+            }
         }
         true
     }
 }
 
+/// Read at the start of a look, and by tests once more at its end.
+type Base = (Option<Index>, Option<IgnoreLists>, Option<Settings>);
+
 impl crate::listing::Listing {
-    /// What `git status` would say now, from its last answer and a new one about
-    /// the tracked files alone.
-    pub(super) fn standing(
-        &self,
-        ledger: &Ledger,
-        lists: &Option<IgnoreLists>,
-        settings: &Option<Settings>,
-    ) -> io::Result<Option<(Status, Arc<Membership>)>> {
-        let found = self.taken(ledger, lists, settings)?;
-        if !ASKS_TOO {
-            return Ok(found);
-        }
-        let Some((_, members)) = &found else {
-            return Ok(None);
-        };
-        let git = || self.repo.tree()?.raw_status(false).map(|a| a.out);
-        let said = git()?;
-        if said == members.status {
-            return Ok(found);
-        }
-        // Somebody can have written between the two.
-        let again = self.taken(ledger, &self.ignore_lists(), &self.repo.settings()?)?;
-        let still = again.is_some_and(|(_, again)| again.status == members.status);
-        let text = |raw: &[u8]| String::from_utf8_lossy(raw).replace('\0', "\n");
-        assert!(
-            !still || git()? != said,
-            "032-1422: git status says\n{}\nand it was taken to say\n{}",
-            text(&said),
-            text(&members.status)
-        );
-        Ok(None)
+    fn base(&self) -> io::Result<Base> {
+        let root = &self.repo.root;
+        Ok((index(root), self.ignore_lists(), self.repo.settings()?))
     }
 
-    fn taken(
+    /// What `git status` says, or would say: from its last answer and a new one
+    /// about the tracked files alone.
+    pub(in crate::listing) fn membership(
         &self,
-        ledger: &Ledger,
-        lists: &Option<IgnoreLists>,
-        settings: &Option<Settings>,
-    ) -> io::Result<Option<(Status, Arc<Membership>)>> {
-        let mut kept = self.kept.borrow_mut();
-        let Some(kept) = kept.as_mut().filter(|_| !self.moving) else {
-            return Ok(None);
-        };
-        let Some((then, others)) = kept.then.clone() else {
-            return Ok(None);
-        };
-        if !Arc::ptr_eq(&then.owner, ledger.owner())
-            || then.index != index(&self.repo.root)
-            || then.lists != *lists
-            || then.settings != *settings
-        {
-            return Ok(None);
+        ledger: &mut Ledger,
+    ) -> io::Result<(Status, Arc<Membership>)> {
+        if let Some(known) = self.known(ledger)? {
+            return Ok(known);
         }
+        self.git_looks.set(self.git_looks.get() + 1);
+        let (start, base) = (now(), self.base()?);
+        let (here, lists, settings) = base.clone();
         let root = Root::open(&self.repo.root)?;
-        let (threads, tree) = (Threads::new(self.threads), self.repo.tree()?);
-        let (stands, raw) = std::thread::scope(|scope| {
-            let stands = scope.spawn(|| kept.stands(&root, threads));
-            let raw = tree.tracked_status();
-            (stands.join().unwrap_or(false), raw)
+        let threads = Threads::new(self.threads);
+        let can = start.filter(|_| {
+            let plain = settings.as_ref().is_some_and(|s| plain(&s.core));
+            plain && !self.moving && root.trusts_times()
         });
+        let Some(start) = can else {
+            self.kept.take();
+            return self.ask(ledger, lists, settings);
+        };
+        let mut kept = self.kept.take().unwrap_or_else(Kept::new);
+        if kept.refused.is_some() && kept.refused == here {
+            let answer = self.ask(ledger, lists, settings);
+            self.kept.replace(Some(kept));
+            return answer;
+        }
+        kept.refused = None;
+        let stands = kept.look(&root, threads, start);
+        let then = kept.then.take().filter(|(then, _)| {
+            stands
+                && Arc::ptr_eq(&then.owner, ledger.owner())
+                && then.index == here
+                && then.lists == lists
+                && then.settings == settings
+        });
+        if let Some((then, others)) = then
+            && let Some(answer) = self.standing(&then, &others)?
+            && self.agrees(&answer.1, &others, &base, || {
+                now().is_some_and(|now| kept.look(&root, threads, now))
+            })?
+        {
+            kept.then = Some((then, others));
+            self.standing_looks.set(self.standing_looks.get() + 1);
+            self.kept.replace(Some(kept));
+            return Ok(answer);
+        }
+        let answer = self.ask(ledger, lists, settings)?;
+        kept.renew(&answer, ledger, &root, threads, start);
+        self.kept.replace(Some(kept));
+        Ok(answer)
+    }
+
+    fn standing(
+        &self,
+        then: &Arc<Membership>,
+        others: &[u8],
+    ) -> io::Result<Option<(Status, Arc<Membership>)>> {
+        let mut raw = self.repo.tree()?.tracked_status()?;
         // Both answers are about one index.
-        if !stands || then.index != index(&self.repo.root) {
+        let keeps = self.reads_names.get() && matches!(then.listed, Listed::NotKept);
+        if keeps || then.index != index(&self.repo.root) {
             return Ok(None);
         }
-        let mut raw = raw?;
-        raw.extend_from_slice(&others);
+        raw.extend_from_slice(others);
         let status = Status::parse(&raw)?;
         let same = |old: &&Arc<Membership>| {
             Arc::ptr_eq(&old.owner, &then.owner)
@@ -265,33 +286,12 @@ impl crate::listing::Listing {
                 && old.status == raw
                 && old.closed.is_empty()
         };
-        let members = match self.membership.as_ref().filter(same) {
-            Some(old) => old.clone(),
-            None => {
-                let mut members = Membership::clone(&then);
-                members.registration = self.registration.clone();
-                members.status = raw;
-                Arc::new(members)
-            }
-        };
-        let keeps = self.reads_names.get() && matches!(members.listed, Listed::NotKept);
-        Ok((!keeps).then_some((status, members)))
-    }
-
-    /// After an answer of git. `start`: see `Kept::new`.
-    pub(super) fn keep(
-        &self,
-        ledger: &Ledger,
-        start: Option<i128>,
-        answer: (&Arc<Membership>, &Status),
-    ) -> io::Result<()> {
-        let mut kept = self.kept.borrow_mut();
-        let last = kept.take();
-        if let Some(start) = start.filter(|_| !self.moving) {
-            let root = Root::open(&self.repo.root)?;
-            let threads = Threads::new(self.threads);
-            *kept = Kept::new(answer, ledger, &root, threads, start, last);
+        if let Some(old) = self.membership.as_ref().filter(same) {
+            return Ok(Some((status, old.clone())));
         }
-        Ok(())
+        let mut members = Membership::clone(then);
+        members.registration = self.registration.clone();
+        members.status = raw;
+        Ok(Some((status, Arc::new(members))))
     }
 }
