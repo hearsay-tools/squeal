@@ -610,9 +610,9 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   file cannot keep.
 - **When the store is asked.** Before the runner, for a whole listing or for 32
   files and more. An edit of a few files does not wait for it.
-- **A taken walk is confirmed** (`shared_walks/confirm.rs`). It gives the first
-  keys and results at once. Then this worktree makes its own walk, eight at a
-  time, and gives way to an edit's tests, to a question and to a run that
+- **A taken walk is confirmed if somebody counts on it** (`shared_walks/confirm.rs`).
+  It gives the first keys and results at once. Then this worktree makes its own
+  walk of those that are wanted (next point), eight at a time, and gives way to an edit's tests, to a question and to a run that
   somebody asked for. The files that such a run names are walked first. If the
   walks are the same, nothing happens. If not, the file gets a new key as after
   an edit. So the comparison before only has to make a difference rare.
@@ -622,7 +622,15 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - `squeal run` does not count its result. `status`, hooks and Stop do not wait.
   - the walk is not stored for others. The next daemon takes it over again and
     confirms it again.
-  - the worktree does not rest.
+  - the worktree does not rest, if the walk is wanted.
+- **Which walks are wanted** (032-1413). The others stand as they were taken:
+  - of the files of each run here, from its launch, and of a checkpoint;
+  - of the files that somebody waits for or names. From 64 at once: all;
+  - of the files that an edit led to: each walk that is taken over after the
+    first listing, or after a change before it, and that did not stand here the
+    same way before (`Walks.stood`);
+  - of a random sample of the rest, one of 100 and at least 20;
+  - all of them, once one that was asked for differs. The log says so.
 - **A confirmation is remembered** (`shared_walks/marks.rs`, 032-1413). The next
   daemon takes the walk over and asks nobody. A mark is one digest of all that
   the confirmation rests on. So a change of any of it, also while no daemon ran,
