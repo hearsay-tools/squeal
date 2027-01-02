@@ -51,7 +51,7 @@ if (project === "gen") { r = squeal(["run", "--all", "--wait", "900000"]); say({
 /** Until the daemon keeps still. The saved lists are what the next start takes. */
 async function rest(cwd = first) {
   const from = performance.now();
-  for (let calm = 0; calm < 3 && performance.now() - from < 300_000;) {
+  for (let calm = 0; calm < 3 && performance.now() - from < 120_000;) {
     const s = squeal(["status", "--json"], cwd);
     let j = null; try { j = JSON.parse(s.text); } catch {}
     const p = j?.testFilesByPhase ?? {};
@@ -88,11 +88,11 @@ squeal(["stop"]); await wait(1500);
 // The forms with a hold differ in the wait without a name only.
 const holds = arm.endsWith("hold");
 const few = (all) => all.filter((what) => !holds || what === "all");
-for (const what of few(["named", "all", "source", "plain", "all", "all"])) {
+for (const what of few(["named", "source", "all", "plain", "source"])) {
   await ask("restart", what);
   squeal(["stop"]); await wait(1500);
 }
-for (const what of few(["named", "all", "all"])) {
+for (const what of few(["named"])) {
   put(TEST, testText(++broken));
   await ask("edit while stopped", what);
   squeal(["stop"]); await wait(1500);

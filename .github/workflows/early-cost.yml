@@ -3,17 +3,17 @@ on:
   push:
     branches: ["probe/early-pass-1425-cost"]
 permissions: { contents: read }
-env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", BASE: 4b2e1f1c8e, REPAIR: 7bb92aafff88a767f7cda52a1199e558423b4ec0, M1413: 9212c8147ba30c2065cc8a177fdb405afb5d5c4c }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", BASE: 4b2e1f1c8e, REPAIR: 0dc89d43ae9eecfdff9a37785aeee024f1fea21d }
 jobs:
   build:
     name: Build ${{ matrix.arm }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy: { fail-fast: false, matrix: { arm: [base, repair, m1413] } }
+    strategy: { fail-fast: false, matrix: { arm: [base, repair] } }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, filter: "blob:none" }
-      - run: git checkout -q --detach ${{ matrix.arm == 'base' && env.BASE || matrix.arm == 'repair' && env.REPAIR || env.M1413 }} && git log --oneline -1
+      - run: git checkout -q --detach ${{ matrix.arm == 'base' && env.BASE || env.REPAIR }} && git log --oneline -1
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -25,21 +25,17 @@ jobs:
       - run: |
           cd rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal && cd ..
           a=$RUNNER_TEMP/out; mkdir -p $a/plugins/claude-code && cp rust/target/release/squeal $a/ && cp -r plugins/claude-code/dist $a/plugins/claude-code/
-          [ ${{ matrix.arm }} = base ] && exit 0
-          # The same with the one constant turned: a wait without a name holds.
-          sed -i 's/HOLDS_FOR_LISTS: bool = false/HOLDS_FOR_LISTS: bool = true/' rust/crates/squeal-cli/src/status_wait/edit.rs; git diff --stat | grep -q edit.rs
-          cd rust && cargo build --release --locked -p squeal-cli --bin squeal && cp target/release/squeal $a/squeal-hold
       - uses: actions/upload-artifact@v4
         with: { name: "arm-${{ matrix.arm }}", path: "${{ runner.temp }}/out", retention-days: 3 }
   cost:
     name: Cost ${{ matrix.project }} ${{ matrix.round }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: { round: [1, 2, 3], project: [gen, self] }
+      matrix: { round: [1, 2, 3], project: [self] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, filter: "blob:none" }
@@ -50,21 +46,20 @@ jobs:
         with: { path: "${{ runner.temp }}/p" }
       - if: matrix.project == 'self'
         uses: actions/checkout@v4
-        with: { path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca }
+        with: { path: project, fetch-depth: 0, ref: 0c96c4c0d79a79491cabbcd67a89656c75496429 }
       - run: |
-          export P=$RUNNER_TEMP/p; mkdir -p $P/stable; for a in base repair m1413; do mv $P/arm-$a $P/$a; done
-          for a in repair m1413; do cp -r $P/$a $P/$a-hold; mv $P/$a/squeal-hold $P/$a-hold/squeal; rm $P/$a-hold/squeal-hold; done; chmod +x $P/*/squeal
+          export P=$RUNNER_TEMP/p; mkdir -p $P/stable; for a in base repair; do mv $P/arm-$a $P/$a; done
           git archive squeal--v0.1.812 plugins/claude-code | tar -x --strip-components=2 -C $P/stable
           # The watcher of stable is a package of its own.
           pnpm install --frozen-lockfile > /dev/null; ls plugins/claude-code/node_modules 2> /dev/null && cp -rL plugins/claude-code/node_modules $P/stable/ || true
           if [ ${{ matrix.project }} = self ]; then
-            C=1c4034343015b754f5892789f8f02141aeeb48ca
+            C=0c96c4c0d79a79491cabbcd67a89656c75496429
             git -C project fetch -q origin refs/squeal/$C && git -C project show FETCH_HEAD:squeal-results.json.gz > $P/results.json.gz
-            export D17_PROJECT=$PWD/project D17_RESULTS=$P/results.json.gz
+            export D17_PROJECT=$PWD/project D17_RESULTS=$P/results.json.gz; chmod +x $P/*/squeal; ls -l $P/results.json.gz
           fi
           lscpu | grep -E '^(Model name|CPU\(s\)):'
-          case ${{ matrix.round }} in 1) o="stable repair m1413-hold base repair-hold m1413";; 2) o="m1413 base repair-hold stable m1413-hold repair";; *) o="repair-hold m1413 stable repair base m1413-hold";; esac
-          for a in $o; do timeout 2400 node .github/probe/cost.mjs $a ${{ matrix.project }} ${{ matrix.round }} || echo "::warning::$a broke"; pkill -f 'serve-live-inherited|squeal.mjs' || true; done
+          case ${{ matrix.round }} in 1) o="stable repair base";; 2) o="repair base stable";; *) o="base stable repair";; esac
+          for a in $o; do timeout 1500 node .github/probe/cost.mjs $a ${{ matrix.project }} ${{ matrix.round }} || echo "::warning::$a broke"; pkill -f 'serve-live-inherited|squeal.mjs' || true; done
           python3 .github/probe/table.py $P/rows.txt
       - uses: actions/upload-artifact@v4
         if: always()
@@ -78,16 +73,16 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: { arm: [repair, m1413-hold], scene: [plugin, plugin-fast, source added, stale, plugin-hook source-hook] }
+      matrix: { arm: [repair], scene: [plugin, plugin-fast, source added, stale, plugin-hook source-hook] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, filter: "blob:none" }
       - uses: actions/setup-node@v4
         with: { node-version: 26.13.0 }
       - uses: actions/download-artifact@v4
-        with: { name: "arm-${{ matrix.arm == 'repair' && 'repair' || 'm1413' }}", path: "${{ runner.temp }}/p/${{ matrix.arm }}" }
+        with: { name: "arm-${{ matrix.arm }}", path: "${{ runner.temp }}/p/${{ matrix.arm }}" }
       - run: |
-          export TMPDIR=$RUNNER_TEMP/p; mkdir -p $TMPDIR/v5 $TMPDIR/stable; A=${{ matrix.arm }}; [ $A = repair ] || mv $TMPDIR/$A/squeal-hold $TMPDIR/$A/squeal; chmod +x $TMPDIR/$A/squeal
+          export TMPDIR=$RUNNER_TEMP/p; mkdir -p $TMPDIR/v5 $TMPDIR/stable; A=${{ matrix.arm }}; chmod +x $TMPDIR/$A/squeal
           git archive squeal--v0.1.812 plugins/claude-code | tar -x --strip-components=2 -C $TMPDIR/stable
           npm i -g pnpm@10.32.0 >/dev/null
           (cd $TMPDIR/v5 && echo '{"name":"x","private":true}' > package.json && pnpm add -D --config.node-linker=hoisted vitest@5.0.3 >/dev/null)
