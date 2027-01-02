@@ -1,0 +1,85 @@
+name: Review 1424 merge
+on:
+  push:
+    branches: [probe/review2-1424-merge]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  typescript:
+    strategy:
+      fail-fast: false
+      matrix: {node: ['26.13.0', '22.19.0']}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "${{ matrix.node }}"}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code
+      - run: node -v; pnpm exec vitest run test/runners/observe test/keys test/code/gate/keep-rewritten.test.ts
+      - name: Mutants of the recorder, each must be red
+        if: always() && matrix.node == '26.13.0'
+        run: |
+          try() { # name, file, from, to
+            node -e '
+              const fs=require("fs");const [f,a,b]=process.argv.slice(1);const t=fs.readFileSync(f,"utf8");
+              if(t.split(a).length!==2)throw Error("not once: "+a);fs.writeFileSync(f,t.replace(a,()=>b));' "$2" "$3" "$4"
+            if pnpm exec vitest run test/runners/observe/unshown.test.ts > mut.log 2>&1; then echo "MUTANT LIVES $1"; else echo "MUTANT RED $1"; fi
+            grep -E "Tests |AssertionError" mut.log | sort | uniq -c | tail -4
+            git checkout -q -- "$2"
+          }
+          R=src/runners/observe/recorder.cjs F=src/runners/observe/fs.cjs I=src/runners/observe/inputs.ts
+          try loose $R 'if (known.loose || [...known.around]' 'if ([...known.around]'
+          try met $R '[...known.around].some((dir) => known.met.has(dir))' 'false'
+          try reallook $R 'known.met.add((realOf(abs) ?? abs).toLowerCase());' ''
+          try linked $R 'if (!known.linked) return true;' 'return true;'
+          try flag $I 'temporary.length > 0 && entry.shown.size === 0' 'temporary.length > 0'
+          try inner $F '/stat(Sync)?$/.test(name) ? () => isInner(called) : undefined' '/stat(Sync)?$/.test(name) ? () => true : undefined'
+          try standing $F 'if (name.startsWith("mkdir") && isFolder(abs)) return;' 'if (name.startsWith("mkdir")) return;'
+          true
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile
+      - run: cd rust && rustup toolchain install && cargo test --locked -p squeal-engine --lib listing::
+      - name: Scratch with real runs
+        run: cd rust && SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-engine --test assembly -- --ignored scratch harmless_reads
+      - name: Rust mutants
+        if: always()
+        run: |
+          cd rust; S=crates/squeal-engine/src/listing/scratch.rs
+          try() {
+            python3 - "$S" "$2" "$3" <<'P'
+          import sys
+          f,a,b=sys.argv[1:]; t=open(f).read(); assert t.count(a)==1,a; open(f,'w').write(t.replace(a,b))
+          P
+            cargo test --locked -p squeal-engine --lib listing::scratch > mut.log 2>&1 && echo "MUTANT LIVES $1" || echo "MUTANT RED $1"
+            grep -E "^error|panicked|test result" mut.log | head -5; git checkout -q -- "$S"
+          }
+          try unshown 'local && !loads && unshown && !random' 'local && !loads && !random'
+          try proved '&& stood.proved(&root, above)' ''
