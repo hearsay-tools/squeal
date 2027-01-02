@@ -59,7 +59,7 @@ pub(in crate::assembly) struct Unconfirmed {
     began: Option<Instant>,
     same: usize,
     others: usize,
-    least: Option<usize>,
+    sample: Option<usize>,
 }
 
 impl Unconfirmed {
@@ -103,11 +103,11 @@ impl Unconfirmed {
     }
     /// Some of these, which nobody could tell before.
     pub fn sample(&mut self, files: &[&TestFileRef]) {
-        let many = files.len().div_ceil(ONE_OF);
+        let many = files.len().div_ceil(ONE_OF).max(AT_LEAST);
         let order = RandomState::new();
         let mut files = files.to_vec();
         files.sort_by_cached_key(|file| order.hash_one(file));
-        let many = many.max(self.least.unwrap_or(AT_LEAST));
+        let many = self.sample.unwrap_or(many);
         files.iter().take(many).for_each(|file| self.want(file));
     }
     /// The runner walked it here, or it is gone.
@@ -162,9 +162,9 @@ impl WorktreeEngine {
             _ => self.want_walks(files),
         }
     }
-    /// The least number of a sample. For tests.
-    pub fn sample_walks(&mut self, least: usize) {
-        self.walks.unconfirmed.least = Some(least);
+    /// How many a sample has. For tests.
+    pub fn sample_walks(&mut self, many: usize) {
+        self.walks.unconfirmed.sample = Some(many);
     }
 
     /// The first run that has ended and needs a walk still. One that has all

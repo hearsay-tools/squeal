@@ -687,8 +687,10 @@ fn saved(
     b: &Scratch,
     store: &Arc<Store>,
     one: &BTreeMap<String, String>,
+    sample: usize,
 ) -> (HashSet<String>, Vec<String>) {
     let (mut e, _) = start(b, Some(store));
+    e.sample_walks(sample);
     let (mut runs, mut dropped, mut wrong) = (0, HashSet::new(), vec![]);
     until_in(60, || {
         e.step(0, 1000).unwrap();
@@ -732,7 +734,7 @@ fn saved(
 fn no_result_is_saved_before_the_walks_of_its_files_are_confirmed() {
     let (_a, store, one) = picked("save-one");
     let b = picks("save-two", "two");
-    assert_eq!(saved(&b, &store, &one).1, Vec::<String>::new());
+    assert_eq!(saved(&b, &store, &one, TESTS).1, Vec::<String>::new());
 }
 
 /// The run ends first. Its result is of the key of the wrong walk.
@@ -742,7 +744,7 @@ fn a_result_whose_walk_turns_out_different_is_dropped() {
     let (_a, store, one) = picked("drop-one");
     let b = picks("drop-two", "two");
     b.write("node_modules/.slow", "");
-    let (dropped, wrong) = saved(&b, &store, &one);
+    let (dropped, wrong) = saved(&b, &store, &one, TESTS);
     assert_eq!(wrong, Vec::<String>::new());
     assert_eq!(dropped.len(), 3, "{dropped:?}");
 }

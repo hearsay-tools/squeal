@@ -11,14 +11,14 @@ fn rests(e: &mut WorktreeEngine) -> BTreeMap<String, String> {
     let files = e.status().files.into_iter();
     files.map(|f| (f.file.path, f.key)).collect()
 }
-fn sampled(t: &Scratch, store: &Arc<Store>, least: usize) -> (WorktreeEngine, Said) {
+fn sampled(t: &Scratch, store: &Arc<Store>, sample: usize) -> (WorktreeEngine, Said) {
     // No test runs by itself, so only the sample is wanted.
     t.write(
         "squeal.config.json",
         r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
     );
     let (mut e, said) = start(t, Some(store));
-    e.sample_walks(least);
+    e.sample_walks(sample);
     (e, said)
 }
 /// The first worktree with the same configuration.
@@ -155,4 +155,45 @@ fn a_walk_that_is_taken_over_again_is_not_confirmed_for_that() {
     assert_eq!(rests(&mut e), keys);
     assert_eq!(e.unconfirmed(), TESTS - 1);
     e.shutdown().unwrap();
+}
+
+/// What a wrong walk does that no sample found. It names `one.mjs`, and here the
+/// tests read `two.mjs`: an edit of that leads to none of them. That ends once
+/// somebody counts on one of them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_wrong_walk_stands_until_somebody_counts_on_a_file() {
+    let (a, b) = (picks("believed-one", "one"), picks("believed-two", "two"));
+    let (store, one) = first(&a);
+    let (mut e, said) = sampled(&b, &store, 0);
+    assert_eq!(rests(&mut e), one);
+    b.write("src/two.mjs", "export default 'two again';");
+    e.reconcile();
+    assert_eq!(rests(&mut e), one);
+    assert_eq!(e.unconfirmed(), TESTS);
+
+    let files = e.status().files.into_iter();
+    let t0 = files.map(|f| (f.file, f.key));
+    let t0: Vec<_> = t0.filter(|(f, _)| f.path == "t0.test.mjs").collect();
+    e.await_files(&t0);
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.unconfirmed() == 0 && e.status().ready
+    });
+    let keys = rests(&mut e);
+    corrected(&said);
+    e.shutdown().unwrap();
+    for (test, key) in &keys {
+        let picks = ["t0.", "t1.", "t2."].iter().any(|t| test.starts_with(t));
+        assert_eq!(one[test] != *key, picks, "{test}");
+    }
+}
+
+/// Its own runs count on it, so nothing wrong is stored for others.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_wrong_walk_that_no_sample_found_gives_no_stored_result() {
+    let (_a, store, one) = picked("believed-save-one");
+    let b = picks("believed-save-two", "two");
+    assert_eq!(saved(&b, &store, &one, 0).1, Vec::<String>::new());
 }
