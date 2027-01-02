@@ -154,7 +154,8 @@ impl Restless {
         let read = now_read(root, name)?;
         let free = now.is_some_and(|now| self.0[&dir].still(read.as_ref(), now));
         let shown = read.clone().filter(|_| free);
-        Ok((shown.unwrap_or_else(Read::unlisted), Found { dir, read }))
+        let old = || self.0[&dir].seen.clone().unwrap_or_else(Read::unlisted);
+        Ok((shown.unwrap_or_else(old), Found { dir, read }))
     }
 }
 
