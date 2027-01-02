@@ -193,3 +193,4 @@ if __name__=='__main__' and sys.argv[1].startswith('more'):
  n=int(sys.argv[1].split('-')[1]);more.methods(n);more.fresh(n)
 if __name__=='__main__' and sys.argv[1]=='short':import short
 if __name__=='__main__' and sys.argv[1]=='default':import importlib;importlib.import_module('default')
+if __name__=='__main__' and sys.argv[1].startswith('retry-'):import retry
