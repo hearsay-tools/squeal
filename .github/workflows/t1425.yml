@@ -1,0 +1,82 @@
+name: Late note of a sleeping remote (1439)
+on:
+  push:
+    branches: ["probe/late-dormant-1439"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run }
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { include: [{part: before, sha: 0ea2f8a78161b7e0a99623c20820aba7a1e2ddde, pin: 1}, {part: after, sha: 792d97724e667801eadde74078552bab01eb7c9b, pin: 1}, {part: first-a, sha: 792d97724e667801eadde74078552bab01eb7c9b}, {part: first-b, sha: 792d97724e667801eadde74078552bab01eb7c9b}] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.sha }}" }
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        run: |
+          cat > /tmp/first.py <<'X'
+          # a trace into stderr of who answers the look of `start`, and when
+          from pathlib import Path
+          f=Path('src/status_wait/look.rs'); s=f.read_text()
+          def sub(a,b):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,1)
+          sub('''        let waits = match answer {''','''        eprintln!("TRACE lookup {:?} {:?}", (end-LOOK).elapsed(), answer.as_ref().map(|_|()).map_err(|e|(e.kind(),e.to_string())));
+                  let waits = match answer {''')
+          sub('''            answer => {
+                          *found''','''            answer => {
+                          eprintln!("TRACE unlooked {} {:?}", unlooked(root), (end-LOOK).elapsed());
+                          *found''')
+          sub('return Some(Edits::Unseen);','eprintln!("TRACE gave up {:?}", (end-LOOK).elapsed()); return Some(Edits::Unseen);')
+          sub('return Some(match seen {','eprintln!("TRACE told {:?} {:?}", (end-LOOK).elapsed(), seen); return Some(match seen {')
+          f.write_text(s)
+          f=Path('tests/daemon/first_look.rs'); s=f.read_text()
+          sub('panic!("{text}\\n{why}\\n{full}");','''let logs = fs::read_dir(repo.root.join(".git/squeal/logs")).unwrap();
+                      for log in logs { println!("LOG {}", fs::read_to_string(log.unwrap().path()).unwrap_or_default()); }
+                      panic!("{text}\\n{why}\\n{full}");''')
+          f.write_text(s)
+          X
+          [ -n "${{ matrix.pin }}" ] || (cd rust/crates/squeal-cli && python3 /tmp/first.py)
+          cd rust; export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run || exit 1
+          T=$(ls -t target/debug/deps/cli-* target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1); T=$PWD/$T; cd crates/squeal-cli; export T; mkdir -p /tmp/o /tmp/catch
+          set +e; uname -r; lscpu | grep 'Model name'
+          if [ -n "${{ matrix.pin }}" ]; then
+            cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+            for i in $(seq 1 18); do taskset -c $cpu timeout 200 $T --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program > /tmp/o/$i 2>&1; done
+            for k in a_start_with the_first_question the_same_program; do echo "COUNT ${{ matrix.part }} $k red $(grep -hE "^test .*$k.*FAILED" /tmp/o/* | wc -l) ok $(grep -hE "^test .*$k.*ok" /tmp/o/* | wc -l)"; done
+            grep -hE "deadline passed|No verdict" /tmp/o/* | sort | uniq -c | head; exit 0
+          fi
+          cat > /tmp/one.sh <<'X'
+          k=$(echo $2 | cut -d: -f3); f=/tmp/o/$k-$1
+          if timeout 120 $T --exact $2 > $f 2>&1; then mv $f $f.ok; else mv $f $f.red; fi
+          X
+          end=$(($(date +%s)+420)); r=0
+          while [ $(date +%s) -lt $end ]; do r=$((r+1))
+            for i in 1 2 3 4 5 6 7 8 9 10; do echo "$r-$i daemon::first_look::a_start_with_nothing_changed_says_all_current_without_a_run"; echo "$r-$i daemon::remote::moved_node::the_same_program_with_another_node_is_taken_over_when_a_host_starts"; done | xargs -P5 -L1 sh /tmp/one.sh
+          done
+          for k in first_look remote; do echo "COUNT ${{ matrix.part }} $k red $(ls /tmp/o/$k-*.red 2>/dev/null | wc -l) ok $(ls /tmp/o/$k-*.ok 2>/dev/null | wc -l)"; done
+          for f in /tmp/o/*.red; do echo "RED $f"; cat $f; done; for f in $(ls /tmp/o/first_look-*.ok | head -3); do echo "GREEN $f"; cat $f; done
+          exit 0
