@@ -36,6 +36,10 @@ fn led_elsewhere() -> Repo {
     started("two")
 }
 fn started(pick: &str) -> Repo {
+    started_with(pick, 0, &["run", "--all"])
+}
+/// `more` tests read what `t0` reads, and only what `asks` names has a result.
+fn started_with(pick: &str, more: usize, asks: &[&str]) -> Repo {
     let r = Repo::new();
     r.only_vitest("globals:false", "");
     r.put("vitest.config.mjs", &config());
@@ -48,6 +52,10 @@ fn started(pick: &str) -> Repo {
         );
         r.put(&format!("t{n}.test.mjs"), &test);
     }
+    for n in 0..more {
+        let test = "import {test} from 'vitest';import './pick.mjs';test('m',()=>{});";
+        r.put(&format!("m{n}.test.mjs"), test);
+    }
     let git = |args: &[&str]| assert!(r.cmd("git").args(args).status().unwrap().success());
     git(&["add", "-A"]);
     let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
@@ -55,10 +63,13 @@ fn started(pick: &str) -> Repo {
     let _ = fs::remove_dir_all(r.root.join("node_modules"));
     pnpm::install(&r.root);
     fs::write(r.root.join("node_modules/.pick"), "one").unwrap();
-    let (code, text) = cli(&r, &r.root, &["run", "--all", WAIT]);
+    let (code, text) = cli(&r, &r.root, &["start"]);
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = cli(&r, &r.root, &[asks, &[WAIT]].concat());
     assert_eq!(code, Some(0), "{text}");
     let squeal = r.root.join(".git/squeal");
-    until(|| logs(&squeal).contains("4 of 4 stored for other worktrees"));
+    let stored = format!("{0} of {0} stored for other worktrees", 4 + more);
+    until(|| logs(&squeal).contains(&stored));
     let (code, text) = cli(&r, &r.root, &["stop"]);
     assert_eq!(code, Some(0), "{text}");
     fs::write(r.root.join("node_modules/.pick"), pick).unwrap();
@@ -172,6 +183,19 @@ fn a_wait_ends_right_after_its_list_is_confirmed() {
         ended.saturating_duration_since(done.join().unwrap())
     });
     assert!(done < Duration::from_millis(900), "{done:?}");
+}
+
+/// Tests without a result read the same source, and nothing runs them. Then too the
+/// wait has the lists that it holds for read first, not when their turn comes.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_wait_for_a_source_goes_before_the_lists_of_other_tests() {
+    let asks = ["status", "t1.test.mjs", "t2.test.mjs", "m7.test.mjs"];
+    let r = started_with("slow", 60, &asks);
+    let (code, told) = status(&r, &[WAIT, "one.mjs"]);
+    assert_eq!(code, Some(3), "{}", told["selection"]);
+    let left = told["unconfirmedImports"].as_i64();
+    assert!(left > Some(30), "{left:?} {}", told["selection"]);
 }
 
 /// A wait for a test holds for no list but its own.
