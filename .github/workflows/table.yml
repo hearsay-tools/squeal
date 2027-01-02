@@ -1,0 +1,71 @@
+name: Probe 1394 table
+on: {push: {branches: ['probe/1394-table*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0', BASE: e2a53471e6a06ae42219392f7bbe75aa628aae37}
+jobs:
+  t:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [builds 1, builds 2, builds 3, rests, floor]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - name: Build both
+        run: |
+          set -eu; lscpu | grep "Model name"; nproc
+          git worktree add -q --detach ../base "$BASE"; ln -s "$PWD/node_modules" ../base/node_modules
+          cp rust/crates/squeal-cli/tests/run/rests/{builds,hidden}.rs ../base/rust/crates/squeal-cli/tests/run/rests/
+          sed -i 's/^mod setup;/mod builds;\nmod hidden;\nmod setup;/' ../base/rust/crates/squeal-cli/tests/run/rests.rs
+          (cd rust && rustup toolchain install && cargo test --locked -p squeal-cli --test cli --no-run)
+          case "${{ matrix.part }}" in builds*) ;; *) exit 0;; esac; (cd ../base/rust && cargo test --locked -p squeal-cli --test cli --no-run)
+      - name: Scenes, one after another in both
+        if: startsWith(matrix.part, 'builds')
+        run: |
+          set -u; red=0
+          for s in who_asks_after_a_build a_second_build without_an_edit twelve_tests who_asks_during_a_build who_asks_after_a_long who_asks_during_a_long without_a_limit while_a_folder_is_hidden comes_and_goes; do
+            for tree in ../base .; do
+              [ $tree = . ] && arm=HEAD || arm=BASE
+              (cd $tree/rust && cargo test --locked -q -p squeal-cli --test cli -- $s --ignored --nocapture > "$RUNNER_TEMP/said" 2>&1) || { [ $arm = HEAD ] && red=$((red+1)) && grep -vE "^$" "$RUNNER_TEMP/said" | cut -c1-300 | head -60; }
+              grep TABLE "$RUNNER_TEMP/said" | sed "s/^.*TABLE/$arm TABLE/"
+            done
+          done; echo "SCENES red $red of 10"; [ $red = 0 ]
+      - name: The other scenes, and the engine's
+        if: matrix.part == 'rests' || matrix.part == 'floor'
+        run: |
+          set -u; cd rust; bad=0
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          one() { "$@" > "$RUNNER_TEMP/said" 2>&1 || { bad=1; grep -E "FAILED|panicked|^error" -A9 "$RUNNER_TEMP/said" | cut -c1-900 | head -60; }; echo "FOCUS ${*: -4} $(grep 'test result' "$RUNNER_TEMP/said" | tail -1)"; }
+          [ "${{ matrix.part }}" = floor ] && export SQUEAL_NODE=$FLOOR_NODE PATH="$(dirname "$FLOOR_NODE"):$PATH"
+          one cargo test --locked -p squeal-cli --test cli -- rests:: --skip builds:: --skip hidden:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- busy_folder:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- moving_folder:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- own_writes:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- rests --ignored --test-threads=2
+          [ "${{ matrix.part }}" = floor ] && exit $bad
+          one cargo test --locked -p squeal-scheduler
+          one timeout 1200 cargo test --locked -p squeal-daemon --tests --features dev-harness
+          one cargo test --locked -p squeal-engine --lib
+          one cargo test --locked -p squeal-daemon --lib --features dev-harness
+          one cargo test --locked -p squeal-cli
+          cargo clippy --locked --workspace --all-targets --features squeal-daemon/dev-harness -- -D warnings 2>&1 | tail -20 || bad=1
+          cargo fmt --all --check || bad=1
+          exit $bad
