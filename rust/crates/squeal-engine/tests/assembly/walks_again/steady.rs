@@ -99,3 +99,27 @@ fn near_tests_that_wait_for_the_own_test_keep_their_turn() {
     assert_eq!([6, 7, 8, 9].map(|n| day.runs(n)), [0; 4], "{:?}", day.lists);
     day.end();
 }
+
+/// A near test that takes longer than two edits leave. Twice in a row an edit
+/// ended its run, so from then on other tests have the place.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_near_test_whose_runs_the_edits_end_gives_its_place_to_others() {
+    let mut day = near_and_far("long", |n| if n > 5 || n == 0 { FAR } else { 300 });
+    for edit in 1..=4 {
+        day.source(1 + edit);
+        let limit = day.now + FAR / 2;
+        let begins = edit.min(2);
+        day.until_or(limit, |day| {
+            day.runs(0) == begins && (1..3).all(|n| day.of(n).len() == edit)
+        });
+    }
+    let named = |l: &&(bool, Vec<String>)| l.1.contains(&test(0));
+    assert!(day.lists.iter().all(|l| l.0), "{:?}", day.lists);
+    assert!(
+        !day.lists.iter().rev().take(2).any(|l| named(&l)),
+        "{:?}",
+        day.lists
+    );
+    day.end();
+}
