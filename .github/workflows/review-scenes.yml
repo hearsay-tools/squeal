@@ -1,0 +1,58 @@
+name: Review edit scenes
+on:
+  push:
+    branches: [probe/review-1356-record]
+    paths: [.github/workflows/review-scenes.yml, review_scenes.py]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  BASE: 0ea2f8a78161b7e0a99623c20820aba7a1e2ddde
+  MERGE: 8dcfa71e6e694d2e03f0ddd2af68b5e11ffbb7be
+  STABLE: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  scenes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          mkdir -p "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          cp review_scenes.py "$TMPDIR/scene.py"
+          git checkout --detach "$MERGE"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          mkdir "$TMPDIR/stable"
+          git archive "$STABLE" plugins/claude-code | tar x --strip-components=2 -C "$TMPDIR/stable"
+          ln -s "$PWD/node_modules" "$TMPDIR/stable/node_modules"
+          grep -m1 'model name' /proc/cpuinfo
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target/release
+          key: review-1356-${{ runner.os }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build exact line and merge
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          for build in BASE MERGE; do
+            git checkout --detach "${!build}"
+            git rev-parse HEAD
+            git diff --exit-code --stat
+            cargo build --locked --release -p squeal-cli
+            mkdir -p "$TMPDIR/$build/bin"
+            cp target/release/squeal "$TMPDIR/$build/bin/squeal"
+            ln -s "$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" "$TMPDIR/$build/host.mjs"
+          done
+          sha256sum "$TMPDIR"/*/bin/squeal
+          ! cmp -s "$TMPDIR/BASE/bin/squeal" "$TMPDIR/MERGE/bin/squeal"
+      - name: Compare
+        run: python3 -u "$TMPDIR/scene.py"
