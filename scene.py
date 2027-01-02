@@ -188,3 +188,6 @@ if __name__=='__main__' and sys.argv[1].startswith('turn'):
  import turn
  turn.main(int(sys.argv[1].split('-')[1]))
 if __name__=='__main__' and sys.argv[1]=='first':import first
+if __name__=='__main__' and sys.argv[1].startswith('more'):
+ import more
+ n=int(sys.argv[1].split('-')[1]);more.methods(n);more.fresh(n)

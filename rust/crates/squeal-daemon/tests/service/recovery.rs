@@ -4,6 +4,15 @@ use crate::socket::native::{Operation, Reply as Native, Stamp};
 
 fn active() -> Case {
     let case = Case::new();
+    // Its first look at the tree writes results too, and a write in between is a conflict.
+    let service = &case.f.service;
+    let engine = service
+        .registry
+        .lock()
+        .unwrap()
+        .active(&case.f.settings.root, &case.id, end());
+    let handle = engine.unwrap().handle.clone();
+    wait(|| handle.last().is_ok_and(|o| o.ready || o.retrying));
     case.step(batch().action, |ctx, _| {
         assert_eq!(immediate(ctx, Write::Prompt, |_| Ok(true))?, Applied::Done);
         Ok(Miss)
