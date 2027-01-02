@@ -1,0 +1,48 @@
+name: Probe old names numbers
+on: { push: { branches: ["probe/old-names3-1418"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    strategy: { fail-fast: false, matrix: { v: [base, new] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          [ ${{ matrix.v }} = base ] && git checkout -q bc6f11afbd -- rust; cd rust; [ ${{ matrix.v }} = base ] && rm crates/squeal-daemon/src/inventory/old_names.rs crates/squeal-daemon/src/inventory/tests/old_names.rs; rustup toolchain install; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; mv target/debug/squeal ../squeal-${{ matrix.v }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "squeal-${{ matrix.v }}", path: "squeal-${{ matrix.v }}", retention-days: 3 }
+  numbers:
+    needs: build
+    strategy: { fail-fast: false, matrix: { wt: [8, 1] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs WT=${{ matrix.wt }}; B=$PWD/out/squeal-base N=$PWD/out/squeal-new; lscpu | grep "Model name"
+          mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s; printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable; chmod +x out/squeal-stable
+          for i in 1 2; do timeout 300 python3 plant8.py $B base 1; NEW=$N timeout 300 python3 plant8.py $B new 1; done; timeout 300 python3 plant8.py $B "base, empty" 0
+          RH= timeout 400 python3 plant8.py $PWD/out/squeal-stable "stable, empty" 0;  RH= timeout 500 python3 plant8.py $PWD/out/squeal-stable stable 1; true
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile; python3 -m pip install --break-system-packages -q pytest; cd rust; rustup toolchain install
+      - run: cd rust; set +e; cargo test --locked -q -p squeal-cli --test cli -- --include-ignored asleep::idle_pytest; cargo fmt --check; echo "fmt $?"
