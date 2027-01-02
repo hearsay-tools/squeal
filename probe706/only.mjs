@@ -109,17 +109,20 @@ const CASES = {
       ),
   },
   "a plugin that changes how another one leads an import": {
-    both: (r) =>
-      picks(
+    both: (r) => {
+      config(
         r,
         `plugins: [{ name: "mine", configResolved(c) {
   const alias = c.plugins.find((p) => p.name === "alias"), old = alias.resolveId;
   const next = old?.handler ?? old;
   alias.resolveId = async function (id, ...rest) {
-    return id === "#pick" ? pick() : next?.call(this, id, ...rest);
+    return id === "./src/pick.mjs" ? pick() : next?.call(this, id, ...rest);
   };
 } }],`,
-      ),
+      );
+      put(r, "src/pick.mjs", "export default 1;\n");
+      is(r, `import v from "./src/pick.mjs";`);
+    },
     here: two,
   },
 };
