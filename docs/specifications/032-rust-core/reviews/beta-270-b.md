@@ -10,6 +10,8 @@ Head `729cc79e51b7cea784c986216f68b5ac790f1ea0`, range from `1b24ba4f09f25216b9c
 | The same hunt with shared import lists and with the step `shadow`; seeds 2701 to 2704 ([53297232755](https://github.com/hearsay-tools/squeal/actions/runs/53297232755)) | 4 of 4 clean: 13,321 results compared |
 | One project with 235 test files and an edit every 2 s; 16 scenes of 1424 and the update from beta.268; Vitest 5.0.3, 4.1.10, Jest 30.2.0 ([53292057351](https://github.com/hearsay-tools/squeal/actions/runs/53292057351)) | 380 answers on the head, each beside the same test run twice by hand: no wrong pass that beta.268 does not have |
 | Eight idle sessions, each in its worktree, 240 test files, the agent of `bench/d17` that reacts to the hooks; 2 pairs, EPYC 9V45, 4 CPUs, steal 0 % ([53293639781](https://github.com/hearsay-tools/squeal/actions/runs/53293639781)) | each of 48 news came once, to the right session; see below |
+| A failure that another worktree finds: a session is idle, and 236 test files that its edit reaches have no result there. Another worktree makes the same edit and runs all; 4 rounds for each version, EPYC 7763 ([53299484790](https://github.com/hearsay-tools/squeal/actions/runs/53299484790)) | no version wakes the idle session in the 85 s after it, so the sleeping line of 1429 takes nothing away; note 1 |
+| The first form of that scene, in which the session's own run found the failure, 6 rounds ([53292752835](https://github.com/hearsay-tools/squeal/actions/runs/53292752835)) | told 6 times of 6, once each, on all three versions |
 
 ### Edits that go on, with tests that write, copy and name from the time
 
@@ -42,3 +44,9 @@ Four sessions each edit a module and end their turn. Their tests take 1.5 s, so 
 | Runs begun in these three minutes | 0 | 0 | 0 |
 | Sessions told of these writes | 0 | 0 | 0 |
 | Waiting hooks at the end, and until they end with their sessions | 8, 0.1 s | 8, 0.2 s | 8, 1.0 s |
+
+## Notes
+
+1. Same on beta.268. After another worktree found a failure, stable tells it with the session's next prompt or the tool call after it, 4 of 4. Both betas do not, 0 of 4 and 0 of 4: that hook only asks the engine to look, and the text comes with a later one. The times at which it comes were not measured. The tables of both runs are red because my scene expected a wake that no version gives.
+2. Same on beta.268, and planned for the next beta (recorder 11): a test that copies a folder and cleans up keeps its pass when the source changes, also after the update. When the copy stays, no pass is saved, but a failure stays after the source is put back.
+3. A note that a test leaves in `node_modules/.cache` and that its next run reads: beta.268 tells the second run's failure, the head keeps the first pass, as stable does. Recorder 11 repairs it.
