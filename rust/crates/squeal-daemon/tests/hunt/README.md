@@ -37,7 +37,7 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `lists`: `true` has the engines share import lists and remember those that they made (032-1082, 032-1413), and
   rest before they are asked to end. **Without it no hunt says anything of such a list.** Use it, with `shadow`,
   for a change to what a worktree takes over, or to what a new daemon believes. It compares nothing while an engine
-  still confirms the lists that it took over.
+  still confirms the lists that it took over. It adds the step `rest`: both engines come to rest, and go on later.
 - `parallel`: how many seeds run at the same time.
 - `beside`: `true` has a program write in ignored folders before, during and after an `edit`, `build`,
   `new-source`, `new-file` or `deleted-file`: the file that one test reads there, always with the same bytes,
