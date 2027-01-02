@@ -261,8 +261,9 @@ The launch cannot prove absence in these cases:
 
 - below a link, a submodule, a nested checkout or `node_modules`
 - deeper than the entries of an ignored directory
-- a directory that cannot be opened, or with more than 4,096 entries
-- what is left after 200,000 entries or below 64 levels
+- a directory that cannot be opened, or that git ignores and has more than 4,096 entries
+- what is left after 200,000 entries or below 64 levels. One directory may have half of
+  what is left (032-1423)
 
 After a failed pass there is no evidence at all. Names compare without case.
 On macOS a name outside ASCII is never proved absent. A name that two files
@@ -655,7 +656,7 @@ say it of one name (032-1013, see the notes of the outcomes). For the others
   is as it was at the launch, and so on up to the root.
 
 What the launch did not read, or what had changed just before, has no stamp and
-proves nothing: a folder of more than 4,096 entries, one in an ignored folder,
+proves nothing: a folder of too many entries, one in an ignored folder,
 times in whole seconds. Any other answer costs a second run, as before. If the
 watcher lost events, the engine bars the whole run before it comes to this.
 
