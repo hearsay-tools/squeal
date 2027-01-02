@@ -51,6 +51,8 @@ struct Edits {
     /// look that proved nothing: the next one that can, can have it.
     newest: Option<i64>,
     step: Duration,
+    /// It only waits until each import list is confirmed (032-1425).
+    lists: bool,
 }
 
 impl Still {
@@ -100,7 +102,7 @@ impl Still {
     pub fn of_edits(
         revision: i64,
         selected: &Selection,
-        newest: Option<i64>,
+        (newest, lists): (Option<i64>, bool),
         waited: Duration,
     ) -> Self {
         let step = (waited / SHARE).clamp(FIRST, LOOK);
@@ -109,7 +111,11 @@ impl Still {
             asked: false,
             files: vec![],
             holds: selected.holds.clone(),
-            edits: Some(Edits { newest, step }),
+            edits: Some(Edits {
+                newest,
+                step,
+                lists,
+            }),
         }
     }
 
@@ -117,6 +123,10 @@ impl Still {
     fn hear(&self, live: &Live, store: &Store, by: Instant) -> Option<Heard> {
         if store.holds()? != self.holds {
             return Some(Heard::Look);
+        }
+        if self.edits.is_some_and(|e| e.lists) {
+            let open = n(&live.status(false, by).ok()?["unconfirmed"]) > 0;
+            return Some(if open { Heard::Held } else { Heard::Look });
         }
         if let Some(newest) = self.edits.and_then(|e| e.newest)
             && store.newest_run()? <= newest

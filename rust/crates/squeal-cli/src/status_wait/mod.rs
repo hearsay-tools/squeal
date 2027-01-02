@@ -361,6 +361,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // This pass's own cut, unmoved from its status call to its proof.
         let still = proof.as_ref().zip(before.as_ref()).map(|(p, b)| {
             same_cut(b, p)
+                && same_lists(obs, p)
                 && p["revision"] == status["revision"]
                 && p["revision"] == obs["revision"]
         });
@@ -500,9 +501,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             let held = yes(&obs["held"]) || !list(&status["holds"]).is_empty();
             if opts.paths.is_empty() {
                 if let Some(report) = &edit {
-                    if report.transitions > 0 {
+                    if report.transitions + report.corrected > 0 {
                         outcome = Some("news");
-                    } else if report.pending == 0 {
+                    } else if report.pending == 0 && (report.lists == 0 || failed) {
                         outcome = (!taking || failed).then_some("quiet");
                     } else if held {
                         outcome = Some("on-hold");
@@ -587,9 +588,12 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if opts.wait.is_some() && opts.paths.is_empty() && refreshed {
                     let revision = n(&status["revision"]);
                     let newest = edit.as_ref().and(newest);
-                    let open = edit.as_ref().is_none_or(|e| e.pending > 0);
+                    let open = edit.as_ref().is_none_or(|e| e.pending + e.lists > 0);
+                    let lists = edit.as_ref().is_some_and(|e| e.pending == 0 && e.lists > 0)
+                        && unconfirmed > 0;
                     still = open.then(|| {
-                        still::Still::of_edits(revision, &selected, newest, start.elapsed())
+                        let waited = start.elapsed();
+                        still::Still::of_edits(revision, &selected, (newest, lists), waited)
                     });
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);
@@ -808,6 +812,14 @@ pub(crate) fn same_cut(a: &Value, b: &Value) -> bool {
     ]
     .iter()
     .all(|k| a[*k] == b[*k])
+}
+
+/// Whether no import list got unconfirmed from `a` to `b`. One that was confirmed
+/// can turn back: a list that is another one here puts all the others in doubt. So
+/// what the first answer says of each file holds for the second one only then
+/// (032-1425).
+pub(crate) fn same_lists(a: &Value, b: &Value) -> bool {
+    n(&b["unconfirmed"]) == 0 || a["walksTaken"] == b["walksTaken"]
 }
 
 #[cfg(test)]

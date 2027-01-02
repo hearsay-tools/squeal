@@ -45,6 +45,7 @@ pub struct Control<'a> {
     pub retrying: bool,
     /// Test files whose walk was taken over, and not made here yet (032-1425).
     pub unconfirmed: usize,
+    pub walks_taken: u64,
 }
 impl Control<'_> {
     /// For a hook that names its files. At most one of the two is not `No`.
@@ -243,6 +244,7 @@ impl WorktreeEngine {
             look_failed: self.look_failed,
             retrying,
             unconfirmed: self.unconfirmed(),
+            walks_taken: self.walks_taken(),
             files: self.inventory.len(),
             hosts: self.hosts.len(),
             events: self.events,

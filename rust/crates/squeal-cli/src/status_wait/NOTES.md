@@ -179,6 +179,10 @@ daemon that listens.
   `unconfirmedImports` in its JSON, in its text and in its last line, as the
   plain status does, and neither says then that all files are current.
   Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
+  A confirmed list can turn back (032-1413): one that is another here puts all
+  that an earlier daemon had confirmed in doubt. So beside the number each answer
+  has `walksTaken`, which moves with each file that gets unconfirmed. If it moved
+  between the first answer and the proof, that look proved nothing (`same_lists`).
 - The legacy daemon row is absent. A pinned checkpoint supplies the heartbeat before
   snapshot assembly. Plain pathless status probes once without refreshing,
   waking or registering; absent a checkpoint it uses the legacy presence

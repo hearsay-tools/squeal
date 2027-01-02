@@ -274,7 +274,7 @@ impl Analysis {
         };
         let (c, listed) = (view.control(), view.omitted().is_some());
         let stands = c.ready && c.standing == Standing::Yes;
-        let (revision, unconfirmed) = (c.revision, c.unconfirmed);
+        let (revision, unconfirmed, taken) = (c.revision, c.unconfirmed, c.walks_taken);
         // Before the inventory is published its misses are not queued yet. With a dormant remote
         // none is: nothing here runs until something wakes it.
         let whole = e.control().ready;
@@ -348,9 +348,12 @@ impl Analysis {
             && let Value::Object(o) = &mut reply
         {
             o.insert("queue", queue(e.queue_status(), whole, MAX_QUEUE));
-            if unconfirmed > 0 {
-                o.insert("unconfirmed", unconfirmed as i64);
-            }
+        }
+        if unconfirmed > 0
+            && let Value::Object(o) = &mut reply
+        {
+            o.insert("unconfirmed", unconfirmed as i64);
+            o.insert("walksTaken", taken as i64);
         }
         Ok(reply)
     }

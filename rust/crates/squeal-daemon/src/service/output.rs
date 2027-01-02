@@ -60,6 +60,7 @@ pub(super) fn observation(o: Observation) -> Value {
         && let Value::Object(row) = &mut row
     {
         row.insert("unconfirmed", o.unconfirmed as i64);
+        row.insert("walksTaken", o.walks_taken as i64);
     }
     // As rare (032-1085).
     if o.missed
@@ -317,6 +318,7 @@ mod tests {
             retrying: false,
             taking: false,
             unconfirmed: 0,
+            walks_taken: 0,
             unsatisfiable: None,
             analysis: Default::default(),
             coverage: Default::default(),

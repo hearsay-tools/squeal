@@ -62,6 +62,20 @@ impl Phases {
         let file = || (f.project.clone(), f.path.clone());
         !self.unconfirmed.is_empty() && self.unconfirmed.contains(&file())
     }
+    /// How many results of the worktree are not confirmed. `known` has those of
+    /// earlier pages: one that is queued or runs since then counts too.
+    pub fn lists(&self, known: &mut HashSet<(String, String)>) -> i64 {
+        let phase = |f| self.files.get(f).map(|(_, phase)| *phase);
+        let open: Vec<_> = (self.unconfirmed.iter())
+            .filter(|f| phase(f).is_none())
+            .collect();
+        let again = known
+            .iter()
+            .filter(|f| matches!(phase(f), Some(Phase::Queued | Phase::Running)));
+        let all = open.len() + again.count();
+        known.extend(open.into_iter().cloned());
+        all as i64
+    }
 }
 
 /// Read bounded detail pages at `revision` until all `total` rows arrive.

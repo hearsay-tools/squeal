@@ -39,6 +39,7 @@ pub struct Observation {
     pub taking: bool,
     /// Test files with a walk that this worktree has not made yet (032-1425).
     pub unconfirmed: usize,
+    pub walks_taken: u64,
     pub unsatisfiable: Option<Ask>,
     pub analysis: [crate::registration::AnalysisProgress; 2],
     pub coverage: crate::registration::CoverageStats,
@@ -86,6 +87,7 @@ impl Counters {
             retrying: c.retrying,
             taking: self.taking,
             unconfirmed: c.unconfirmed,
+            walks_taken: c.walks_taken,
             unsatisfiable: self.unsatisfiable,
             analysis: self.analysis,
             coverage: self.coverage,
