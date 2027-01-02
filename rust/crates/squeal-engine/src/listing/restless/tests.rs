@@ -1,11 +1,13 @@
 use super::*;
 use std::fs;
 
+/// For `rounds.rs`.
+#[cfg(target_os = "linux")]
 impl Listing {
     /// As one that never stands still.
     pub(in crate::listing) fn hide(&mut self, dir: Directory) {
         let mut folder = Folder::new(u64::MAX);
-        folder.hidden = true;
+        (folder.hidden, folder.checked) = (true, u64::MAX);
         self.restless.0.insert(dir, folder);
     }
 }
@@ -192,24 +194,65 @@ fn a_move_during_a_rest_hides_a_folder() {
     }
 }
 
+/// It is hidden in a round, whoever rests, and is listed again after its pause.
+fn round(folder: &mut Folder, tests: u32, now: &mut u64) -> Option<u64> {
+    folder.last = *now; // the move that refused the last run
+    (0..tests).for_each(|_| folder.suspect(*now));
+    folder.probe.as_ref()?;
+    folder.probed(None, *now + 250);
+    assert!(folder.hidden);
+    *now = folder.due();
+    folder.free(*now);
+    Some(folder.pause)
+}
+
 /// Else what a run leaves behind, which writes after each run, would end each
 /// rest, and the test would run for ever.
 #[test]
-fn a_test_that_rests_again_and_again_waits_longer_each_time() {
-    let mut folder = Folder::new(0);
-    let mut now = 0;
-    let mut pauses = vec![];
-    for _ in 0..12 {
-        folder.suspect(now);
-        folder.probed(None, now + 250);
-        assert!(folder.hidden);
-        pauses.push(folder.pause);
-        now = folder.due();
-        folder.free(now);
-        assert!(folder.matters(now + 59_000));
+fn a_test_that_rests_again_and_again_only_rests_in_the_end() {
+    for tests in [1, 12] {
+        let (mut folder, mut now) = (Folder::new(0), 0);
+        let mut pauses = vec![];
+        while let Some(pause) = round(&mut folder, tests, &mut now) {
+            pauses.push(pause);
+            folder.touched(true);
+            assert!(folder.matters(now + 590_000));
+        }
+        let long = [LONGEST_MS; 5];
+        assert_eq!(pauses[..5], [1_000, 2_000, 4_000, 8_000, 16_000], "{tests}");
+        assert_eq!(pauses[5..], long, "{tests}");
+        assert!(!folder.matters(now + 610_000));
+        // Who asks has one more.
+        folder.asked();
+        assert!(round(&mut folder, tests, &mut now).is_some());
+        assert!(round(&mut folder, tests, &mut now).is_none());
     }
-    assert!(pauses[..5].iter().all(|p| *p <= LONGEST_MS), "{pauses:?}");
-    assert_eq!(pauses[5..8], [60_000, 120_000, 240_000]);
-    assert_eq!(pauses[11], 600_000);
-    assert!(folder.matters(now + 1_100_000) && !folder.matters(now + 1_300_000));
+}
+
+/// Somebody else writes at other times than the runs too.
+#[test]
+fn a_move_before_the_next_run_begins_the_rounds_anew() {
+    let (mut folder, mut now) = (Folder::new(0), 0);
+    for _ in 0..40 {
+        folder.touched(false);
+        now += 60_000;
+        assert_eq!(round(&mut folder, 4, &mut now), Some(STILL_MS));
+    }
+    // Later ones can come from what the first run left behind.
+    folder.touched(true);
+    folder.touched(false);
+    assert_eq!(round(&mut folder, 4, &mut now), Some(2 * STILL_MS));
+}
+
+/// Its pause can be long, but the quiet counts from the last move.
+#[test]
+fn a_hidden_folder_is_looked_at_more_often_than_it_can_be_listed() {
+    let mut folder = Folder::new(0);
+    (folder.hidden, folder.pause, folder.last, folder.checked) = (true, LONGEST_MS, 100, 100);
+    assert_eq!(folder.look_at(), 100 + LOOK_MS);
+    folder.checked = 28_000;
+    assert_eq!(folder.look_at(), 100 + LONGEST_MS);
+    folder.asked();
+    assert_eq!((folder.due(), folder.pause), (100 + STILL_MS, STILL_MS));
+    assert!(folder.look_at() <= 100 + STILL_MS);
 }

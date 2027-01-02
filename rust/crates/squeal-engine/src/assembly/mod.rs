@@ -568,7 +568,9 @@ impl WorktreeEngine {
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
     }
+    /// Somebody asks, and wants all that is there now.
     pub fn reconcile(&mut self) {
+        self.listing.asks();
         self.start_over();
         self.watch.request_reconcile();
     }

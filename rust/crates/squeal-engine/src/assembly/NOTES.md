@@ -806,6 +806,9 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   So a rest must not hide who writes there: a move during the test's own run counts
   as its own, and no event tells of a name that git ignores. While a test rests its
   folders are looked at (`listing/restless/rests.rs`), and what moves then hides them.
+  That is one round, however many tests list the folder. What a run left behind can
+  write after each, so the rounds in a row are counted, up to ten. A request
+  (`reconcile`) cuts the pause of a hidden folder to a second.
   A request waits for the release (`FolderWait`), but only for as long as the writing
   can have ended before it came: a program that goes on must not hold it.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The

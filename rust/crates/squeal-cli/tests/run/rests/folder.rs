@@ -132,3 +132,93 @@ fn the_next_daemon_has_the_verdict_after_the_writing() {
         r.stop();
     }
 }
+
+/// The program already writes when the first runs begin, and so many tests list the
+/// folder. Each round of refused runs is one for the folder, however many they are.
+/// `bursts`: it ends and begins again so often, each time during the next runs.
+fn read_by(readers: usize, bursts: u32) -> Repo {
+    // With bursts each test takes a second.
+    let slow = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000);";
+    let slow = if bursts > 0 { slow } else { "" };
+    let list = format!("{slow}fs.readdirSync('data',{{recursive:true}})");
+    let r = repo("", &list);
+    r.put(".gitignore", "node_modules/\n.tmp/\n");
+    for n in 1..readers {
+        let text = fs::read_to_string(r.root.join("a.test.mjs")).unwrap();
+        r.put(&format!("a{n}.test.mjs"), &text);
+    }
+    fs::create_dir(r.root.join("data")).unwrap();
+    r.put("data/keep.txt", "");
+    let write = || Writer::new(Path::new(&r.root).join("data"));
+    let writer = write();
+    r.cli(&["start"], 0);
+    until(|| rests(&r));
+    thread::sleep(Duration::from_secs(4));
+    writer.end();
+    for _ in 0..bursts {
+        thread::sleep(Duration::from_millis(2_000));
+        let writer = write();
+        thread::sleep(Duration::from_secs(5));
+        writer.end();
+    }
+    r
+}
+fn soon(r: &Repo, args: &[&str]) {
+    let began = Instant::now();
+    let out = (r.cmd(env!("CARGO_BIN_EXE_squeal")).args(args))
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    println!("{args:?} {:?}: {:?}", out.status.code(), began.elapsed());
+    assert_eq!(out.status.code(), Some(0), "{args:?}: {text}");
+    assert!(began.elapsed() < Duration::from_secs(12), "{args:?}");
+}
+const STATUS: &[&str] = &["status", "a.test.mjs", "--wait", "20000"];
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_folder_that_one_test_lists_has_its_verdict_after_the_writing() {
+    let r = read_by(1, 0);
+    soon(&r, STATUS);
+    r.stop();
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_folder_that_many_tests_list_has_their_verdicts_after_the_writing() {
+    let r = read_by(12, 0);
+    soon(&r, STATUS);
+    soon(&r, &["run", "--all", "--wait", "20000"]);
+    r.stop();
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_retry_right_after_the_writing_has_the_verdict() {
+    let r = read_by(12, 0);
+    r.cli(&["retry", "a.test.mjs"], 0);
+    soon(&r, STATUS);
+    r.stop();
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_folder_that_somebody_writes_in_again_and_again_has_its_verdicts() {
+    let r = read_by(4, 3);
+    soon(&r, STATUS);
+    r.stop();
+}
+/// Nobody asks. What the last line says was there before it.
+fn has_them_without_a_request(readers: usize, bursts: u32) {
+    let r = read_by(readers, bursts);
+    thread::sleep(Duration::from_secs(40));
+    r.cli(&["status"], 0);
+    r.stop();
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn without_a_request_many_tests_have_their_verdicts_after_the_writing() {
+    has_them_without_a_request(12, 0);
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn without_a_request_tests_have_their_verdicts_after_the_last_of_some_bursts() {
+    has_them_without_a_request(4, 3);
+}
