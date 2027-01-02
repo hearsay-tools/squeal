@@ -1,0 +1,59 @@
+name: Probe 1394 mac2
+on: {push: {branches: ['probe/1394-mac2']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.part }} ${{ matrix.what }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [line, head]
+        part: [warmup, publication]
+        include:
+          - {what: line, at: e2a53471e6}
+          - {what: head, at: 2d98d3e1649e208b9abcf7242dcc7fc30ceada45}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: git checkout -q --detach ${{ matrix.at }} && git rev-parse HEAD
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        working-directory: rust
+        shell: bash
+        run: |
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          if [ ${{ matrix.part }} = warmup ]; then
+            c="-p squeal-cli --test cli"; t=status_wait::readers::projects::two_projects; n=30; w=1
+          else
+            c="-p squeal-daemon --features dev-harness --lib"; t=registration::faults::publication; n=12; w=3
+          fi
+          cargo test --locked $c --no-run
+          red=0; done=0; end=$((SECONDS+1800))
+          for i in $(seq $n); do [ $SECONDS -lt $end ] || break
+            done=$((done+1))
+            cargo test --locked $c -- $t --ignored --test-threads=$w > "$RUNNER_TEMP/said" 2>&1 || { red=$((red+1)); grep -E "FAILED|panicked|No verdict|assertion" -A3 "$RUNNER_TEMP/said" | cut -c1-900 | head -20; }
+            grep "test result" "$RUNNER_TEMP/said"
+          done; echo "MANY ${{ matrix.part }} ${{ matrix.what }} red $red of $done"
