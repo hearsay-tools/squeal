@@ -43,7 +43,7 @@ jobs:
             for v in none made there root; do
               (cd rust/crates/squeal-daemon && V=$v HUNT_FIRST=1 HUNT_SEED=1 HUNT_ONLY=writes HUNT_STEPS=4 timeout 300 "$RUNNER_TEMP/$arm" hunt::random_steps --exact --ignored --nocapture) > "$RUNNER_TEMP/out/$arm-$v.txt" 2>&1
               echo "== $arm $v: $(grep -aoE 'no start.*|HUNT CLEAN.*|HUNT FOUND.{0,120}' "$RUNNER_TEMP/out/$arm-$v.txt" | head -1)"
-              grep -a 'SAY' "$RUNNER_TEMP/out/$arm-$v.txt" | grep -a 'w.test\|folders' | cut -c1-600 | head -12
+              grep -a 'SAY' "$RUNNER_TEMP/out/$arm-$v.txt" | grep -a 'w.test\|folders' | cut -c1-900 | head -12
             done
           done
       - uses: actions/upload-artifact@v4
