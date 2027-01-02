@@ -152,6 +152,8 @@ const replace = (target, name, make) => {
  * beside a folder with a made-up name, whether it can leave something behind (`"links"`: also a link), and a question
  * whether Node itself made the call (032-1424). `plain` is `scoped` without any record of the look. `removed`, when present, gets
  * each path that Node's own removal of a folder deletes.
+ * `unkept`, when present, gives the absolute path of a `p` in `node_modules`, or `null`.
+ * `moves`, when present, gets each path that a `rename` takes away.
  * `copies`, when present, gets each folder that a `cp` copies, and whether that follows links.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
@@ -195,21 +197,24 @@ function wrapFs(api) {
       }
       if (kind === "n" || PLAIN_LOOKS.has(name)) return;
       // `copies` tells it, folder by folder.
-      if (name.startsWith("cp") && leadsToFolder(abs)) return;
+      if (name.startsWith("cp") && api.plain(abs) !== null && leadsToFolder(abs)) return;
       const isNodes = /stat(Sync)?$/.test(name) ? () => isInner(called) : undefined;
       api.meets(abs, name.startsWith("cp") && !keepsLinks(args[2]), isNodes);
     });
   const record = (kind, p, proof, args) => {
     try {
       const abs = pathOf(p);
+      // No row names it, and it can show a name all the same.
+      const met = abs ?? api.unkept?.(p) ?? null;
+      if (met !== null) meet?.(kind, met, args);
       if (abs === null) return;
-      meet?.(kind, abs, args);
       if (kind === "i") return;
       if (proof && api.proof) return api.proof(proof, abs, args);
       // A copy reads a folder with all that is in it.
       if (kind === "w" ? !calls.name?.startsWith("mk") : /^c(opy|p)/.test(calls.name)) {
         api.tells?.(abs);
       }
+      if (kind === "w" && p === args?.[0] && calls.name?.startsWith("rename")) api.moves?.(abs);
       api.record(kind, abs);
       if (kind === "f" && calls.name?.startsWith("cp") && leadsToFolder(abs))
         api.copies?.(abs, !keepsLinks(args[2]));
@@ -346,6 +351,8 @@ function wrapFs(api) {
           Object.assign(calls, { name, kind: reads ? "f" : "w" });
           try {
             abs = api.scoped(p);
+            const unkept = abs === null ? api.unkept?.(p) : null;
+            if (unkept) api.meets?.(unkept, !reads);
             if (abs !== null) {
               api.tells?.(abs);
               if (!reads) api.meets?.(abs, true);

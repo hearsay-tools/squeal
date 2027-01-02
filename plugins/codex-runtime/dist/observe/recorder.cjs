@@ -279,6 +279,13 @@ function install(settings) {
     return abs !== null && kept(abs) ? abs : null;
   };
 
+  /** 032-1437. A path in `node_modules`, which no row names. It can hold a name, or be a link. */
+  const unkept = (p) => {
+    const abs = typeof p === "number" ? null : toPath(p);
+    if (!abs?.startsWith(root) || !withSep(abs).includes(nodeModules)) return null;
+    return skip.some((prefix) => withSep(abs).startsWith(prefix)) ? null : abs;
+  };
+
   /** The call that a wrapper is about to record. */
   const calls = { name: "import", kind: "m" };
   const branched = new Set();
@@ -685,6 +692,18 @@ function install(settings) {
   };
 
   /**
+   * 032-1424. What a `rename` takes away the test can read at its new place. So it is read and
+   * written, each file in a folder too, and a run that puts it back has no result: its key would
+   * hold neither names nor bytes. Not what the run wrote before.
+   */
+  const moves = (abs) => {
+    const file = current();
+    if (typeof file !== "string" || seen.get(file)?.changed.has(abs)) return;
+    recordKinds(["f"], abs);
+    if (lstatSync(abs).isDirectory()) copies(abs, false);
+  };
+
+  /**
    * A long-lived process that runs several batches, each for its own run, starts each batch
    * here: what is waiting goes to the batch before, every path is new again, and with `nextOut`
    * the records go to that folder, and children get it in `SQUEAL_OBSERVE`, both the one
@@ -985,7 +1004,20 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, removed, making, tells, meets, copies, plain, calls });
+  wrapFs({
+    scoped,
+    unkept,
+    record,
+    proof,
+    removed,
+    making,
+    tells,
+    meets,
+    moves,
+    copies,
+    plain,
+    calls,
+  });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
