@@ -162,6 +162,12 @@ jobs:
           else
             C="-p squeal-cli -- --ignored --test-threads=1 a_daemon_that_starts_again"
             git restore --source=e669fde4dd --worktree -- crates/squeal-engine/src; red "BEFORE THE REPAIR" $C
+            git restore --source=64b0ac0021 --worktree -- crates/squeal-engine/src; red "BEFORE THE SECOND REPAIR, products" ${C}_asks_what
+            git restore --source=64b0ac0021 --worktree -- crates/squeal-engine/src; red "BEFORE THE SECOND REPAIR, engine" $E --test assembly -- $I shared_walks::late
+            sed -i 's/changed.max(tree.newest) < asked.runner/changed.max(tree.newest) < i128::MAX/' $M/mod.rs; red "ANY AGE" $E --test assembly -- $I shared_walks::late
+            sed -i 's/changed.max(tree.newest) < asked.runner/changed < asked.runner/' $M/mod.rs; red "ANY AGE OF THE SCOPE" $E --lib -- shared_walks
+            sed -i 's/f.scopes.get(name) == Some(scope) && //' $M/mod.rs; red "ANY SCOPE" $E --lib -- shared_walks
+            sed -i 's/ && f.here == \*here;/;/' $M/mod.rs; red "ANY FIRST PACKAGES" $E --lib -- shared_walks
             sed -i 's/.filter(|p| !p.doubted);/.filter(|_| true);/' $M/marks.rs; red "MARKS IN DOUBT" $C
             sed -i 's/true => std::mem::take(&mut unconfirmed.known),/true => HashSet::new(),/' $M/confirm.rs; red "MARKS AFTER A DIFFERENCE" $E --test assembly -- $I shared_walks::marks
             sed -i 's/let parts: \[&\[u8\]; 6\] = \[FORMAT, &self.here.worktree, /let parts: [\&[u8]; 6] = [FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
@@ -169,7 +175,7 @@ jobs:
             sed -i 's/, packages, scope, print, &list\];/, packages, scope, print, FORMAT];/' $M/marks.rs; red "ANY LIST" $E --lib -- shared_walks
             sed -i 's/.filter(|_| now.here == before.here)//' $M/mod.rs; red "CHANGED SINCE" $E --lib -- shared_walks
             sed -i 's/if !taken.own.contains(&walk.test_file) {/if true {/' $M/mod.rs; red "AS BEFORE" $E --test assembly -- $I shared_walks::marks
-            sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
+            sed -i 's/self.again.insert(file, asked);/let _ = (file, asked);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
             sed -i 's/let hash = walk_hash(text);/let hash = walk_hash(\&text[..10]);/' crates/squeal-daemon/src/inventory/packed.rs; red "ANY GRAPH" $D -- packed
             sed -i 's/all.insert(new.hash.clone(), Arc::downgrade(new));/let _ = new;/' crates/squeal-daemon/src/inventory/packed.rs; red "PACKED EACH TIME" $D -- packed
           fi
