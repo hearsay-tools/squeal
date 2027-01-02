@@ -354,9 +354,8 @@ jobs:
       - name: The scenes
         run: |
           set -euo pipefail
-          C=1c4034343015b754f5892789f8f02141aeeb48ca
-          git -C project fetch -q origin refs/squeal/$C
-          git -C project show FETCH_HEAD:squeal-results.json.gz > $RUNNER_TEMP/results.json.gz
+          git show de8260917c:bench/d17/results.sh > $RUNNER_TEMP/results.sh
+          C=$(bash $RUNNER_TEMP/results.sh $PWD/project $RUNNER_TEMP/results.json.gz); echo "PROJECT $C"
           (cd project && pnpm install --frozen-lockfile > /dev/null)
           export D17_PROJECT=$PWD/project D17_RESULTS=$RUNNER_TEMP/results.json.gz D17_CGROUP=/sys/fs/cgroup/d17
           P=$RUNNER_TEMP/packages; O=$RUNNER_TEMP/out; mkdir $O

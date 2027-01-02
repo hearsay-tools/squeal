@@ -97,12 +97,13 @@ class Arm {
     execFileSync("git", ["clone", "-q", source, this.root], quiet);
     execFileSync("git", ["checkout", "-q", "-B", "one"], { cwd: this.root, ...quiet });
     execFileSync("pnpm", ["install", "--frozen-lockfile"], { cwd: this.root, ...quiet });
-    const taken = await this.side.squeal(["import", results], { cwd: this.root, ms: 600_000 });
-    if (taken.code !== 0) throw new Error(`import: ${taken.text.slice(0, 300)}`);
     await this.side.squeal(["start"], { cwd: this.root });
     await this.listed();
     await this.calm();
     await this.stop();
+    // After the first listing: before it no result fits the worktree (032-1427).
+    const taken = await this.side.squeal(["import", results], { cwd: this.root, ms: 600_000 });
+    if (taken.code !== 0) throw new Error(`import: ${taken.text.slice(0, 300)}`);
   }
 
   async listed() {
