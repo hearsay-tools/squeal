@@ -189,7 +189,7 @@ fn a_second_build_right_after_the_first_changes_nothing() {
     is_answered(Scene {
         name: "4 s, 2 s pause",
         pause: 2_000,
-        times: 5,
+        times: 8,
         ..BUILD
     });
 }
