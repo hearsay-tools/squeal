@@ -10,7 +10,8 @@
 //! does not parse, an alias by an expression, a path out of the worktree.
 //! Not here: a computed name (`import(name)`), as no walk has what it loads.
 use super::{
-    Ask, Decided, Path, Rc, Rules, Tree, Undecided, Value, fs, joined, last, parent, there, under,
+    Ask, Asks, Decided, Path, Rc, Rules, Tree, Undecided, Value, fs, joined, last, parent, there,
+    under,
 };
 use squeal_graph::js::{SpecifierKind, parse_module};
 
@@ -108,7 +109,7 @@ fn readings(import: &str) -> impl Iterator<Item = &str> {
 
 impl Tree {
     /// The questions for what this module names. Its bytes were asked for before.
-    pub(super) fn named(&mut self, rules: &Rules<'_>, module: &str) -> Decided<Rc<[u32]>> {
+    pub(super) fn named(&mut self, rules: &Rules<'_>, module: &str) -> Asks {
         let known = self
             .named
             .get(rules.project)
@@ -122,7 +123,7 @@ impl Tree {
         asks
     }
 
-    fn asks_of(&mut self, rules: &Rules<'_>, module: &str) -> Decided<Rc<[u32]>> {
+    fn asks_of(&mut self, rules: &Rules<'_>, module: &str) -> Asks {
         let names = self
             .imports
             .get(module)

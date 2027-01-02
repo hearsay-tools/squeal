@@ -213,6 +213,9 @@ struct Answer {
     next: Vec<u32>,
 }
 
+/// What a module adds to the questions of a walk.
+type Asks = Decided<Rc<[u32]>>;
+
 /// What one listing compares. Each question is answered once, and nothing is
 /// kept for the next listing.
 pub(super) struct Tree {
@@ -233,7 +236,7 @@ pub(super) struct Tree {
     /// From the same bytes: what each module names. None: this cannot tell.
     imports: HashMap<String, Option<Vec<String>>>,
     /// By project and module: the questions for whatever these can mean.
-    named: HashMap<String, HashMap<String, Decided<Rc<[u32]>>>>,
+    named: HashMap<String, HashMap<String, Asks>>,
     manifests: HashMap<String, Option<Rc<Value>>>,
     /// From this folder, the folder of the package of this name.
     members: HashMap<(String, String), Option<String>>,
