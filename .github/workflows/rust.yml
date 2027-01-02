@@ -137,6 +137,24 @@ jobs:
             done
             exit $rc
           fi
+          if [ "${{ inputs.cli }}" = why ]; then
+            F=crates/squeal-cli/tests/run/shared_walks.rs
+            python3 -I - $F <<'PY'
+          import sys
+          p=sys.argv[1]; s=open(p).read()
+          old='until(|| said("4 of 4 marked as made here") == n);'
+          assert s.count(old)==1
+          s=s.replace(old,'let end=Instant::now()+Duration::from_secs(12);while said("4 of 4 marked as made here")!=n{assert!(Instant::now()<end,"WHY {n}: {}",logs(&squeal));std::thread::sleep(Duration::from_millis(50));}eprintln!("WELL {n}: {}",logs(&squeal));')
+          open(p,'w').write(s)
+          PY
+            for k in 1 2; do
+              for f in the_next_daemon_confirms "the_next_daemon_confirms a_run_of_one_file" shared_walks; do
+                echo "=== WHY $k: $f"; cargo test -q --locked -p squeal-cli -- --ignored --test-threads=1 --nocapture $f > $RUNNER_TEMP/out 2>&1 || true
+                grep -E "WHY|WELL|test result: [^0]*[1-9][0-9]* passed|test result: FAILED|squeal daemon" $RUNNER_TEMP/out | cut -c1-400 | tail -45
+              done
+            done
+            exit 0
+          fi
           if [ "${{ inputs.cli }}" = again ]; then
             H=$(git rev-parse HEAD)
             for c in $H ${{ inputs.before }}; do
