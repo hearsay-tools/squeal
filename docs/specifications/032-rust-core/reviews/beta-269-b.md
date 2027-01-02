@@ -26,6 +26,17 @@ if (fs.readdirSync(d + "/c").length !== 1) throw Error("names");
 
 Cause: of a folder copy the recorder names the folder and not what is in it (`src/runners/observe/fs.cjs:593`). That gap is older, see [032-1308](../tasks/032-1308.md). Until now the left folder kept such a run from being saved, and `unshown` takes that away. Smallest repair: a `cp` of a folder that is not the run's own ends `unshown`. Better: the source folder as an input with all in it.
 
+How far the older gap goes ([53279753989](https://github.com/hearsay-tools/squeal/actions/runs/53279753989), Vitest 5 and Jest, `cpSync` and `promises.cp`, a copied file changed or a file added):
+
+| The copy | head | base | stable |
+| --- | --- | --- | --- |
+| stays in `out/` | wrong pass | told as failed | wrong pass |
+| in `out/`, the test cleans up | wrong pass | wrong pass | wrong pass, Jest: no result |
+| in the system's temp folder, cleaned up or not | wrong pass where the first pass was saved | the same | the same |
+| made file by file, or with a `filter` | right | right | right |
+
+So a repair that only ends `unshown` brings back the base. The source folder as an input closes the rest.
+
 ## Notes
 
 1. A test that lists the folder around its own by a path that does not begin with the worktree, `/proc/self/cwd/out`, keeps a wrong pass on Vitest 4 and Jest; the base refuses it. No look outside the worktree is recorded. Nobody writes that in a normal test.
