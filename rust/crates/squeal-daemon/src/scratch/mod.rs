@@ -299,6 +299,47 @@ fn invalid(path: &Path) -> io::Error {
     )
 }
 
+/// Git writes `HEAD.lock` and renames it over `HEAD` (032-1440).
+#[test]
+fn a_file_that_git_replaces_at_that_moment_is_no_unsafe_layout() {
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::{Duration, Instant},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let (head, lock) = (tmp.path().join("HEAD"), tmp.path().join("HEAD.lock"));
+    let replace = |text: &str| {
+        fs::write(&lock, text).unwrap();
+        fs::rename(&lock, &head).unwrap();
+    };
+    replace("ref: refs/heads/a\n");
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let end = Instant::now() + Duration::from_secs(1);
+            while !done.load(Ordering::Relaxed) && Instant::now() < end {
+                replace("ref: refs/heads/a\n");
+                replace("ref: refs/heads/b\n");
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        let mut looks = 0;
+        let bad = loop {
+            if looks == 100_000 || done.load(Ordering::Relaxed) {
+                break None;
+            }
+            looks += 1;
+            match git::line(&head, Namespace::Live) {
+                Ok(line) if line.starts_with("ref: refs/heads/") => (),
+                other => break Some(other),
+            }
+        };
+        done.store(true, Ordering::Relaxed);
+        assert!(bad.is_none(), "look {looks}: {bad:?}");
+        assert!(looks > 100, "{looks}");
+    });
+}
+
 #[test]
 fn unlinked_sidecar_is_absent_but_its_replacement_must_be_safe() {
     use std::os::unix::fs::{PermissionsExt, symlink};
