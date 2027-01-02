@@ -66,7 +66,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - run: pnpm install --frozen-lockfile
-      - run: cd rust && rustup toolchain install && cargo test --locked -p squeal-engine --lib listing::
+      - run: cd rust && rustup toolchain install && cargo test --locked -p squeal-engine --lib listing
       - name: Scratch with real runs
         run: cd rust && SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-engine --test assembly -- --ignored scratch harmless_reads
       - name: Rust mutants
