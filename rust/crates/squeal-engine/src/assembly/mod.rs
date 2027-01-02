@@ -41,7 +41,9 @@ mod plan;
 mod quiet;
 mod remote;
 mod rest;
+mod restless;
 pub use rest::Rest;
+pub use restless::FolderWait;
 mod run;
 pub use remote::heals;
 pub(crate) use remote::remote_reason;
@@ -364,6 +366,9 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
+    /// The runs that began or went on since the last look (032-1394).
+    ran: HashSet<squeal_scheduler::RunId>,
+    rustles: restless::Rustles,
     seldom: seldom::Seldom,
     gather: gather::Gather,
     events: u64,
@@ -544,6 +549,8 @@ impl WorktreeEngine {
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
+            ran: Default::default(),
+            rustles: Default::default(),
             seldom: Default::default(),
             gather: Default::default(),
             events: 0,

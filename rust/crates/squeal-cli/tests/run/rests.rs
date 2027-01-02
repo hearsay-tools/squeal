@@ -279,4 +279,5 @@ fn run_all_after_a_start_has_a_verdict_when_a_first_run_learns_what_it_reads() {
     }
 }
 
+mod folder;
 mod setup;

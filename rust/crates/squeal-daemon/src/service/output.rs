@@ -86,6 +86,7 @@ fn file(f: File) -> Value {
         Phase::Settled => "settled",
         Phase::Unknown => "unknown",
     });
+    let folder = f.awaits_folder;
     let (awaits, rests, again) = (f.awaits_moment, f.rests, f.looks_again);
     let unconfirmed = f.unconfirmed;
     let mut row = object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)};
@@ -113,6 +114,9 @@ fn file(f: File) -> Value {
     }
     if again && let Value::Object(o) = &mut row {
         o.insert("looksAgain", true);
+    }
+    if let (Some(patience), Value::Object(o)) = (folder, &mut row) {
+        o.insert("awaitsFolderMs", patience.as_millis() as i64);
     }
     if unconfirmed && let Value::Object(o) = &mut row {
         o.insert("unconfirmed", true);
@@ -253,6 +257,7 @@ mod tests {
             moment_pending: false,
             rests: true,
             looks_again: false,
+            awaits_folder: None,
             unconfirmed: false,
         };
         let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
@@ -271,12 +276,13 @@ mod tests {
             moment_pending: false,
             rests: false,
             looks_again: true,
+            awaits_folder: Some(std::time::Duration::from_secs(3)),
             unconfirmed: true,
             known: None,
         };
         assert_eq!(
             squeal_json::to_string(&file(waiting)),
-            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"unconfirmed":true}"#
+            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"awaitsFolderMs":3000,"unconfirmed":true}"#
         );
     }
 

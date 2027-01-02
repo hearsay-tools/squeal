@@ -335,6 +335,7 @@ impl WorktreeEngine {
             self.scheduler.rest_briefly(id);
         }
         self.outcomes.ack(batch.seq)?;
+        self.suspect_folders(&f.tier.files, &f.files);
         self.run_again(outdated, f.tier.kind, f.tier.many);
         for id in f.tier.files {
             self.edit_moves.settle(id, &self.scheduler);

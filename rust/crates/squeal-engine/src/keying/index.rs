@@ -106,6 +106,8 @@ pub struct FileKey {
     /// One list for the kept key, the index and each run (032-1247).
     pub inputs: Arc<[PathId]>,
     pub listings: Vec<(Option<PathId>, String)>,
+    /// Those that nobody can list, or that are hidden (`listing/restless.rs`).
+    pub(crate) unlisted: Vec<Option<PathId>>,
     /// The names in the worktree itself, if a run of the test listed it.
     pub top: Option<Arc<str>>,
     /// Then the key without them.
@@ -294,6 +296,18 @@ pub struct Index {
     wants: Wants,
     /// Inputs that are known to be there, though the ledger has them absent.
     pub(super) beyond: HashSet<PathId>,
+}
+
+impl FileKey {
+    /// Does its test list this folder?
+    pub(crate) fn lists(&self, dir: Option<PathId>) -> bool {
+        self.folders().any(|listed| listed == dir)
+    }
+    /// All that its test lists.
+    pub(crate) fn folders(&self) -> impl Iterator<Item = Option<PathId>> {
+        let listed = self.listings.iter().map(|(dir, _)| *dir);
+        listed.chain(self.unlisted.iter().copied())
+    }
 }
 
 impl Index {
@@ -609,6 +623,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         loose: String::new(),
         inputs: inputs.into(),
         listings: vec![],
+        unlisted: vec![],
         top: None,
         bare: None,
         trees: vec![],
