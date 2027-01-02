@@ -137,6 +137,17 @@ jobs:
             done
             exit $rc
           fi
+          if [ "${{ inputs.cli }}" = again ]; then
+            H=$(git rev-parse HEAD)
+            for c in $H ${{ inputs.before }}; do
+              git checkout -qf $c; cargo build -q --locked -p squeal-cli; export SQUEAL_BIN=$PWD/target/debug/squeal; ok=0; bad=0
+              for k in $(seq 20); do
+                if L=6 t "$c, $k" -p squeal-cli -- --ignored --test-threads=1 ${{ inputs.only }}; then ok=$((ok+1)); else bad=$((bad+1)); fi
+              done
+              echo "=== AGAIN ${{ inputs.only }} at $c: $ok passed, $bad failed"; if [ $c = $H ] && [ $bad != 0 ]; then rc=1; fi
+            done
+            exit $rc
+          fi
           if [ -n "${{ inputs.only }}" ]; then
             for n in $SQUEAL_NODE $FLOOR_NODE; do SQUEAL_NODE=$n t "${{ inputs.only }}, $n" $E --test assembly -- $I --show-output ${{ inputs.only }} || { rc=1; tail -60 $RUNNER_TEMP/out | cut -c1-900; }; grep -A9 ": rested" $RUNNER_TEMP/out | cut -c1-300 | head -90; done
             if [ -n "${{ inputs.cli }}" ]; then
