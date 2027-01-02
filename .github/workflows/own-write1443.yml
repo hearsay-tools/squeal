@@ -10,6 +10,7 @@ env:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { arm: [with, without] } }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -31,9 +32,8 @@ jobs:
         run: |
           set +e -u -o pipefail
           export SQUEAL_NODE=$(command -v node); cd rust; rustup toolchain install
-          run() { cargo test --locked -q -p squeal-engine --test assembly -- "$@" --ignored --test-threads=1 2>&1 | tail -70; echo "exit $?"; }
-          echo "== with"; run declared_writes::
-          echo "== neighbours"; run edit_first:: own_writes:: runtime:: cancel:: start_cut::
-          cargo fmt --check && cargo clippy --locked -q -p squeal-engine --all-targets -- -D warnings; echo "== lint $?"
-          git checkout -q origin/cez/60735288-line269 -- crates/squeal-engine/src/assembly/early.rs
-          echo "== without"; run declared_writes::
+          [ "${{ matrix.arm }}" = without ] && git checkout -q origin/cez/60735288-line269 -- crates/squeal-engine/src/assembly/early.rs
+          git diff --stat HEAD
+          cargo test --locked -q -p squeal-engine --test assembly -- declared_writes:: early_cut:: hint_cut:: --ignored --test-threads=2 2>&1 | tail -90; echo "== exit $?"
+          [ "${{ matrix.arm }}" = with ] && { cargo fmt --check && cargo clippy --locked -q -p squeal-engine --all-targets -- -D warnings; echo "== lint $?"; }
+          exit 0
