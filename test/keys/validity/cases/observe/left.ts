@@ -51,4 +51,20 @@ export const LEFT_FOLDERS: readonly Case[] = [
       temporary: true,
     },
   },
+  {
+    kind: "observe",
+    name: "a folder from mkdtemp that stays, beside copies of a folder and of nothing",
+    why: "032-1424: the names and bytes that a copied folder brings are in no row, so such a run does not keep its result; the paths are kept as before",
+    input: {
+      files,
+      testFile: "test/left.test.js",
+      script: [
+        ...make,
+        'try { fs.cpSync("none", temp + "/n"); } catch {}',
+        'fs.cpSync("src", temp + "/s", { recursive: true });',
+        'process.stdout.write(temp + "\\n");',
+      ].join("\n"),
+      temporary: true,
+    },
+  },
 ];
