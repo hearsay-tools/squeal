@@ -1,0 +1,78 @@
+name: Probe 1424
+on: {push: {branches: ['probe/leftover-1424']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [red, quick, scenes, engine, keys]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: git log -2 --format=%H && git fetch -q origin tag squeal--v0.1.812
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: 0.12.2}
+      - run: uv python install 3.10 3.13
+      - name: Checks
+        working-directory: rust
+        shell: bash
+        env: {CARGO_PROFILE_DEV_DEBUG: '0'}
+        run: |
+          set -uo pipefail
+          dev=$(command -v node); bad=0
+          cargo build --locked -p squeal-cli || exit 1
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          case ${{ matrix.what }} in
+          red)
+            export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$FLOOR_NODE
+            git checkout -q 704aff8964f6b1ddcd29417845e01c443eab4950 -- crates/squeal-engine/src/listing/scratch.rs
+            cargo test --locked -p squeal-engine --test assembly -- scratch::stays --include-ignored 2>&1 | grep -vE "Compiling|Download" | tail -60;;
+          quick)
+            export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$FLOOR_NODE
+            cargo test --locked -p squeal-engine --test assembly -- scratch:: --include-ignored || bad=1
+            cargo test --locked -p squeal-engine --lib || bad=1
+            cargo fmt --all --check || bad=1
+            cargo clippy --locked -p squeal-engine --all-targets -- -D warnings || bad=1;;
+          scenes)
+            cp $SQUEAL_BIN $RUNNER_TEMP/new
+            git checkout -q 704aff8964f6b1ddcd29417845e01c443eab4950 -- crates/squeal-engine/src/listing/scratch.rs
+            cargo build --locked -p squeal-cli && cp target/debug/squeal $RUNNER_TEMP/old
+            export NM=$GITHUB_WORKSPACE/node_modules RH=$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs TMPDIR=$RUNNER_TEMP
+            mkdir $RUNNER_TEMP/v1; git -C $GITHUB_WORKSPACE archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/v1
+            SR=$RUNNER_TEMP/v1/plugins/claude-code/dist/cli/squeal.mjs
+            printf '#!/bin/sh\nexec node "%s" "$@"\n' $SR > $RUNNER_TEMP/stable; chmod +x $RUNNER_TEMP/stable
+            n=0; for v in keep keepdeep keepmk keepcount keepnew keepsame keepfile keepfirst keeplist tmp; do for b in old new; do
+              python3 $GITHUB_WORKSPACE/big2.py $RUNNER_TEMP/$b $v 5; done; RH= python3 $GITHUB_WORKSPACE/big2.py $RUNNER_TEMP/stable $v 5; done
+            for v in rootdir; do for b in old new; do python3 $GITHUB_WORKSPACE/big2.py $RUNNER_TEMP/$b $v 4200; done; done
+            for v in tmp keepsame keep; do for b in old new; do python3 $GITHUB_WORKSPACE/cross.py $RUNNER_TEMP/$b $v $RUNNER_TEMP/stable ""; done; done;;
+          keys)
+            cd $GITHUB_WORKSPACE
+            for n in $dev $FLOOR_NODE; do $n --version; PATH=$(dirname $n):$PATH node_modules/.bin/vitest run test/keys test/runners/observe 2>&1 | grep -vE "^ +✓" | tail -60; [ ${PIPESTATUS[0]} = 0 ] || bad=1; done;;
+          engine)
+            export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$FLOOR_NODE
+            cargo test --locked -p squeal-engine --test assembly -- --include-ignored || bad=1;;
+          esac
+          echo "CHECKS bad=$bad"; exit $bad
