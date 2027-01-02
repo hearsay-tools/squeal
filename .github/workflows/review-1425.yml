@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [1d12f53e0c415cae38bbedbb648e54ade37375d2]
+        sha: [e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c, f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,13 +51,13 @@ jobs:
           sub('src/status_wait/mod.rs', [('let mut status = snapshot::read(io, opts, told);','let mut status = snapshot::read(io, opts, told); if refreshing || start.elapsed()>std::time::Duration::from_secs(19) {eprintln!("TRACE status {:?} remote={:?} queue={:?} unconfirmed={:?}",start.elapsed(), status["remoteState"],status["queueUnknown"],status["unconfirmedImports"]);}')])
           sub('src/status_wait/look.rs', [('let waits = match answer {','if (end-LOOK).elapsed()>Duration::from_millis(1400) {eprintln!("TRACE first lookup {:?}: {:?}", (end-LOOK).elapsed(),answer.as_ref().map(|_|()));} let waits = match answer {')])
           PY
+          sub('tests/daemon/first_look.rs', [('for end in [stop, kill, stop] {', 'for (idx,end) in [stop, kill, stop].into_iter().enumerate() { eprintln!("START idx={idx}");')])
           git diff
           cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run
           t=$(find ../../target/debug -name 'cli-*' -executable -type f | head -1)
           test -x "$t"
           "$t" --list | grep 'moved_node::the_same_program'
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-          for i in $(seq 1 18); do
-            echo "ROUND $i"
-            taskset -c "$cpu" "$t" --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program || echo "problem $i"
-          done
+          export t cpu
+          seq 1 36 | xargs -P3 -n1 sh -c 'taskset -c "$cpu" "$t" --test-threads=1 first_look::a_start_with_nothing_changed > "$TMPDIR/out-$1" 2>&1 || echo "problem $1"' sh
+          cat "$TMPDIR"/out-*
