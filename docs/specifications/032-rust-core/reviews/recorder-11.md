@@ -24,7 +24,7 @@ Repair: no walk when `options.filter` is a function. With a filter Node asks for
 
 ## Second look: the repair, `80f2e7d6bb` and `b6fef9d67d`
 
-`isFiltered(options)` leaves the walk out when `filter` is a function. `b6fef9d67d` changes one test file after that; it was read, and it still fails when the walk comes back. My failing scene ran first. 31 scenes beside `bbc8a66670` and stable, 134 to 136 answers for each version and runner ([53289377777](https://github.com/hearsay-tools/squeal/actions/runs/53289377777)): **0 wrong passes on Vitest 5, Vitest 4 and Jest.**
+`isFiltered(options)` leaves the walk out when `filter` is a function. `b6fef9d67d` changes one test file after that; it was read, and it still fails when the walk comes back. My failing scene ran first. 27 scenes beside `bbc8a66670` and stable, 130 to 136 answers for each version and runner ([53289377777](https://github.com/hearsay-tools/squeal/actions/runs/53289377777)): **0 wrong passes on Vitest 5, Vitest 4 and Jest.**
 
 | Scene | repaired head | recorder 10 | stable |
 | --- | --- | --- | --- |
