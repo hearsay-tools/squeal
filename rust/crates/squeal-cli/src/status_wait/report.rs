@@ -2,7 +2,7 @@ use super::decision::Decision;
 use super::*;
 use squeal_text::{
     check::CheckId,
-    detail::checks::{NotCurrentHeader, failure_count_text, not_current_text},
+    detail::checks::{NotCurrentHeader, UNCONFIRMED_UNTOLD, failure_count_text, not_current_text},
     words::plural,
 };
 
@@ -161,6 +161,9 @@ pub(super) fn print(
         if open > 0 {
             insert(&mut payload, "complete", false);
             insert(&mut payload, "unconfirmedImports", open);
+            if yes(&status[UNCONFIRMED_UNTOLD]) {
+                insert(&mut payload, UNCONFIRMED_UNTOLD, true);
+            }
         }
         insert(&mut json, "wait", payload);
         if a.outcome == look::REASON {
