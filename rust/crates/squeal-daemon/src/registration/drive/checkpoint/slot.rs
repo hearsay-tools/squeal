@@ -15,7 +15,12 @@ impl Slot {
     }
 
     fn advance(mut active: Active, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<Self> {
-        let end = match active.check(e) {
+        let confirmed = active.confirms;
+        let check = active.check(e);
+        if active.confirms && !confirmed {
+            e.want_walks(active.selected.keys());
+        }
+        let end = match check {
             Check::Held => match active.dispatch(e) {
                 Ok(()) => return Ok(Self::Running(active)),
                 Err(error) => {

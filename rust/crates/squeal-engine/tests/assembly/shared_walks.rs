@@ -18,6 +18,8 @@ use std::{
 mod marks;
 #[path = "pnpm.rs"]
 mod pnpm;
+#[path = "shared_walks/sampled.rs"]
+mod sampled;
 
 const TESTS: usize = 6;
 

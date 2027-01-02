@@ -199,6 +199,7 @@ impl WorktreeEngine {
         }
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
+        self.walks.edited |= !changes.is_empty();
         let mut cache = std::mem::take(&mut self.cache);
         let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
         // A walk holds as long as the files it names do, and the pass before

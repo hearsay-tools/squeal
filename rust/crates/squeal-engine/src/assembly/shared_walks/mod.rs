@@ -378,6 +378,8 @@ pub(super) struct Walks {
     whole: bool,
     /// The same, until the listing is published.
     fresh: bool,
+    /// Something changed since the daemon began, or a listing was published.
+    pub edited: bool,
     taken: usize,
     own: usize,
     refused: usize,
@@ -451,10 +453,14 @@ impl Walks {
         };
         self.refused = taken.refused;
         (self.taken, self.own) = (taken.walks.len(), taken.own.len());
-        for walk in &taken.walks {
-            if !taken.own.contains(&walk.test_file) {
-                self.unconfirmed.take(&walk.test_file);
-            }
+        let files = taken.walks.iter().map(|walk| &walk.test_file);
+        let files: Vec<_> = files.filter(|file| !taken.own.contains(file)).collect();
+        files.iter().for_each(|file| self.unconfirmed.take(file));
+        // What an edit led to counts in what an agent is told of it.
+        if self.edited {
+            files.iter().for_each(|file| self.unconfirmed.want(file));
+        } else {
+            self.unconfirmed.sample(&files);
         }
         Some(taken.walks)
     }
@@ -479,6 +485,7 @@ impl Walks {
 
     /// Whether this listing asked the store. Once.
     pub fn asked_store(&mut self) -> bool {
+        self.edited = true;
         std::mem::take(&mut self.fresh)
     }
 

@@ -75,7 +75,7 @@ impl WorktreeEngine {
         // A still-expired idle timer must not close a freshly woken host
         // between its inventory ack and dispatch. Nor before the answer to a
         // group that asks whether an agent works.
-        if !self.walks.unconfirmed.is_empty() || self.runnable() || self.asks_paused() {
+        if !self.walks.unconfirmed.is_done() || self.runnable() || self.asks_paused() {
             return Ok(false);
         }
         // Retiring the hosts also drops the live key token. A sleeping
@@ -167,7 +167,8 @@ impl WorktreeEngine {
         }
         let wake = wake.min(self.fence_groups());
         if self.state == State::Quiet {
-            if self.runnable() {
+            // Somebody asks for a walk that only was taken over.
+            if !self.walks.unconfirmed.is_done() || self.runnable() {
                 self.reconcile();
                 return Ok(self.now);
             }

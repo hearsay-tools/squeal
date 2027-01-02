@@ -20,7 +20,7 @@ impl WorktreeEngine {
             && self.flights.is_empty()
             && self.retiring.is_empty()
             && self.probe.is_none()
-            && self.walks.unconfirmed.is_empty()
+            && self.walks.unconfirmed.is_done()
             && self.remote.handle.is_none()
             && self.hold.is_none_or(|t| t <= self.now)
             && self

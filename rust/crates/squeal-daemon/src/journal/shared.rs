@@ -24,7 +24,7 @@ pub(super) fn candidate(
     }
     let mut at = tx.prepare("SELECT 1 FROM results WHERE key=? LIMIT 1")?;
     for file in engine.status_view().files() {
-        if !file.current && (file.unconfirmed || at.exists([file.key])?) {
+        if !file.current && (file.confirming || at.exists([file.key])?) {
             return Ok(true);
         }
     }

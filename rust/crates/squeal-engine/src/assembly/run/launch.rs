@@ -211,6 +211,7 @@ impl WorktreeEngine {
         if let Some(other) = pair {
             self.flights[other].paired_batch = paired_batch;
         }
+        self.want_walks(&files);
         let place = self.flights.iter().position(|f| f.aside);
         let flight = Flight {
             group_slots,

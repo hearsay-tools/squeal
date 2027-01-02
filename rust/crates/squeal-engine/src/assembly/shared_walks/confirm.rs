@@ -6,9 +6,20 @@
 //! - the worktree does not rest.
 //!
 //! Its next daemon takes one that was confirmed without asking (`marks.rs`).
+//!
+//! Which of them (032-1413). Asking Vitest for all 2,958 of them cost each new
+//! worktree 70 s of processor time, and none was ever found to be another. So
+//! only some are asked for, and the others stand as they were taken over:
+//! - the files of each run here, and those that somebody waits for;
+//! - each one that is taken over after the first listing: an edit led to it, and
+//!   a message counts it;
+//! - a random sample of the others. One that is not the same: then all of them.
 use super::*;
 use squeal_wire::runner::Pending;
-use std::collections::VecDeque;
+use std::{
+    collections::VecDeque,
+    hash::{BuildHasher, RandomState},
+};
 
 /// The session answers one question at a time, so an edit waits for these.
 const PART: usize = 8;
@@ -17,6 +28,11 @@ const PART: usize = 8;
 const ROUND: Duration = Duration::from_secs(1);
 /// So many of them are named in the log.
 const NAMED: usize = 5;
+/// The sample: one of so many, and at least so many.
+const ONE_OF: usize = 100;
+const AT_LEAST: usize = 20;
+/// Who waits for so many files at once is about to ask for the rest.
+const MANY: usize = 64;
 
 struct Call {
     file: TestFileRef,
@@ -29,6 +45,8 @@ struct Call {
 pub(in crate::assembly) struct Unconfirmed {
     /// Test files whose walk here is one of another worktree.
     files: HashSet<TestFileRef>,
+    /// Those of them that are asked for.
+    wanted: HashSet<TestFileRef>,
     /// The order to ask in. It can name others, and miss some.
     queue: VecDeque<TestFileRef>,
     calls: Vec<Call>,
@@ -41,11 +59,16 @@ pub(in crate::assembly) struct Unconfirmed {
     began: Option<Instant>,
     same: usize,
     others: usize,
+    least: Option<usize>,
 }
 
 impl Unconfirmed {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
+    }
+    /// Nothing is left to ask for.
+    pub fn is_done(&self) -> bool {
+        self.wanted.is_empty()
     }
     /// Up to the line that says so in the log.
     pub fn is_under_way(&self) -> bool {
@@ -54,21 +77,43 @@ impl Unconfirmed {
     pub fn has(&self, file: &TestFileRef) -> bool {
         self.files.contains(file)
     }
+    pub fn is_wanted(&self, file: &TestFileRef) -> bool {
+        self.wanted.contains(file)
+    }
     pub fn is_asked(&self) -> bool {
         !self.calls.is_empty()
     }
     pub fn was_refuted(&self, file: &TestFileRef) -> bool {
         self.refuted.contains(file)
     }
+    /// It counts as it is, until it is wanted.
     pub fn take(&mut self, file: &TestFileRef) {
-        self.began.get_or_insert_with(Instant::now);
-        if self.files.insert(file.clone()) {
+        self.files.insert(file.clone());
+    }
+    pub fn want(&mut self, file: &TestFileRef) {
+        if self.files.contains(file) && self.wanted.insert(file.clone()) {
+            self.began.get_or_insert_with(Instant::now);
             self.queue.push_back(file.clone());
         }
+    }
+    pub fn want_all(&mut self) {
+        for file in self.files.clone() {
+            self.want(&file);
+        }
+    }
+    /// Some of these, which nobody could tell before.
+    pub fn sample(&mut self, files: &[&TestFileRef]) {
+        let many = files.len().div_ceil(ONE_OF);
+        let order = RandomState::new();
+        let mut files = files.to_vec();
+        files.sort_by_cached_key(|file| order.hash_one(file));
+        let many = many.max(self.least.unwrap_or(AT_LEAST));
+        files.iter().take(many).for_each(|file| self.want(file));
     }
     /// The runner walked it here, or it is gone.
     pub fn drop(&mut self, file: &TestFileRef) {
         self.files.remove(file);
+        self.wanted.remove(file);
         self.differ.remove(file);
     }
     /// A listing begins. What was asked before it may be older than an edit.
@@ -78,7 +123,7 @@ impl Unconfirmed {
         }
     }
     fn is_open(&self, file: &TestFileRef) -> bool {
-        self.files.contains(file)
+        self.wanted.contains(file)
             && !self.differ.contains(file)
             && self.calls.iter().all(|c| c.file != *file)
     }
@@ -89,7 +134,7 @@ impl Unconfirmed {
                     return Some(file);
                 }
             }
-            let open = self.files.iter().filter(|f| self.is_open(f)).cloned();
+            let open = self.wanted.iter().filter(|f| self.is_open(f)).cloned();
             self.queue = open.collect();
         }
         None
@@ -105,6 +150,23 @@ impl WorktreeEngine {
         self.walks.unconfirmed.files.len()
     }
 
+    /// Somebody counts on these files: a walk of another worktree is not enough.
+    pub fn want_walks<'a>(&mut self, files: impl IntoIterator<Item = &'a TestFileRef>) {
+        let unconfirmed = &mut self.walks.unconfirmed;
+        files.into_iter().for_each(|file| unconfirmed.want(file));
+    }
+    /// Somebody waits for these.
+    pub(in crate::assembly) fn want_awaited_walks(&mut self, files: &[TestFileRef]) {
+        match files.len() {
+            MANY.. => self.walks.unconfirmed.want_all(),
+            _ => self.want_walks(files),
+        }
+    }
+    /// The least number of a sample. For tests.
+    pub fn sample_walks(&mut self, least: usize) {
+        self.walks.unconfirmed.least = Some(least);
+    }
+
     /// The first run that has ended and needs a walk still. One that has all
     /// goes before it. Where nothing confirms a walk nothing waits for one:
     /// those results are dropped, and their tests run again.
@@ -118,6 +180,9 @@ impl WorktreeEngine {
                 let open = files.filter(|(file, _)| self.walks.unconfirmed.has(file));
                 f.barred.extend(open.map(|(_, id)| *id));
             }
+        }
+        for f in self.flights.iter().filter(|f| !f.active()) {
+            f.files.iter().for_each(|f| self.walks.unconfirmed.want(f));
         }
         let unconfirmed = &self.walks.unconfirmed;
         // Nothing of a barred file is saved, so nothing waits for its walk.
@@ -189,7 +254,7 @@ impl WorktreeEngine {
                 continue;
             };
             if self.published_walk(part, &file).is_none() {
-                self.differs(file);
+                self.differs(file, false);
                 continue;
             }
             let budget = self.call_budget(part).saturating_mul(PART as u32);
@@ -227,7 +292,7 @@ impl WorktreeEngine {
                         unconfirmed.same += 1;
                         self.walks.made_again(call.file, call.asked);
                     } else {
-                        self.differs(call.file);
+                        self.differs(call.file, true);
                     }
                 }
                 Some(Err(e)) => {
@@ -270,8 +335,9 @@ impl WorktreeEngine {
         }
     }
 
-    /// Its runs so far were of a key that was not the file's.
-    fn differs(&mut self, file: TestFileRef) {
+    /// Its runs so far were of a key that was not the file's. `another`: the
+    /// runner said so, and then the walks that nobody has looked at are in doubt.
+    fn differs(&mut self, file: TestFileRef, another: bool) {
         self.bar(&file);
         let unconfirmed = &mut self.walks.unconfirmed;
         let rounds = unconfirmed.since.map_or(0, |(_, n)| n);
@@ -290,6 +356,18 @@ impl WorktreeEngine {
         let unconfirmed = &mut self.walks.unconfirmed;
         unconfirmed.refuted.insert(file.clone());
         unconfirmed.differ.insert(file);
+        let more = unconfirmed.files.len() - unconfirmed.wanted.len();
+        if another {
+            unconfirmed.want_all();
+        }
+        if another
+            && more > 0
+            && let Some(on) = &self.walks.on
+        {
+            (on.log)(&format!(
+                "walks of test files: so {more} more of other worktrees are made here too"
+            ));
+        }
     }
 
     /// New keys for those that differ, by the way of a file that has a new input.
@@ -301,7 +379,7 @@ impl WorktreeEngine {
         if unconfirmed.differ.is_empty() {
             return Ok(false);
         }
-        let more = unconfirmed.files.len() > unconfirmed.differ.len();
+        let more = unconfirmed.wanted.len() > unconfirmed.differ.len();
         let hurried = self.flights.iter().flat_map(|f| &f.files);
         let hurried = hurried
             .chain(self.awaited())
@@ -331,7 +409,7 @@ impl WorktreeEngine {
     /// True: the last one was confirmed now.
     fn told_confirmed(&mut self) -> bool {
         let unconfirmed = &mut self.walks.unconfirmed;
-        if !unconfirmed.files.is_empty() {
+        if !unconfirmed.is_done() {
             return false;
         }
         let Some(began) = unconfirmed.began.take() else {
@@ -341,11 +419,14 @@ impl WorktreeEngine {
         (unconfirmed.same, unconfirmed.others) = (0, 0);
         unconfirmed.queue.clear();
         unconfirmed.since = None;
+        let after = began.elapsed().as_secs_f64();
+        let which = match unconfirmed.files.len() {
+            0 => "all confirmed here".into(),
+            left => format!("{left} stand as they were taken over, the others confirmed here"),
+        };
         if let Some(on) = &self.walks.on {
             (on.log)(&format!(
-                "walks of test files: all confirmed here {:.1} s after they were taken over: \
-                 {same} the same, {others} not",
-                began.elapsed().as_secs_f64()
+                "walks of test files: {which} in {after:.1} s: {same} the same, {others} not"
             ));
         }
         true

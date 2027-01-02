@@ -254,6 +254,7 @@ mod tests {
             rests: true,
             looks_again: false,
             unconfirmed: false,
+            confirming: false,
         };
         let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
         assert_eq!(

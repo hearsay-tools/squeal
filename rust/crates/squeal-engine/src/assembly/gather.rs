@@ -93,6 +93,7 @@ impl WorktreeEngine {
             }
         }
         let files: Vec<_> = files.iter().map(|(file, _)| file.clone()).collect();
+        self.want_awaited_walks(&files);
         let (now, until) = (self.now, self.now.saturating_add(AWAITED_MS));
         let awaited = &mut self.gather.awaited;
         awaited.retain(|(own, end)| *end > now && *own != files);

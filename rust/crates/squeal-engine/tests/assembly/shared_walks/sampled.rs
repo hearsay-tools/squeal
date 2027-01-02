@@ -1,0 +1,135 @@
+//! 032-1413. A new worktree makes some of the walks that it took over, not all.
+use super::*;
+
+/// Ready, and nothing is left that it asks its runner for.
+#[track_caller]
+fn rests(e: &mut WorktreeEngine) -> BTreeMap<String, String> {
+    until_in(30, || {
+        pump(e, 0);
+        e.status().ready && !e.status().running && e.quiet().unwrap()
+    });
+    let files = e.status().files.into_iter();
+    files.map(|f| (f.file.path, f.key)).collect()
+}
+fn sampled(t: &Scratch, store: &Arc<Store>, least: usize) -> (WorktreeEngine, Said) {
+    // No test runs by itself, so only the sample is wanted.
+    t.write(
+        "squeal.config.json",
+        r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+    );
+    let (mut e, said) = start(t, Some(store));
+    e.sample_walks(least);
+    (e, said)
+}
+/// The first worktree with the same configuration.
+fn first(t: &Scratch) -> (Arc<Store>, BTreeMap<String, String>) {
+    let store = Arc::new(Store::default());
+    let (mut e, said) = sampled(t, &store, TESTS);
+    let keys = rests(&mut e);
+    until_in(10, || {
+        said.all().iter().any(|line| line.contains("made here"))
+    });
+    until_in(10, || store.rows.lock().unwrap().len() == TESTS);
+    e.shutdown().unwrap();
+    (store, keys)
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_new_worktree_confirms_a_sample_and_rests() {
+    let (a, b) = (worktree("sample-a"), worktree("sample-b"));
+    let (store, keys) = first(&a);
+    let (mut e, said) = sampled(&b, &store, 2);
+    assert_eq!(rests(&mut e), keys);
+    assert_eq!(e.unconfirmed(), TESTS - 2);
+    said.has("6 taken over from other worktrees");
+    said.has("4 stand as they were taken over, the others confirmed here");
+    said.has("2 the same, 0 not");
+    until_in(10, || {
+        said.all()
+            .iter()
+            .any(|line| line.contains("2 of 2 marked as made here"))
+    });
+    e.shutdown().unwrap();
+    // The next daemon knows those two, and makes others.
+    let (mut e, said) = sampled(&b, &store, 2);
+    assert_eq!(rests(&mut e), keys);
+    said.has("2 of those taken over were made here before");
+    assert_eq!(e.unconfirmed(), TESTS - 4);
+    e.shutdown().unwrap();
+}
+
+/// Three of six are wrong here, so a sample of four finds one of them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn one_walk_that_is_another_has_all_of_them_confirmed() {
+    let (a, b) = (picks("sample-one", "one"), picks("sample-two", "two"));
+    let (store, one) = first(&a);
+    let (mut e, said) = sampled(&b, &store, 4);
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.unconfirmed() == 0 && e.status().ready
+    });
+    let keys = rests(&mut e);
+    said.has("6 taken over from other worktrees");
+    said.has("more of other worktrees are made here too");
+    e.shutdown().unwrap();
+    for (test, key) in &keys {
+        let picks = ["t0.", "t1.", "t2."].iter().any(|t| test.starts_with(t));
+        assert_eq!(one[test] != *key, picks, "{test}");
+    }
+}
+
+/// Somebody waits for a file: its walk is made here first, whatever the sample.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_that_somebody_waits_for_is_confirmed() {
+    let (a, b) = (worktree("sample-named-a"), worktree("sample-named-b"));
+    let (store, _) = first(&a);
+    let (mut e, _) = sampled(&b, &store, 1);
+    rests(&mut e);
+    let all = e.status().files;
+    let taken = all.iter().filter(|f| e.has_unconfirmed(&f.file));
+    let named: Vec<_> = taken.map(|f| (f.file.clone(), f.key.clone())).collect();
+    assert_eq!(named.len(), TESTS - 1);
+    e.await_files(&named[..1]);
+    until_in(30, || {
+        pump(&mut e, 0);
+        !e.has_unconfirmed(&named[0].0)
+    });
+    assert_eq!(e.unconfirmed(), TESTS - 2);
+    assert!(e.has_unconfirmed(&named[1].0));
+    e.shutdown().unwrap();
+}
+
+/// What an edit leads to is told to the agent, so all of it is confirmed, also
+/// where another worktree has made the same edit before.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn what_an_edit_takes_over_is_confirmed() {
+    let (a, b) = (worktree("sample-edit-a"), worktree("sample-edit-b"));
+    let (store, _) = first(&a);
+    let edit = |t: &Scratch| t.write("src/all.mjs", "export default 2;");
+    edit(&a);
+    let (mut e, _) = sampled(&a, &store, TESTS);
+    let edited = rests(&mut e);
+    until_in(10, || store.rows.lock().unwrap().len() == 2 * TESTS);
+    e.shutdown().unwrap();
+
+    let (mut e, said) = sampled(&b, &store, 1);
+    rests(&mut e);
+    assert_eq!(e.unconfirmed(), TESTS - 1);
+    edit(&b);
+    e.reconcile();
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.unconfirmed() == 0 && e.status().ready && !e.status().running
+    });
+    let files = e.status().files.into_iter();
+    let keys: BTreeMap<_, _> = files.map(|f| (f.file.path, f.key)).collect();
+    assert_eq!(keys, edited);
+    let all = said.all();
+    let taken = all.iter().filter(|line| line.contains("6 taken over from"));
+    assert_eq!(taken.count(), 2, "{all:?}");
+    e.shutdown().unwrap();
+}

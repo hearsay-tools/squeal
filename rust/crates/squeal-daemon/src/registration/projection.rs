@@ -213,6 +213,7 @@ fn inclusive_row_and_host_limits() {
                 rests: false,
                 looks_again: false,
                 unconfirmed: false,
+                confirming: false,
             })
         };
         let detail = project(n, n, rows, || 0..n as i64).unwrap();
@@ -265,6 +266,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
                     rests: false,
                     looks_again: false,
                     unconfirmed: false,
+                    confirming: false,
                     known: Some(if i == 0 { &history } else { k }),
                 })
             },

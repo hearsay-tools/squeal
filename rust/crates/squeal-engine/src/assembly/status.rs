@@ -337,6 +337,8 @@ pub struct FileView<'a> {
     pub looks_again: bool,
     /// Its key is of a walk that another worktree made, and this one not yet.
     pub unconfirmed: bool,
+    /// And this one is about to make it.
+    pub confirming: bool,
 }
 
 /// Borrowed scheduling and key details. Ownership is unavailable during reload.
@@ -554,6 +556,8 @@ impl<'a> StatusView<'a> {
                     looks_again,
                     unconfirmed: !e.walks.unconfirmed.is_empty()
                         && e.has_unconfirmed(&TestFileRef::new(&name.0, path)),
+                    confirming: !e.walks.unconfirmed.is_done()
+                        && (e.walks.unconfirmed).is_wanted(&TestFileRef::new(&name.0, path)),
                 },
             )
         })
