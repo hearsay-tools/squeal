@@ -232,6 +232,56 @@ function more(n) {
   return made;
 }
 
+/** What a person waits for after a restart: the first hooks, `start`, `status`, all results, and an edit. */
+async function felt(name, rounds) {
+  const cell = (what, ms) => kit.cell(`${name} | ${what}`, ms);
+  const shown = async (cwd) => {
+    const { json } = await side.status(cwd);
+    return json?.testFileCounts?.current ?? 0;
+  };
+  await kit.quiet(first, 300_000);
+  const all = (await shown(first)) - 5;
+  kit.note(`${name}: ${all + 5} current results at rest`);
+  for (let n = 0; n < rounds; n++) {
+    await stopAll();
+    let from = now();
+    await side.start(first);
+    cell("1 session start, ms", side.took);
+    await side.prompt(first);
+    cell("2 a prompt right after it, ms", side.took);
+    const others = trees.slice(1).map((cwd) => side.squeal(["start"], { cwd }));
+    const started = await side.squeal(["start"], { cwd: first });
+    cell("3 squeal start beside it, ms", started.ms);
+    const status = await side.squeal(["status"], { cwd: first });
+    cell("4 the first status, ms", status.ms);
+    if (n === 0) kit.note(`${name}: first status: ${status.text.slice(0, 500).replaceAll("\n", " / ")}`);
+    const counts = [await shown(first)];
+    while (counts.at(-1) < all && seconds(from) < 60) {
+      await sleep(200);
+      counts.push(await shown(first));
+    }
+    cell("5 from the session start until status has all results, s", seconds(from));
+    kit.note(`${name}: current results in each status: ${[...new Set(counts)].join(", ")}`);
+    await Promise.all(others);
+    await kit.quiet(first, 120_000);
+
+    await stopAll();
+    from = now();
+    await side.start(first);
+    const again = trees.map((cwd) => side.squeal(["start"], { cwd }));
+    for (const broken of [true, false]) {
+      const edit = await side.edit(first, MODULE, () => put(first, MODULE, text(broken)), broken);
+      const what = broken ? "6 a break at once" : "7 its fix";
+      if (!edit.ok) kit.wrong(`${name}: ${what}`, `${edit.exit} ${edit.outcome}`);
+      cell(`${what}, until its result, ms`, edit.ms);
+      if (edit.told !== null) cell(`${what}, until the agent is told, ms`, edit.told);
+      if (broken) cell("8 from the session start until the result of the break, s", seconds(from));
+    }
+    await Promise.all(again);
+    await kit.quiet(first, 120_000);
+  }
+}
+
 setUp();
 await kit.measure(async () => {
   const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
@@ -240,6 +290,15 @@ await kit.measure(async () => {
   await listed(first);
   await sleep(10_000);
   await stopAll();
+  if (process.env.FELT) {
+    await felt("one worktree", 3);
+    more(3);
+    for (const cwd of trees) await side.squeal(["start"], { cwd });
+    for (const cwd of trees) await listed(cwd);
+    for (const cwd of trees) await kit.quiet(cwd, 300_000);
+    await felt("four worktrees", 3);
+    return;
+  }
   await scene("1 a new daemon, one known worktree", trees, false);
   await stopAll();
   more(3);

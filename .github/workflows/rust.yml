@@ -262,6 +262,14 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
+          if [ "${{ inputs.only }}" = felt ]; then
+            r=0; for a in now stable stable now; do r=$((r+1)); echo "== $a $r $(date -u +%T)"
+              FELT=1 timeout 2400 node probe706/start.mjs $a $P/$a $O/felt-$a-$r.json > $O/felt-$a-$r.txt 2>&1 || rc=1
+              sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true; rm -rf ~/work/used-$a
+              grep -vE "^note .*process" $O/felt-$a-$r.txt | cut -c1-500 || true
+            done
+            exit $rc
+          fi
           if [ -n "${{ inputs.only }}" ]; then
             for a in stable now; do
               timeout 3000 node probe706/only.mjs $a $P/$a $O/only-$a.json > $O/only-$a.txt 2>&1 || { rc=1; tail -12 $O/only-$a.txt | cut -c1-600; }
