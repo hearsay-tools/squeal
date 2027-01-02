@@ -482,7 +482,7 @@ impl Walks {
             let led_to = files.iter().filter(|file| !stood(**file));
             led_to.for_each(|file| self.unconfirmed.want(file));
         } else {
-            self.unconfirmed.sample(&files);
+            self.unconfirmed.sample(&files, self.own);
         }
         self.stood.extend(taken.marks);
         Some(taken.walks)

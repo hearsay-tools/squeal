@@ -13,7 +13,8 @@
 //! - the files of each run here, and those that somebody waits for;
 //! - each one that is taken over after the first listing and did not stand here
 //!   before: an edit led to it, and a message counts it;
-//! - a random sample of the others. One that is not the same: then all of them.
+//! - a random sample of the others, once for each worktree and not at each start.
+//!   One that is not the same: then all of them.
 use super::*;
 use squeal_wire::runner::Pending;
 use std::{
@@ -101,13 +102,14 @@ impl Unconfirmed {
             self.want(&file);
         }
     }
-    /// Some of these, which nobody could tell before.
-    pub fn sample(&mut self, files: &[&TestFileRef]) {
-        let many = files.len().div_ceil(ONE_OF).max(AT_LEAST);
+    /// Some of these, which nobody could tell before. `made`: so many others
+    /// were made here by an earlier daemon, and they are part of the sample.
+    pub fn sample(&mut self, files: &[&TestFileRef], made: usize) {
+        let many = (files.len() + made).div_ceil(ONE_OF).max(AT_LEAST);
         let order = RandomState::new();
         let mut files = files.to_vec();
         files.sort_by_cached_key(|file| order.hash_one(file));
-        let many = self.sample.unwrap_or(many);
+        let many = self.sample.unwrap_or(many).saturating_sub(made);
         files.iter().take(many).for_each(|file| self.want(file));
     }
     /// The runner walked it here, or it is gone.

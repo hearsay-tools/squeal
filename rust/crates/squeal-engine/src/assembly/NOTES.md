@@ -629,7 +629,8 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - of the files that an edit led to: each walk that is taken over after the
     first listing, or after a change before it, and that did not stand here the
     same way before (`Walks.stood`);
-  - of a random sample of the rest, one of 100 and at least 20;
+  - of a random sample of the rest, one of 100 and at least 20. Those that an
+    earlier daemon confirmed here count as part of it, so a restart draws none;
   - all of them, once one that was asked for differs. The log says so.
 - **A confirmation is remembered** (`shared_walks/marks.rs`, 032-1413). The next
   daemon takes the walk over and asks nobody. A mark is one digest of all that

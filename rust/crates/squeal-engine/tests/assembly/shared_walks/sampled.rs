@@ -51,12 +51,14 @@ fn a_new_worktree_confirms_a_sample_and_rests() {
             .any(|line| line.contains("2 of 2 marked as made here"))
     });
     e.shutdown().unwrap();
-    // The next daemon knows those two, and makes others.
-    let (mut e, said) = sampled(&b, &store, 2);
-    assert_eq!(rests(&mut e), keys);
-    said.has("2 of those taken over were made here before");
-    assert_eq!(e.unconfirmed(), TESTS - 4);
-    e.shutdown().unwrap();
+    // The next daemon knows those two: they are its sample, or a part of it.
+    for sample in [2, 3] {
+        let (mut e, said) = sampled(&b, &store, sample);
+        assert_eq!(rests(&mut e), keys);
+        said.has("2 of those taken over were made here before");
+        assert_eq!(e.unconfirmed(), TESTS - sample);
+        e.shutdown().unwrap();
+    }
 }
 
 /// Three of six are wrong here, so a sample of four finds one of them.
