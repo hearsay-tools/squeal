@@ -89,7 +89,8 @@ all tags. `pytest-bundle.test.ts` had no `uv`. Not run yet: the full `rust.yml`,
 and `ci.yml`.
 
 After the merge of beta.270's line, here: `pnpm run build` changes no bundle; lint, typecheck, fmt and the
-board and private checks pass. The full runs are still to come.
+board and private checks pass. On `b034a3d978`, also here: clippy of cli, daemon and engine with the
+dev-harness is clean, and `update::` passes 126 of 126, none left out. The full runs are still to come.
 
 ## What a stable release still needs
 
