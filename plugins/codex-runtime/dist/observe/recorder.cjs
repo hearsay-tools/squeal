@@ -212,8 +212,13 @@ function install(settings) {
    */
   const seen = new Map();
   const pending = new Map();
-  /** A process or thread is of one run, or begins each by a reset: what earlier runs named is older. */
-  let began = now();
+  /**
+   * 032-1424. For whom the last call was, a test file or none, and when. `other` is when the last
+   * call was for somebody else. Who keeps a time for a later run makes such a call, or it is the
+   * test itself, which changes something then: Jest's `globalSetup`, or another file of the worker.
+   */
+  let last = { file: undefined, at: now() };
+  let other = last.at;
   let scheduled = false;
   /** The call that `proof` follows now. */
   let proving = null;
@@ -241,7 +246,14 @@ function install(settings) {
     return realpath(head) === realpath(path.resolve(head));
   };
 
+  const sees = () => {
+    const file = current();
+    if (file !== last.file) other = last.at;
+    last = { file, at: now() };
+  };
+
   const toPath = (p) => {
+    sees();
     if (typeof p === "string") return path.resolve(p);
     if (p instanceof URL) return p.protocol === "file:" ? fileURLToPath(p) : null;
     if (Buffer.isBuffer(p)) return path.resolve(bytesText(p));
@@ -443,11 +455,13 @@ function install(settings) {
    * 032-1424. Does this name hold a millisecond of this run? Other digits can stand before it or
    * after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
    * process can have one by now: so it counts only for a folder that a `mkdir` of the test made new.
+   * A whole second can be a time rounded to a second, a minute or a day, which comes again.
    */
   const isTimed = (abs) => {
+    sees();
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time >= began && time <= now()) return true;
+        if (time > other && time <= now() && time % 1000 !== 0) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
@@ -637,7 +651,7 @@ function install(settings) {
    */
   globalThis[Symbol.for("squeal.observeReset")] = (nextOut, nextSkip) => {
     flush();
-    began = now();
+    last = { file: undefined, at: now() };
     seen.clear();
     branched.clear();
     if (typeof nextOut !== "string" || nextOut === "") return;

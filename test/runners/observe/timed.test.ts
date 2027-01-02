@@ -103,7 +103,7 @@ describe("observedInputs: a new folder with the time of this run in its name", {
   // A worker that lives on begins each run with a reset (Jest's), and a test can keep a name in it.
   it("not with the time of an earlier run of the same process", () => {
     const again =
-      'const reset = globalThis[Symbol.for("squeal.observeReset")]; while (Date.now() === now); reset();';
+      'const reset = globalThis[Symbol.for("squeal.observeReset")]; while (Date.now() === now); reset(); const at = Date.now(); while (Date.now() === at);';
     const old = run(`${again} const d = \`out/in/\${now}\`; fs.mkdirSync(d);`);
     expect(old.row?.made).toEqual([old.d]);
     expect(old.row?.temporary).toBeUndefined();
@@ -118,6 +118,26 @@ describe("observedInputs: a new folder with the time of this run in its name", {
     );
     expect(row?.made).toHaveLength(1);
     expect(row?.temporary).toBeUndefined();
+  });
+
+  // Jest runs `globalSetup` in the process of the tests, and that can keep a time for the next run.
+  it("not with a time from before the last call of this process for no test or another one", () => {
+    const wait = "const at = Date.now(); while (Date.now() === at);";
+    const seen = (stamp: string, before: string) =>
+      observe(
+        {
+          "main.mjs": `import fs from "node:fs"; globalThis.__vitest_worker__ = {}; const t = process.env.VITEST_FILE; const set = (file) => { globalThis.__vitest_worker__.filepath = file; }; ${before} ${wait} set(t); const d = "out/in/" + ${stamp}; fs.mkdirSync(d); fs.writeFileSync(d + "/f", "x"); fs.existsSync(d + "/f"); process.stdout.write(d);`,
+          "out/in/old": "x",
+        },
+        "main.mjs",
+        { viaVitest: true },
+      );
+    const keep = 'const now = Date.now(); fs.writeFileSync("stamp", String(now));';
+    for (const before of [keep, `set(t.replace("test.ts", "first.ts")); ${keep}`]) {
+      expect(seen("now", before).inputs[0]?.temporary, before).toBeUndefined();
+      const own = seen("Date.now()", before);
+      expect(own.inputs[0]?.temporary, before).toEqual([own.stdout]);
+    }
   });
 
   // What the test did there before can have left what it finds now.

@@ -275,9 +275,13 @@ what the runner's own process lists (`globalSetup`, `import.meta.glob`).
 
 *A name from the time.* `out/run-${process.pid}-${Date.now()}`, made with `mkdir`, is such a
 name too: no run that begins later has that millisecond. The recorder takes the 13 digits
-at the start or the end of any longer number in the name, and they have to lie between its
-own start in the test's process or thread, or its reset for a new run, and now. So a stamp
-that an earlier run left in a file is none.
+at the start or the end of any longer number in the name, and they have to lie between the
+last call to `fs` that this process made for somebody else and now. A time that is kept for
+a later run was written or read by then: by Jest's `globalSetup`, which runs in the process
+of the tests, by another test file of the worker, or by an earlier run. Or the test itself
+keeps it, and then the run has changed something elsewhere. The start of the process and
+its reset for a new run count as such a call. So a test that Jest loads a module for after it
+took the time can lose the gain.
 A whole second is none either: a time rounded to a second, a minute or a day comes again. So
 one name in a thousand costs a run more.
 Another process can have such a name in the same second, so it counts only for a folder that
