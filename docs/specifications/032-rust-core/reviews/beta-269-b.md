@@ -13,6 +13,8 @@ Head `1b24ba4f09f25216b9cbd382683503026ec7760a`, base `1d12f53e0c415cae38bbedbb6
 | All scenes again with real copies of `node_modules`, and more ways to take a folder ([53279936011](https://github.com/hearsay-tools/squeal/actions/runs/53279936011)), Vitest 5, Vitest 4 and Jest: `cp -r`, tar, a child process, a thread, links, a hard link, a rename, glob, streams, a descriptor, sizes, ignored files, modules | on each runner 11 steps wrong on the head and not on the base: all are folder copies or note 1. 1423 (wide folders) and 1420 (setup file edited while tests run) are right |
 | 1401 in the same run: 70 moves and swaps of folders under a watch, three versions, both Vitests and Jest | 0 wrong passes, 0 other faults |
 | A second test counts the folders that the first one leaves, by `readdir` and by `glob`, asked again after each new run of the first, after a restart, and with one more folder made while Squeal was stopped; also on `b1af41a6a6`; Vitest 5 and Jest | 240 answers, 0 wrong on both versions |
+| Lint, typecheck and build of the head ([53283220530](https://github.com/hearsay-tools/squeal/actions/runs/53283220530), job `checks`) | 0 errors, 28 warnings, tree clean |
+| 1401 on macOS 26 in the same run, 70 moves and swaps, Vitest 5 | 0 wrong passes, 0 other faults on the head and the base. The other scenes of that run failed by my own workflow and ran again |
 | 20 edits with 8 worktrees, 3 rounds by turns on one machine ([53278601652](https://github.com/hearsay-tools/squeal/actions/runs/53278601652)) | see Cost; 20 of 20 answers right on every version |
 
 ## Blocker
