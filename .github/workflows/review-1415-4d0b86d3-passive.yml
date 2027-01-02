@@ -1,0 +1,149 @@
+name: Setup repair review 1415 passive
+on:
+  push:
+    branches: ['probe/review-1415-4d0b86d3-passive']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        sha: [7964e5b7f80e7553a9e5385b415cec9358b11db2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile
+      - name: Build exact binary
+        run: |
+          if [ "$(git rev-parse HEAD)" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe ]; then
+            pnpm run build
+            chmod +x dist/cli/index.js
+            echo "BIN=$PWD/dist/cli/index.js" >> "$GITHUB_ENV"
+          else
+            echo "BIN=$PWD/rust/target/debug/squeal" >> "$GITHUB_ENV"
+            cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+          fi
+      - name: Observations
+        run: |
+          export TMPDIR=$(mktemp -d "$RUNNER_TEMP/measure.XXXXXX")
+          "$BIN" --version
+          python3 -u - overtake third mixed plain dep cfg env tail <<'PY'
+          import json, tempfile, os, time, subprocess as sp, sqlite3, traceback, sys
+          from pathlib import Path
+          R=Path.cwd()
+          cli=os.environ['BIN']
+          clock=time.monotonic
+          sleep=time.sleep
+          class Fixture:
+           def __init__(self,name,tests=2,variant='globalSetup',tier=8):
+            self.name=name;self.t=clock()
+            print('CASE',name, flush=True)
+            self.home=Path(tempfile.mkdtemp()); self.root=self.home/'repo'; self.root.mkdir(); self.log=self.home/'counts'; self.log.write_text('')
+            self.env=dict(PATH=os.environ['PATH'],HOME=str(self.home),TMPDIR=str(self.home),XDG_RUNTIME_DIR=str(self.home))
+            self.put('.gitignore','node_modules/\n'); self.put('package.json','{"type":"module"}')
+            self.put('squeal.config.json',json.dumps({'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'runner':{'tierSize':tier}}))
+            self.config="export default {test:{cache:false,include:['*.test.mjs'],"+variant+":[ './global.mjs' ]}};"
+            self.put('vitest.config.mjs',self.config)
+            self.put('health.mjs','export default true;');self.put('service.json','true');self.put('.env','VITE_READY=1\n'); self.put('tracked.txt','zero');self.put('made.mjs','export default 0;'); self.put('middle.mjs',"import made from './made.mjs';export default made;")
+            for n in range(tests): self.put('t%02d.test.mjs'%n,"import {it} from 'vitest';import x from './middle.mjs';it('test%d',()=>{if(x<0)throw Error('wrong value')});"%n)
+            self.put('global.mjs',self.setup('true'))
+            (self.root/'node_modules').mkdir();(self.root/'node_modules/vitest').symlink_to((R/'node_modules/vitest').resolve())
+            self.variant=variant
+           def setup(self,expr,extra='',delay=0,kind='globalSetup'):
+            body="const ok="+expr+";fs.appendFileSync('../counts',JSON.stringify([Date.now(),ok,process.pid])+'\\n'); if(!ok){"+extra+"await new Promise(r=>setTimeout(r,"+str(delay)+"));throw Error('service is down');}"
+            return "import fs from 'node:fs';import ready from './health.mjs';"+('export default async()=>{'+body+'};' if kind=='globalSetup' else body)
+           def git(self,*args):sp.run(['git','-c','user.name=T','-c','user.email=t@example.org',*args],cwd=self.root,env=self.env,check=True)
+           def start(self):
+            self.git('init','-q'); self.git('add','.');self.git('commit','-qm','seed');self.call('start')
+           def put(self,p,s):
+            tmp=self.home/'swap';tmp.write_text(s);tmp.replace(self.root/p)
+           def say(self,*x):print(self.name,round(clock()-self.t,2),int(time.time()*1000),*x,flush=True)
+           def call(self,*args,data=None):
+            t=clock();p=sp.run([cli,*args],input=data,cwd=self.root,env=self.env,capture_output=True,text=True,timeout=30)
+            self.say(' '.join(args),'exit',p.returncode,'ms',round(1000*(clock()-t)),p.stdout.strip(),p.stderr.strip());return p.stdout
+           def hook(self,n,e):
+            self.call('hook','claude-code',n,data=json.dumps(dict(session_id='s',source='startup',cwd=str(self.root),hook_event_name=e,tool_calls=[{'tool_name':'Edit'}])))
+           def post(self):self.hook('post-tool-batch','PostToolBatch')
+           def counts(self):return self.log.read_text().splitlines()
+           def await_count(self,n,limit=8):
+            t=clock()
+            while len(self.counts())<n and clock()-t<limit:sleep(.025)
+            self.say('await',n,self.counts());return len(self.counts())>=n
+           def snapshot(self,label):
+            self.say(label,'starts',len(self.counts()),self.counts());self.call('status')
+            db=sqlite3.connect('file:'+str(self.root/'.git/squeal/store.sqlite')+'?mode=ro',uri=True)
+            for table,sel in [('transitions','t.id,c.project,c.test_path,c.kind,t.to_outcome'),('known_states','c.project,c.test_path,c.kind,t.outcome'),('results','c.project,c.test_path,c.kind,t.outcome,substr(t.key,1,7)')]:
+             self.say(label,table,db.execute(f'SELECT {sel} FROM {table} t JOIN checks c ON t.check_id=c.id').fetchall())
+            db.close()
+           def wait(self,file='t00.test.mjs'):self.call('status','--wait','6500',file)
+           def stop(self):self.call('stop')
+          import copy
+
+          def details(f,tag):
+           f.snapshot(tag)
+           with sqlite3.connect('file:'+str(f.root/'.git/squeal/store.sqlite')+'?mode=ro',uri=True) as db:
+            for query in ['select worktree_id,project,path,revision,substr(key,1,7),pending from test_file_keys','select worktree_id,c.project,c.test_path,c.kind,t.outcome,t.validity,t.pending_phase from known_states t join checks c on t.check_id=c.id','select worktree_id,number,created_at from revisions','select id,worktree_id,revision,kind,to_outcome from transitions']:
+             f.say(query,db.execute(query).fetchall())
+
+
+          def runs(f):
+           with sqlite3.connect('file:'+str(f.root/'.git/squeal/store.sqlite')+'?mode=ro',uri=True) as db:
+            f.say('RUNS',db.execute('select revision,test_files,started_at,ended_at,end_state from runs order by started_at limit 12').fetchall())
+
+          def prepare(case):
+           f=Fixture(case)
+           if case=='mixed':
+            f.put('vitest.config.mjs',"export default {test:{projects:[{test:{name:'left',include:['t00.test.mjs'],globalSetup:['./global.mjs']}},{test:{name:'right',include:['t01.test.mjs']}}]}};")
+            f.put('t01.test.mjs',"import {it} from 'vitest';it('healthy',()=>{});")
+            f.put('global.mjs',f.setup('false',"fs.writeFileSync('made.mjs','export default '+Date.now()+';');",500));f.start();f.await_count(1);return f
+           if case=='dep':f.put('health.mjs','export default false;')
+           if case=='cfg':f.put('fixed.mjs',f.setup('true'))
+           f.start();f.call('run','--all','--wait','16000');before=len(f.counts());f.hook('session-start','SessionStart');f.hook('user-prompt-submit','UserPromptSubmit');f.post()
+           expr={'dep':'ready','env':"fs.readFileSync('.env','utf8').trim()==='VITE_READY=3'"}.get(case,'false')
+           extra="fs.appendFileSync('tracked.txt','x');" if case!='plain' else ''
+           f.put('global.mjs',f.setup(expr,extra,1800));f.await_count(before+1)
+           if case not in ('overtake','plain'):
+            sleep(.35);f.put('.env','VITE_READY=0\n');f.await_count(before+2,4)
+            if case=='third':sleep(.35);f.put('.env','VITE_READY=2\n');f.await_count(before+3,4)
+            sleep(.35)
+           else:sleep(.4)
+           repair={'dep':('health.mjs','export default true; // repaired'),'cfg':('vitest.config.mjs',f.config.replace('global.mjs','fixed.mjs')),'env':('.env','VITE_READY=3\n')}.get(case,('global.mjs',f.setup('true')+'// fixed'))
+           f.say('REPAIR',repair[0],f.counts());f.put(*repair);return f
+
+          def tail():
+           f=Fixture('tail',12,tier=1)
+           try:
+            f.put('global.mjs',f.setup("fs.existsSync('../up')",'',3900));f.start();f.await_count(1);sleep(.4);runs(f);f.call('status');(f.home/'up').write_text('yes');f.say('external service fixed');f.wait('t11.test.mjs');sleep(6);details(f,'after');runs(f);f.wait('t11.test.mjs');sleep(2);details(f,'afterAsk');runs(f)
+           finally:f.stop()
+
+          pending=[]
+          try:
+           for case in sys.argv[1:]:
+            if case=='tail':tail();continue
+            f=prepare(case);pending.append((f,clock()));sleep(2.6)
+           for at in (8,28,100,145):
+            for f,t in list(pending):
+             sleep(max(0,t+at-clock()));f.say('ELAPSED',round(clock()-t,2));runs(f);details(f,'passive'+str(at))
+             if f.name!='mixed' and f.counts()[-1].split(',')[1]=='true':
+              f.post();f.post();pending.remove((f,t));f.stop()
+           for f,t in pending:
+            if f.name=='mixed':f.put('global.mjs',f.setup('true'));sleep(4)
+            else:f.post();f.wait();sleep(2)
+            details(f,'final');runs(f)
+          finally:
+           for f,t in pending:f.stop()
+          PY
