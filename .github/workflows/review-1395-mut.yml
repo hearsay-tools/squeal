@@ -1,0 +1,91 @@
+name: Review 1395 mut
+on:
+  push:
+    branches: [probe/review-1395-d311-mut]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  SHA: c539dc3470512faeccb98d5293595f652f9e0852
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      matrix:
+        primary: [dev]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c539dc3470512faeccb98d5293595f652f9e0852
+          fetch-depth: 5
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$SHA"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short; git diff --exit-code --stat
+          primary=$(command -v node); peer=$FLOOR
+          if [ '${{ matrix.primary }}' = floor ]; then peer=$primary; primary=$FLOOR; fi
+          echo "SQUEAL_NODE=$primary" >> "$GITHUB_ENV"
+          echo "SQUEAL_PEER_NODE=$peer" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust; rustup toolchain install
+      - name: One extra witness then two changes to the decision
+        working-directory: rust
+        run: |
+          cargo build --locked -p squeal-cli
+          export SQUEAL_BIN="$PWD/target/debug/squeal"
+          f=crates/squeal-daemon/tests/registration/faults.rs
+          p=crates/squeal-daemon/src/registration/drive/shared_look.rs
+          python3 - "$f" <<'PY'
+          import sys
+          file=sys.argv[1]
+          s=open(file).read()
+          test=s[s.index('    let there =', s.index('fn peer_growth<')):s.index('    grown_by_peer(observe, there')]
+          setup=s[s.index('    let repo = Repo::live(test, false);', s.index('fn grown_by_peer<')):s.index('    let (key, current, history, growth)')]
+          race=s[s.index('    rx.recv_timeout(Duration::from_secs(10)).unwrap();',s.index('fn grown_by_peer<')):s.index('    let (new_key, current, new_history, new_growth)')]
+          open(file,'a').write('''
+          #[test]
+          fn review_peer_at_last() {
+          '''+test+'    let test = there;\n'+setup+'''
+              let name = || vec!["x.test.mjs".to_owned()];
+              wait(|| a.last_look(name(), end()).is_ok_and(|s| s.detail.unwrap().unwrap().files[0].current));
+              let stamp = repo.read(crate::inventory::stamp);
+              armed.store(true, Ordering::SeqCst);
+              let waiter = a.clone();
+              let reply = thread::spawn(move || waiter.last_look(name(), end()).map(|s| s.detail.unwrap().unwrap().files[0].current));
+          '''+race+'''
+              let got = reply.join().unwrap();
+              eprintln!("PEER REPLY: {got:?}");
+              a.retire(end()).unwrap(); b.retire(end()).unwrap();
+              assert!(matches!(got,Err(e) if e.kind()==io::ErrorKind::WouldBlock), "must refuse peer change");
+          }
+          ''')
+          PY
+          tail -70 "$f"
+          testit(){ cargo test --locked -p squeal-daemon --features dev-harness --lib -- shared_look:: review_peer_at_last --include-ignored --test-threads=1 --nocapture; }
+          testit
+          cp "$p" "$TMPDIR/orig"
+          sed -i 's/call.asked <= began/call.asked <= began || true/' "$p"
+          if testit 2>&1 | tee "$TMPDIR/late"; then exit 1; fi
+          grep 'who_asks_while_it_compares_waits_for_the_next' "$TMPDIR/late"; grep '1 failed' "$TMPDIR/late"
+          sed 's/if moved || !ready {/if false \&\& (moved || !ready) {/' "$TMPDIR/orig" > "$p"
+          if testit 2>&1 | tee "$TMPDIR/changed"; then exit 1; fi
+          grep 'must refuse peer change' "$TMPDIR/changed"
+          grep 'PEER REPLY: Ok(true)' "$TMPDIR/changed"
