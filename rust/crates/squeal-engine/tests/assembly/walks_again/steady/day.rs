@@ -4,60 +4,35 @@ use super::*;
 /// The engine's milliseconds for one of the wall. A test takes the time that
 /// this clock gives it, whatever the machine does.
 const PACE: u64 = 10;
+
 pub(super) struct Day {
     pub t: Scratch,
     pub e: WorktreeEngine,
     pub now: u64,
-    pub pace: u64,
-    file: fn(usize) -> String,
     /// How long each test takes.
-    pub takes: fn(usize) -> u64,
+    takes: fn(usize) -> u64,
     /// The tests that began, with the time of their end.
     begun: Vec<(PathBuf, u64)>,
     /// How many of them began before the day.
     before: usize,
-    /// When a list was published, and whether it was a first part.
-    pub lists: Vec<(u64, bool, Vec<String>)>,
-    /// When a result was accepted, and whether it passed.
-    pub told: Vec<(u64, String, bool)>,
+    /// The published lists: whether it was a first part, and its files.
+    pub lists: Vec<(bool, Vec<String>)>,
+    /// When a result was accepted.
+    pub told: Vec<(u64, String)>,
 }
 
-/// It loads `t05.mjs`, ends when the clock says so, and wants `good` there.
-pub(super) fn held(n: usize, good: &str) -> String {
+/// A test that loads this module and ends when the clock says so.
+pub(super) fn held(n: usize, module: &str) -> String {
     format!(
-        "import test from 'node:test';import value from './t05.mjs';import fs from 'node:fs';
+        "import test from 'node:test';import value from './{module}.mjs';import fs from 'node:fs';
 test('x',async()=>{{const p=process.env.TMPDIR+'/at-{n:02}-'+process.pid+'-'+Date.now();fs.writeFileSync(p,'');
-for(let i=0;i<3000&&!fs.existsSync(p+'.go');++i)await new Promise(r=>setTimeout(r,3));
-if(!({good}))throw Error('value is '+value)}});"
+for(let i=0;i<3000&&!fs.existsSync(p+'.go');++i)await new Promise(r=>setTimeout(r,3));}});"
     )
 }
 
 impl Day {
-    /// Thirteen tests load `t05.mjs`, and `t13.test.mjs` loads its own source.
-    pub fn begin(name: &str, takes: fn(usize) -> u64) -> Self {
-        Self::among(name, 0, takes)
-    }
-    /// Beside so many others that load it.
-    pub fn among(name: &str, more: usize, takes: fn(usize) -> u64) -> Self {
-        let (t, seed) = stopped(&format!("steady-{name}"), 0);
-        for n in 0..14 {
-            let good = if n == 12 { "value!==2" } else { "true" };
-            let text = held(n, good);
-            let own = if n == 13 { "./t13.mjs" } else { "./t05.mjs" };
-            t.write(&test(n), &text.replace("./t05.mjs", own));
-        }
-        for n in 0..more {
-            let text = "import test from 'node:test';import './t05.mjs';test('x',()=>{});";
-            t.write(&format!("more{n:03}.test.mjs"), text);
-        }
-        Self::of_engine(t, seed, takes, test)
-    }
-    pub fn of_engine(
-        t: Scratch,
-        seed: Seed,
-        takes: fn(usize) -> u64,
-        file: fn(usize) -> String,
-    ) -> Self {
+    /// It begins when everything is listed and has run once.
+    pub fn begin(t: Scratch, seed: Seed, takes: fn(usize) -> u64) -> Self {
         let mut reg = t.reg();
         reg.incarnation = "restart".into();
         (reg.whole_listing, reg.long_listing) = (3, 5);
@@ -67,8 +42,6 @@ impl Day {
             t,
             e,
             now: 0,
-            pace: PACE,
-            file,
             takes,
             begun,
             before: 0,
@@ -81,23 +54,19 @@ impl Day {
         day.before = day.begun.len();
         day
     }
-    pub fn step(&mut self) {
-        self.now += self.pace;
+    fn step(&mut self) {
+        self.now += PACE;
         self.e.step(self.now, 1_000 + self.now as i64).unwrap();
         if let Some((token, write)) = self.e.pending() {
             match write {
                 Write::Inventory(_) => {
-                    let mut files: Vec<_> = self.e.inventory_files().map(|f| f.path).collect();
-                    files.sort();
-                    let part = self.e.partial_inventory();
-                    self.lists.push((self.now, part, files));
+                    let files = self.e.inventory_files().map(|f| f.path).collect();
+                    self.lists.push((self.e.partial_inventory(), files));
                 }
                 Write::Results(r) => {
                     let files = r.files.iter().filter(|f| f.decision == Decision::Accepted);
-                    self.told.extend(files.map(|f| {
-                        let passed = f.states.iter().all(|s| s.outcome == Outcome::Pass);
-                        (self.now, f.file.path.clone(), passed)
-                    }));
+                    let now = self.now;
+                    self.told.extend(files.map(|f| (now, f.file.path.clone())));
                 }
                 Write::Revision(_) | Write::Kept(..) => (),
             }
@@ -118,13 +87,15 @@ impl Day {
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    pub fn until(&mut self, at: u64) {
-        while self.now < at {
+    #[track_caller]
+    pub fn until_or(&mut self, limit: u64, done: impl Fn(&Self) -> bool) {
+        while !done(self) {
+            assert!(self.now < limit, "{:?} {:?}", self.lists, self.told);
             self.step();
         }
     }
     #[track_caller]
-    pub fn until_rest(&mut self) {
+    fn until_rest(&mut self) {
         let start = Instant::now();
         loop {
             self.step();
@@ -142,33 +113,25 @@ impl Day {
         self.t.write("t05.mjs", &format!("export default {value};"));
         self.e.reconcile();
     }
-    pub fn whole(&self) -> Vec<u64> {
-        let whole = self.lists.iter().filter(|l| !l.1);
-        whole.map(|l| l.0).collect()
-    }
     /// How often this test began.
     pub fn runs(&self, n: usize) -> usize {
         let of = |(path, _): &&(PathBuf, u64)| number(path) == Some(n);
         self.begun[self.before..].iter().filter(of).count()
     }
-    /// When this test was told, and whether it passed.
-    pub fn of(&self, n: usize) -> Vec<(u64, bool)> {
-        let own = self
-            .told
-            .iter()
-            .filter(|(_, file, _)| *file == (self.file)(n));
-        own.map(|&(at, _, passed)| (at, passed)).collect()
+    /// When this test had a result.
+    pub fn of(&self, n: usize) -> Vec<u64> {
+        let own = self.told.iter().filter(|(_, file)| *file == test(n));
+        own.map(|&(at, _)| at).collect()
     }
-    /// No test waits any longer.
-    pub fn open_all(&mut self) {
+    /// No test waits any longer, and the keys are those of a fresh engine.
+    pub fn end(mut self) {
         self.takes = |_| 0;
         self.begun.iter_mut().for_each(|(_, end)| *end = 0);
-    }
-    pub fn end(mut self) {
         self.until_rest();
         assert_as_fresh(&self.t, self.e);
     }
 }
+
 fn number(path: &std::path::Path) -> Option<usize> {
     let name = path.file_name()?.to_str()?;
     let own = path.extension().is_none();

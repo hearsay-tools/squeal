@@ -1,70 +1,78 @@
-//! 032-1356. Edits that keep coming, each before the tests of the one before
-//! it have all ended.
+//! 032-1356. Edits that keep coming, each before the tests that the one before
+//! it reached have all run.
 use super::*;
 
 #[path = "steady/day.rs"]
 mod day;
 use day::{Day, held};
 
-/// `t05.test.mjs` is the source's own test, the first five import the source
-/// themselves, and the others through `via.mjs`.
-fn near_and_far(name: &str, takes: fn(usize) -> u64) -> Day {
+/// How long a far test takes: 6 s of the wall, so it is a slow one and shares
+/// no run with the near ones.
+const FAR: u64 = 60_000;
+
+/// `t05.test.mjs` is the source's own test, three more import the source
+/// themselves, and four others through `via.mjs`. A first part has room for four.
+fn near_and_far(name: &str) -> Day {
     let (t, seed) = stopped(&format!("steady-{name}"), 0);
     let config = t.0.join("repo/squeal.config.json");
     let text = fs::read_to_string(&config).unwrap();
-    println!("{text}");
-    let text = text.replace(r#""tierSize":2"#, r#""tierSize":4"#);
-    fs::write(&config, text).unwrap();
+    let four = text.replace(r#""tierSize":2"#, r#""tierSize":4"#);
+    assert_ne!(text, four);
+    fs::write(&config, four).unwrap();
     t.write("via.mjs", "export {default} from './t05.mjs';");
-    for n in 0..14 {
-        let text = held(n, "true");
-        let text = if n > 5 {
-            text.replace("./t05.mjs", "./via.mjs")
-        } else {
-            text
-        };
-        t.write(&test(n), &text);
+    for n in [0, 1, 2, 5] {
+        t.write(&test(n), &held(n, "t05"));
     }
-    Day::of_engine(t, seed, takes, test)
+    for n in 6..10 {
+        t.write(&test(n), &held(n, "via"));
+    }
+    Day::begin(t, seed, |n| if n > 5 { FAR } else { 300 })
 }
 
-/// The source and its own test by turns, as an agent works.
+/// The source and its own test by turns, as an agent works, and no list of all
+/// between two edits. Before, the near tests ran after the first edit alone:
+/// each first part took the next tests, and an edit forgot those of the parts
+/// before it.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn the_near_tests_run_again_after_each_edit_of_their_source() {
-    let mut day = near_and_far("near", |n| match n {
-        0..5 => 300,
-        5 => 2_500,
-        _ => 6_000,
-    });
-    let start = day.now;
-    for n in 0..12 {
-        if n % 2 == 0 {
-            day.source(100 + n);
-        } else {
-            day.edit("t05.test.mjs");
-        }
-        day.until(start + (n as u64 + 1) * 4_000);
+    let mut day = near_and_far("near");
+    for edit in 1..=5 {
+        day.source(1 + edit);
+        let limit = day.now + FAR / 2;
+        day.until_or(limit, |day| (0..3).all(|n| day.of(n).len() == edit));
+        day.edit("t05.test.mjs");
+        // By then the next part has taken others.
+        day.until_or(limit, |day| day.of(5).len() == 2 * edit);
+        assert!(!day.lists.last().unwrap().1.contains(&test(0)));
     }
-    for l in &day.lists {
-        println!(
-            "{:6} {} {:?}",
-            l.0 - start,
-            l.1,
-            if l.2.len() > 10 {
-                vec![l.2.len().to_string()]
-            } else {
-                l.2.clone()
-            }
-        );
+    assert!(day.lists.iter().all(|l| l.0), "{:?}", day.lists);
+    day.end();
+}
+
+/// The last whole list names both, and a first part ran them.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_near_test_that_is_gone_or_reads_the_source_no_more_does_not_run() {
+    let mut day = near_and_far("gone");
+    let limit = day.now + FAR / 2;
+    day.source(2);
+    day.until_or(limit, |day| day.of(2).len() == 1);
+    assert_eq!([0, 1, 2].map(|n| day.runs(n)), [1; 3], "{:?}", day.lists);
+    remove(&day.t, &test(1));
+    day.t.write(&test(2), &held(2, "t13"));
+    day.e.reconcile();
+    day.until_or(limit, |day| day.of(2).len() == 2);
+    assert!(day.e.partial_inventory(), "{:?}", day.lists);
+    let lists = day.lists.len();
+    for edit in 2..=3 {
+        day.source(1 + edit);
+        let limit = day.now + FAR / 2;
+        day.until_or(limit, |day| day.of(0).len() == edit);
     }
-    for n in 0..14 {
-        println!(
-            "{n} began {} told {:?}",
-            day.runs(n),
-            day.of(n).iter().map(|t| t.0 - start).collect::<Vec<_>>()
-        );
-    }
-    day.open_all();
+    let after = &day.lists[lists..];
+    let part = |l: &(bool, Vec<String>)| l.0 && !l.1.contains(&test(1));
+    assert!(after.iter().all(part), "{after:?}");
+    assert_eq!([1, 2].map(|n| day.runs(n)), [1, 2]);
     day.end();
 }
