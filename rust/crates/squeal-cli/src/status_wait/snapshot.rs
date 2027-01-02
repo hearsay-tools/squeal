@@ -16,6 +16,7 @@ pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
         queue: reply.map_or(Queue::Untold, Queue::of),
         busy: false,
         unconfirmed: reply.map_or(0, |r| super::n(&r["unconfirmed"])),
+        unlisted: reply.is_some_and(|r| r["total"] == 0i64),
     }
 }
 

@@ -501,9 +501,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             let held = yes(&obs["held"]) || !list(&status["holds"]).is_empty();
             if opts.paths.is_empty() {
                 if let Some(report) = &edit {
-                    if report.transitions + report.corrected > 0 {
+                    if report.transitions > 0 {
                         outcome = Some("news");
-                    } else if report.pending == 0 && (report.lists == 0 || failed) {
+                    } else if report.pending == 0 {
                         outcome = (!taking || failed).then_some("quiet");
                     } else if held {
                         outcome = Some("on-hold");
@@ -588,12 +588,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if opts.wait.is_some() && opts.paths.is_empty() && refreshed {
                     let revision = n(&status["revision"]);
                     let newest = edit.as_ref().and(newest);
-                    let open = edit.as_ref().is_none_or(|e| e.pending + e.lists > 0);
-                    let lists = edit.as_ref().is_some_and(|e| e.pending == 0 && e.lists > 0)
-                        && unconfirmed > 0;
+                    let open = edit.as_ref().is_none_or(|e| e.pending > 0);
                     still = open.then(|| {
-                        let waited = start.elapsed();
-                        still::Still::of_edits(revision, &selected, (newest, lists), waited)
+                        still::Still::of_edits(revision, &selected, newest, start.elapsed())
                     });
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);

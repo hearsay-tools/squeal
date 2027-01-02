@@ -178,6 +178,9 @@ daemon that listens.
   last as long as the runner needs for the whole project. It says
   `unconfirmedImports` in its JSON, in its text and in its last line, as the
   plain status does, and neither says then that all files are current.
+  Before its first listing since the start the daemon knows of no file at all
+  (`total` is 0). Then that is the number of all current results.
+  A list that never comes ends at the limit, without a verdict and with exit 3.
   Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
   A confirmed list can turn back (032-1413): one that is another here puts all
   that an earlier daemon had confirmed in doubt. So beside the number each answer
