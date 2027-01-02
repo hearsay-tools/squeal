@@ -1,0 +1,33 @@
+name: Paired additional inputs
+on: { push: { branches: [probe/review-1397-inputs] } }
+permissions: { contents: read, actions: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    strategy: { fail-fast: false, matrix: { shard: [0,1,2] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 97261eae7e190264b872d7a295b6d34debac4172
+          git diff --exit-code HEAD^^ -- plugins/claude-code/dist
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53234653903
+          pattern: bin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR/bins/head" "$TMPDIR/bins/base"
+          sha256sum "$TMPDIR/bins/head" "$TMPDIR/bins/base"
+          python3 -u .github/inputs.py $(seq $((24+${{ matrix.shard }})) 3 47) $(seq $((63+${{ matrix.shard }})) 3 77)
