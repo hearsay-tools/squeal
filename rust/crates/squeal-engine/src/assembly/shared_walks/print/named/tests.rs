@@ -332,7 +332,12 @@ fn whatever_an_import_can_mean_is_in_the_print() {
 
 #[test]
 fn what_cannot_be_told_is_not_sure() {
-    let unsure: &[(&str, &str, &[(&str, &str)])] = &[
+    type Unsure = (
+        &'static str,
+        &'static str,
+        &'static [(&'static str, &'static str)],
+    );
+    let unsure: &[Unsure] = &[
         ("a template text", "import(`../${name}.mjs`);", &[]),
         (
             "a source that does not parse",

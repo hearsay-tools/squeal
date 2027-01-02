@@ -25,7 +25,8 @@ enum End {
 
 /// The names that the aliases of a project's settings take, and for one that is no
 /// expression its two texts. None: any name.
-pub(super) struct Aliases(Option<Vec<(Alias, Option<(String, String)>)>>);
+pub(super) struct Aliases(Option<Vec<Known>>);
+type Known = (Alias, Option<(String, String)>);
 
 impl Aliases {
     /// Of `WalkSettings::settings`, as `src/runners/vitest/shared-walk.ts` makes it.
@@ -110,7 +111,7 @@ fn has_own_field(part: &Value) -> bool {
     !fields.into_iter().flatten().all(known)
 }
 
-fn aliases(settings: &Value) -> Option<Vec<(Alias, Option<(String, String)>)>> {
+fn aliases(settings: &Value) -> Option<Vec<Known>> {
     let Value::Array(parts) = settings else {
         return None;
     };

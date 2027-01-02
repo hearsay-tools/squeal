@@ -40,7 +40,8 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   still confirms the lists that it took over. It adds the step `rest`: both engines come to rest, and go on later.
   With 64b0ac0021, where a list of a runner that had not heard of `vx.mjs` was believed after a restart, 3 of 12
   seeds found it (`only=edit,shadow,restart`, 40 steps), so take 12 or more. No step changes an ignored tsconfig,
-  and an engine that leaves lists unconfirmed for good cannot be tested with it.
+  and an engine that leaves lists unconfirmed for good cannot be tested with it. `far.test.mjs` imports a folder
+  whose manifest leads out of it, until `src/far.mjs` comes beside the folder (032-1413).
 - `parallel`: how many seeds run at the same time.
 - `beside`: `true` has a program write in ignored folders before, during and after an `edit`, `build`,
   `new-source`, `new-file` or `deleted-file`: the file that one test reads there, always with the same bytes,
@@ -63,7 +64,8 @@ name that an import takes before its present one), `commit`, `checkout`, `new-fi
 file that is no test, also one that an import takes before its present one), `deleted-file`, `config`,
 `lockfile`, `batches` (only with `groups`: all files of a check change, and some of them, or the config, again
 when its first runs have begun), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
-another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes the store).
+another clone), `restart` (asked, or killed; three times of five a
+file that an import takes before its present one comes or goes before the next engine starts) and `foreign-writer` (another process changes the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.
 

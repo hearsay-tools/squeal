@@ -103,7 +103,7 @@ impl Repo {
 }
 
 /// With an alias, and each path as a module that was read.
-fn print<'a, const N: usize>(tree: &mut Tree, paths: [&'a str; N]) -> Decided<Printed> {
+fn print<const N: usize>(tree: &mut Tree, paths: [&str; N]) -> Decided<Printed> {
     let aliases = Aliases::of(r#"[{"alias":[["@","alias"]]}]"#);
     let rules = Rules {
         project: "app",

@@ -177,8 +177,6 @@ enum Ask {
     Bytes(String),
     /// Whether this folder finds a package of this name.
     Package(String, String),
-    /// Of a project: whatever the text of this module can mean (`named.rs`).
-    Named(String, String),
 }
 
 /// What is the same for all walks of a project.
@@ -233,7 +231,9 @@ pub(super) struct Tree {
     /// By path, of what `Ask::Bytes` read.
     sha1s: HashMap<String, String>,
     /// From the same bytes: what each module names. None: this cannot tell.
-    named: HashMap<String, Option<Vec<String>>>,
+    imports: HashMap<String, Option<Vec<String>>>,
+    /// By project and module: the questions for whatever these can mean.
+    named: HashMap<String, HashMap<String, Decided<Rc<[u32]>>>>,
     manifests: HashMap<String, Option<Rc<Value>>>,
     /// From this folder, the folder of the package of this name.
     members: HashMap<(String, String), Option<String>>,
@@ -312,6 +312,7 @@ impl Tree {
             common: Vec::new(),
             newest: 0,
             sha1s: HashMap::new(),
+            imports: HashMap::new(),
             named: HashMap::new(),
             manifests: HashMap::new(),
             members: HashMap::new(),
@@ -566,8 +567,6 @@ impl Tree {
             Ask::Near(path) => self.near(path),
             Ask::Folder(dir) => self.folder(dir),
             Ask::Package(dir, name) => self.found(dir, name),
-            // `print` answers it, with the rules of the project.
-            Ask::Named(..) => Err(Undecided),
         }
     }
 
@@ -580,7 +579,7 @@ impl Tree {
                 let bytes = fs::read(self.at(path)).map_err(|_| Undecided)?;
                 let sha1 = squeal_keys::digest::sha1_hex(&[&bytes]);
                 self.sha1s.insert(path.to_owned(), sha1.clone());
-                self.named.insert(path.to_owned(), named::of(path, bytes));
+                self.imports.insert(path.to_owned(), named::of(path, bytes));
                 sha1
             }
             Some(_) => "no file".to_owned(),
@@ -739,7 +738,10 @@ impl Tree {
         // What these lead to is no part of the walk. Where it cannot be compared,
         // the walk can still be taken over, as it is made here again afterwards.
         for module in modules {
-            open.push(self.named(rules, module));
+            match self.named(rules, module) {
+                Ok(asks) => open.extend(&*asks),
+                Err(Undecided) => total.unsure = true,
+            }
         }
         while let Some(id) = open.pop() {
             if self.add(id, &mut total, &mut open).is_err() {

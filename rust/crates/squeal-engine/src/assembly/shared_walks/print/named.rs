@@ -10,8 +10,7 @@
 //! does not parse, an alias by an expression, a path out of the worktree.
 //! Not here: a computed name (`import(name)`), as no walk has what it loads.
 use super::{
-    Answer, Ask, Decided, Path, Rc, Rules, Tree, Undecided, Value, fs, joined, last, parent, texts,
-    there, under,
+    Ask, Decided, Path, Rc, Rules, Tree, Undecided, Value, fs, joined, last, parent, there, under,
 };
 use squeal_graph::js::{SpecifierKind, parse_module};
 
@@ -108,18 +107,28 @@ fn readings(import: &str) -> impl Iterator<Item = &str> {
 }
 
 impl Tree {
-    /// The question for what this module names. Its bytes were asked for before.
-    pub(super) fn named(&mut self, rules: &Rules<'_>, module: &str) -> u32 {
-        let id = self.id(Ask::Named(rules.project.to_owned(), module.to_owned()));
-        if self.answers[id as usize].is_none() {
-            let answer = self.names_of(rules, module);
-            self.answers[id as usize] = Some(answer);
+    /// The questions for what this module names. Its bytes were asked for before.
+    pub(super) fn named(&mut self, rules: &Rules<'_>, module: &str) -> Decided<Rc<[u32]>> {
+        let known = self
+            .named
+            .get(rules.project)
+            .and_then(|all| all.get(module));
+        if let Some(known) = known {
+            return known.clone();
         }
-        id
+        let asks = self.asks_of(rules, module);
+        let all = self.named.entry(rules.project.to_owned()).or_default();
+        all.insert(module.to_owned(), asks.clone());
+        asks
     }
 
-    fn names_of(&mut self, rules: &Rules<'_>, module: &str) -> Decided<Answer> {
-        let names = self.named.get(module).cloned().flatten().ok_or(Undecided)?;
+    fn asks_of(&mut self, rules: &Rules<'_>, module: &str) -> Decided<Rc<[u32]>> {
+        let names = self
+            .imports
+            .get(module)
+            .cloned()
+            .flatten()
+            .ok_or(Undecided)?;
         let (dir, mut next) = (parent(module), vec![]);
         for import in names.iter().flat_map(|name| readings(name)) {
             for to in rules.aliases.lead(import).ok_or(Undecided)? {
@@ -133,11 +142,7 @@ impl Tree {
         }
         next.sort_unstable();
         next.dedup();
-        Ok(Answer {
-            digest: texts(["named", module]),
-            changed: 0,
-            next,
-        })
+        Ok(next.into())
     }
 
     /// All that this text can mean in a module of `dir`.
