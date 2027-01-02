@@ -191,6 +191,9 @@ fn summary(
         (Form::Brief, Some((n, total))) => {
             let state = match scope {
                 Scope::Recorded => " matched recorded inputs.",
+                Scope::Standard if h.unconfirmed > 0. => {
+                    " with a result, not all confirmed yet, so a failure may still come."
+                }
                 Scope::Standard => " current (run on the files as they are now).",
             };
             Some(js![num(n), "/", plural(total, "test file"), state])

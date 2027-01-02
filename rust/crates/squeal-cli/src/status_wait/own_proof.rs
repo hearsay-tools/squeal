@@ -204,7 +204,8 @@ fn open(f: &File, status: &Value) -> bool {
 /// More files than this are left to a look at the whole. The daemon tells no more.
 pub(super) const MOST: usize = 500;
 
-/// Whether one of these rows is this file, with its key and its verdict.
+/// Whether one of these rows is this file, with its key and its verdict, and
+/// found by an import list of this daemon's own runner (032-1425).
 pub(super) fn says(named: &[Value], f: &File) -> bool {
     let file = &f.row.test_file;
     let own = named
@@ -213,6 +214,7 @@ pub(super) fn says(named: &[Value], f: &File) -> bool {
     own.is_some_and(|n| {
         let failed = self::n(&n["known"]["fail"]) > 0;
         yes(&n["current"])
+            && !yes(&n["unconfirmed"])
             && f.row.key.is_some()
             && n["key"].as_str() == f.row.key.as_deref()
             && failed == (f.verdict == Some("fail"))

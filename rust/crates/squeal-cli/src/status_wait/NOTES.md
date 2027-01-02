@@ -164,6 +164,36 @@ daemon that listens.
   command reads the field. Stable has no such rule: its first listing takes
   longer than a fetch from a local remote, and with a slower one it answers
   "unknown" too.
+- 032-1425: a daemon that starts takes each test file's import list from the store
+  and looks up its results at once. Its own runner confirms the lists afterwards.
+  Until then such a result can be one of other imports. The observation has
+  `unconfirmed`, their number, and a phase row has the flag of its file. Only
+  while the number is above 0 a named wait, or a named status, reads the phase
+  pages for this. A selected file that is current and not confirmed is pending
+  (`Phase::Confirms`), without a verdict. A failure that a hook has told stays.
+  Nothing asks for a run of such a file: it has its result. The question
+  between two full looks holds for it, and the daemon confirms the lists of
+  those files first. So the wait ends with the next look after its own list.
+  `own_proof` refuses such a file too, or a busy worktree would bring the early
+  pass back. A source that no list holds stays `pending-discovery` until all
+  lists are confirmed. With readers it waits for theirs only, and the answer is
+  `complete: false` while others are open: one of those can read it as well.
+  A wait without a name does not hold: confirming is no edit, and it would
+  last as long as the runner needs for the whole project. So its answer is no
+  pass while lists are open: right after `known failures 0` it says how many
+  files are not confirmed, that a failure may still come, and which command
+  waits for one file. Its JSON has `wait.complete: false` and
+  `unconfirmedImports`. Plain status and the hooks use the same words
+  (`unconfirmed_text` in squeal-text), and none of them says "current" then.
+  Before its first listing since the start the daemon knows of no file at all
+  (`total` is 0). Then that is the number of all current results but those of
+  node:test: Squeal makes their lists itself, and the start compared them (032-1051).
+  A list that never comes ends at the limit, without a verdict and with exit 3.
+  Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
+  A confirmed list can turn back (032-1413): one that is another here puts all
+  that an earlier daemon had confirmed in doubt. So beside the number each answer
+  has `walksTaken`, which moves with each file that gets unconfirmed. If it moved
+  between the first answer and the proof, that look proved nothing (`same_lists`).
 - The legacy daemon row is absent. A pinned checkpoint supplies the heartbeat before
   snapshot assembly. Plain pathless status probes once without refreshing,
   waking or registering; absent a checkpoint it uses the legacy presence
