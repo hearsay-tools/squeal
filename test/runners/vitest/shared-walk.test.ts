@@ -83,6 +83,23 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     expect(w).toBeUndefined();
   });
 
+  /** What the engine takes for the plugins that it cannot be sure of. */
+  const late = (settings = "[]") => (JSON.parse(settings) as unknown[]).filter(Array.isArray);
+  it("names no plugin of Vite and Vitest as one that can change another", async () => {
+    expect(late((await walks("test: { include }")).walks?.settings)).toEqual([[]]);
+  });
+  it.each([
+    ["configResolved", "configResolved: () => {}", ["mine"]],
+    ["configureVitest", "configureVitest: () => {}", ["mine"]],
+    ["no such hook", "config: () => ({})", []],
+  ])("names a plugin of the project with %s", async (_, more, names) => {
+    expect(late((await walks(plugin("mine", more))).walks?.settings)).toEqual([names]);
+  });
+  it("compares the mode", async () => {
+    const { walks: w } = await walks("test: { include }");
+    expect(JSON.parse(w?.settings ?? "[]").slice(-3, -1)).toEqual(["test", "false"]);
+  });
+
   it("compares the settings as a plugin of Vitest leaves them", async () => {
     const { walks: w } = await walks(
       plugin(

@@ -69074,6 +69074,10 @@ var init_runtime_imports = __esm({
 import { readFileSync as readFileSync64 } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { isAbsolute as isAbsolute32, join as join124 } from "node:path";
+function isLate(plugin) {
+  if (KNOWN_PLUGINS.has(plugin.name)) return false;
+  return LATE.some((key5) => plugin[key5] !== void 0);
+}
 function leads(plugin, react6) {
   if (KNOWN_PLUGINS.has(plugin.name)) return false;
   const known4 = react6 && plugin.name === "vite:react-babel" ? "options" : null;
@@ -69111,12 +69115,14 @@ function walkSettings(project, inputs2, paths) {
   const react6 = hasReact6(project);
   const targets3 = /* @__PURE__ */ new Set();
   const said = [];
+  const late = /* @__PURE__ */ new Set();
   for (const each of [config, ...Object.values(environments3).map((e) => e.config)]) {
     const { resolve: resolve73, plugins } = each;
     if (resolve73.tsconfigPaths || resolve73.preserveSymlinks) return;
     const options = compilerOptions(each);
     if (options === void 0) return;
     if (plugins.some((p) => leads(p, react6))) return;
+    for (const plugin of plugins) if (isLate(plugin)) late.add(plugin.name);
     const known4 = plugins.map((p) => p.name).filter((name3) => KNOWN_PLUGINS.has(name3));
     if (new Set(known4).size < known4.length) return;
     if (!known4.includes("alias")) return;
@@ -69135,6 +69141,8 @@ function walkSettings(project, inputs2, paths) {
   if (publicDir && !paths.isProjectFile(publicDir)) return;
   const served2 = publicDir ? paths.toRelative(publicDir) : null;
   said.push(config.publicDir, config.root, project.config.root);
+  said.push(config.mode, String(config.isProduction));
+  said.push([...late].sort(compare));
   const settings = JSON.stringify(
     said,
     (_, v) => v instanceof RegExp ? String(v) : typeof v === "string" ? paths.relativizeText(v) : v
@@ -69178,7 +69186,7 @@ function leftWorktree(graph, paths) {
   }
   return false;
 }
-var KNOWN_PLUGINS, HARMLESS;
+var KNOWN_PLUGINS, HARMLESS, LATE;
 var init_shared_walk = __esm({
   "src/runners/vitest/shared-walk.ts"() {
     "use strict";
@@ -69265,6 +69273,7 @@ var init_shared_walk = __esm({
       "closeBundle",
       "buildEnd"
     ]);
+    LATE = ["configResolved", "configureVitest"];
   }
 });
 

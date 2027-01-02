@@ -52,7 +52,7 @@ mod second;
 mod seldom;
 mod shared_walks;
 pub use second::Asked;
-pub use shared_walks::{WalkPrint, WalkScope, WalkStore};
+pub use shared_walks::{WalkMark, WalkPrint, WalkScope, WalkStore};
 mod slots;
 pub use slots::GroupSlot;
 mod standing;

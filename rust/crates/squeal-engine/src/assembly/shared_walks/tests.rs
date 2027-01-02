@@ -3,7 +3,16 @@ use super::*;
 use squeal_keys::packages::PackageImport;
 use squeal_wire::runner::FileImports;
 
-const LATER: i128 = i128::MAX;
+mod marks;
+
+const LATER: Asked = Asked {
+    at: i128::MAX,
+    runner: i128::MAX,
+};
+/// The runner is as old as the question.
+fn asked(at: i128) -> Asked {
+    Asked { at, runner: at }
+}
 const SETTINGS: &str = r#"[{"alias":[["@","src"]]}]"#;
 
 /// What a runner answers for the only test of the fixture.
@@ -48,6 +57,7 @@ fn project() -> Project {
         said: [0; 32],
         files: vec![".env".into()],
         aliases: Arc::new(Aliases::of(SETTINGS)),
+        doubted: false,
         walks: WalkSettings {
             settings: SETTINGS.into(),
             targets: vec!["alias".into()],
@@ -55,19 +65,33 @@ fn project() -> Project {
         },
     }
 }
+const NODE: &str = "v26";
+fn seen(r: &Repo, p: &Project) -> Seen {
+    look(&r.0, NODE, std::slice::from_ref(p)).unwrap().1
+}
 fn scopes(r: &Repo, p: &Project) -> Scopes {
-    look(&r.0, std::slice::from_ref(p)).unwrap().1
+    seen(r, p).scopes
+}
+/// The runner started with this.
+fn since(asked: Asked, seen: &Seen) -> First {
+    First::from([(asked.runner, seen.clone())])
 }
 /// How many walks another worktree would get.
-fn kept(r: &Repo, before: &Scopes, walk: Closure, asked: i128) -> usize {
+fn kept(r: &Repo, before: &Seen, walk: Closure, asked: Asked) -> usize {
     let p = [project()];
-    let (mut tree, now) = look(&r.0, &p).unwrap();
-    keepable(&mut tree, (before, &now), &p, vec![(walk, asked)]).len()
+    let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
+    let first = since(asked, before);
+    keepable(&mut tree, (before, &now), &first, &p, vec![(walk, asked)])
+        .rows
+        .len()
 }
 
 /// The names of the store. In the order of writing, the newest first.
 #[derive(Default)]
-struct Memory(std::sync::Mutex<Vec<(WalkScope, WalkPrint, Closure)>>);
+struct Memory(
+    std::sync::Mutex<Vec<(WalkScope, WalkPrint, Closure)>>,
+    std::sync::Mutex<HashMap<PathBuf, HashSet<WalkMark>>>,
+);
 impl WalkStore for Memory {
     fn is_empty(&self) -> bool {
         self.0.lock().unwrap().is_empty()
@@ -94,20 +118,30 @@ impl WalkStore for Memory {
         }
         Ok(())
     }
+    fn marks(&self, root: &Path) -> HashSet<WalkMark> {
+        let all = self.1.lock().unwrap();
+        all.get(root).cloned().unwrap_or_default()
+    }
+    fn mark(&self, root: &Path, new: &[WalkMark]) -> io::Result<()> {
+        let mut all = self.1.lock().unwrap();
+        all.entry(root.into()).or_default().extend(new);
+        Ok(())
+    }
 }
 
 fn store(r: &Repo, memory: &Memory) {
     let p = [project()];
-    let (mut tree, now) = look(&r.0, &p).unwrap();
-    let kept = keepable(&mut tree, (&now, &now), &p, vec![(walk(r), LATER)]);
-    assert_eq!(kept.len(), 1);
-    memory.write(&kept).unwrap();
+    let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
+    let first = since(LATER, &now);
+    let kept = keepable(&mut tree, (&now, &now), &first, &p, vec![(walk(r), LATER)]);
+    assert_eq!(kept.rows.len(), 1);
+    memory.write(&kept.rows).unwrap();
 }
 fn taken(r: &Repo, memory: &Memory) -> (usize, usize) {
     let p = [project()];
-    let (mut tree, scopes) = look(&r.0, &p).unwrap();
+    let (mut tree, seen) = look(&r.0, NODE, &p).unwrap();
     let files = [TestFileRef::new("app", "a.test.ts")];
-    let taken = take(memory, &mut tree, &scopes, &p, &files);
+    let taken = take(memory, &r.0, &mut tree, &seen, &p, &files);
     assert!(taken.walks.iter().all(|w| same(w, &walk(r))));
     (taken.walks.len(), taken.refused)
 }
@@ -157,12 +191,12 @@ fn a_project_is_the_same_only_with_the_same_settings_and_packages() {
 #[test]
 fn a_walk_beside_a_change_is_not_stored() {
     let r = Repo::new("beside");
-    let before = scopes(&r, &project());
+    let before = seen(&r, &project());
     assert_eq!(kept(&r, &before, walk(&r), LATER), 1);
-    assert_eq!(kept(&r, &before, walk(&r), 0), 0, "all is newer");
+    assert_eq!(kept(&r, &before, walk(&r), asked(0)), 0, "all is newer");
     let asked = {
         std::thread::sleep(Duration::from_millis(20));
-        now()
+        asked(now())
     };
     assert_eq!(kept(&r, &before, walk(&r), asked), 1);
     std::thread::sleep(Duration::from_millis(20));
@@ -196,14 +230,17 @@ fn a_walk_with_an_import_that_leads_nowhere_is_taken_where_that_is_so() {
         found.paths.push(name.into());
     }
     let (memory, p) = (Memory::default(), [project()]);
-    let (mut tree, now) = look(&a.0, &p).unwrap();
-    let kept = keepable(&mut tree, (&now, &now), &p, vec![(found, LATER)]);
-    assert_eq!(kept.len(), 1);
-    memory.write(&kept).unwrap();
+    let (mut tree, now) = look(&a.0, NODE, &p).unwrap();
+    let first = since(LATER, &now);
+    let kept = keepable(&mut tree, (&now, &now), &first, &p, vec![(found, LATER)]);
+    assert_eq!(kept.rows.len(), 1);
+    memory.write(&kept.rows).unwrap();
     let taken = || {
-        let (mut tree, scopes) = look(&b.0, &p).unwrap();
+        let (mut tree, seen) = look(&b.0, NODE, &p).unwrap();
         let files = [TestFileRef::new("app", "a.test.ts")];
-        take(&memory, &mut tree, &scopes, &p, &files).walks.len()
+        take(&memory, &b.0, &mut tree, &seen, &p, &files)
+            .walks
+            .len()
     };
     assert_eq!(taken(), 1);
     for (name, folder) in [
@@ -226,7 +263,7 @@ fn a_walk_with_an_import_that_leads_nowhere_is_taken_where_that_is_so() {
 #[test]
 fn a_walk_with_a_loose_end_is_not_stored() {
     let r = Repo::new("loose");
-    let before = scopes(&r, &project());
+    let before = seen(&r, &project());
     assert_eq!(kept(&r, &before, walk(&r), LATER), 1);
     type Case = (&'static str, fn(&mut Closure));
     let cases: &[Case] = &[
@@ -267,11 +304,16 @@ fn a_walk_with_a_loose_end_is_not_stored() {
             let mut p = project();
             p.aliases = Arc::new(Aliases::of(&settings));
             let p = [p];
-            let (mut tree, now) = look(&r.0, &p).unwrap();
+            let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
             let mut c = walk(&r);
             change(&mut c);
-            let kept = keepable(&mut tree, (&now, &now), &p, vec![(c, LATER)]);
-            assert_eq!(kept.len(), usize::from(n != m), "{find} beside {other}");
+            let first = since(LATER, &now);
+            let kept = keepable(&mut tree, (&now, &now), &first, &p, vec![(c, LATER)]);
+            assert_eq!(
+                kept.rows.len(),
+                usize::from(n != m),
+                "{find} beside {other}"
+            );
         }
     }
 }
