@@ -1,0 +1,64 @@
+name: Review 1441
+on: {push: {branches: [probe/review-1441-391-a]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/probe}
+      - uses: actions/checkout@v4
+        with: {path: source, persist-credentials: false, ref: 1185652739e5a7fe678c614a52adb73e3464814f, fetch-depth: 2}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: source/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: source/.node-version}
+      - name: Environment
+        working-directory: source
+        run: |
+          git rev-parse HEAD; git cat-file -t e1b56858732e4823eefba8e5d677f53776ea4aa0
+          mkdir -m700 "$RUNNER_TEMP/r"
+          export TMPDIR="$RUNNER_TEMP/r"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          cd rust; rustup toolchain install
+      - name: Before
+        working-directory: source
+        run: |
+          git switch --detach e1b56858732e4823eefba8e5d677f53776ea4aa0
+          git rev-parse HEAD; git status --short; test -z "$(git status --porcelain)"
+          (cd rust && cargo build --locked -p squeal-cli --bin squeal)
+          python3 -u ../probe/.github/probe/1441.py base || echo INCOMPLETE-e1b56858732e4823eefba8e5d677f53776ea4aa0
+          git status --short; git diff --exit-code
+          cd rust
+          git restore --source 1185652739e5a7fe678c614a52adb73e3464814f -- crates/squeal-cli/tests/daemon/hung.rs crates/squeal-cli/tests/lifecycle/other_version.rs
+          git diff --stat
+          cargo test --locked -p squeal-cli --test cli -- lifecycle::other_version::an_unheard_line_takes_back_only_its_own_mark --exact --nocapture --test-threads=1 && echo unexpected-green || echo red=$?
+          git restore -- crates/squeal-cli/tests/daemon/hung.rs crates/squeal-cli/tests/lifecycle/other_version.rs
+          git switch --detach 1185652739e5a7fe678c614a52adb73e3464814f
+      - name: After
+        if: always()
+        working-directory: source
+        run: |
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = 1185652739e5a7fe678c614a52adb73e3464814f
+          git status --short; test -z "$(git status --porcelain)"
+          (cd rust && cargo build --locked -p squeal-cli --bin squeal)
+          python3 -u ../probe/.github/probe/1441.py head || echo INCOMPLETE-HEAD
+          cd rust
+          cargo test --locked -p squeal-cli --test cli -- lifecycle::other_version:: daemon::hung::a_stopped_daemon_is_told_once_per_session_and_so_is_its_return daemon::sessions::launcher_sessions_share_one_registration_but_validation_settings_must_match daemon::saturation::full_registry_answers_once_and_never_blames_the_shared_process --nocapture --test-threads=1
+          cargo fmt --check
+      - name: Tree
+        if: always()
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = 1185652739e5a7fe678c614a52adb73e3464814f
+          pnpm run lint > "$TMPDIR/lint" 2>&1 || { tail -50 "$TMPDIR/lint"; exit 1; }; tail -4 "$TMPDIR/lint"
+          pnpm run typecheck
+          pnpm run build
+          git status --short; git diff --exit-code; test -z "$(git status --porcelain)"
