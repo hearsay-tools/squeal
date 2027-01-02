@@ -19,10 +19,8 @@ pub(super) fn directory(path: &Path, ns: Namespace) -> io::Result<fs::Metadata> 
     Ok(stat)
 }
 
-fn line(path: &Path, ns: Namespace) -> io::Result<String> {
-    let stat = fs::symlink_metadata(path)?;
-    check(ns.safe_mode(&stat), path)?;
-    let value = text(path, 8192)?;
+pub(super) fn line(path: &Path, ns: Namespace) -> io::Result<String> {
+    let value = text(path, 8192, |m| ns.safe_mode(m))?;
     let value = value.strip_suffix('\n').unwrap_or(&value);
     check(
         !value.is_empty() && !value.contains(['\n', '\r', '\0']),

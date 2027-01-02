@@ -125,8 +125,8 @@ impl Scratch {
 
     fn verify_marker(&self) -> io::Result<()> {
         let path = self.common.join(DIRECTORY).join(MARKER);
-        private_file(&path)?;
-        check(text(&path, 512)? == self.identity, &path)
+        let marker = text(&path, 512, |m| private(m, 0o600))?;
+        check(marker == self.identity, &path)
     }
 
     // Stat, never open/close, database files here: closing an unrelated fd
@@ -276,8 +276,31 @@ fn private_file(path: &Path) -> io::Result<Metadata> {
     Ok(stat)
 }
 
-fn text(path: &Path, limit: u64) -> io::Result<String> {
-    check(regular(&fs::symlink_metadata(path)?), path)?;
+/// Git replaces a file by rename. A look just then can still find the inode
+/// that lost its name, with no link (032-1440). So look at the name again. Every
+/// rule judges the one look that is taken, also the last one.
+fn proven(
+    path: &Path,
+    safe: impl Fn(&Metadata) -> bool,
+    mut look: impl FnMut(&Path) -> io::Result<Metadata>,
+) -> io::Result<()> {
+    let mut stat = look(path)?;
+    for again in 1..50 {
+        if stat.nlink() != 0 {
+            break;
+        }
+        // Whoever renames may lose the processor in between: then no look finds
+        // a link until it runs again. So not more than 47 ms of pauses.
+        if again > 2 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        stat = look(path)?;
+    }
+    check(regular(&stat) && safe(&stat), path)
+}
+
+fn text(path: &Path, limit: u64, safe: impl Fn(&Metadata) -> bool) -> io::Result<String> {
+    proven(path, safe, |path| fs::symlink_metadata(path))?;
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -297,6 +320,99 @@ fn invalid(path: &Path) -> io::Error {
         io::ErrorKind::InvalidData,
         format!("unsafe clone layout: {}", path.display()),
     )
+}
+
+/// Git writes `HEAD.lock` and renames it over `HEAD` (032-1440).
+#[test]
+fn a_file_that_git_replaces_at_that_moment_is_no_unsafe_layout() {
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::{Duration, Instant},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let (head, lock) = (tmp.path().join("HEAD"), tmp.path().join("HEAD.lock"));
+    let replace = |text: &str| {
+        fs::write(&lock, text).unwrap();
+        fs::rename(&lock, &head).unwrap();
+    };
+    replace("ref: refs/heads/a\n");
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let end = Instant::now() + Duration::from_secs(1);
+            while !done.load(Ordering::Relaxed) && Instant::now() < end {
+                replace("ref: refs/heads/a\n");
+                replace("ref: refs/heads/b\n");
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        let mut looks = 0;
+        let bad = loop {
+            if looks == 100_000 || done.load(Ordering::Relaxed) {
+                break None;
+            }
+            looks += 1;
+            match git::line(&head, Namespace::Live) {
+                Ok(line) if line.starts_with("ref: refs/heads/") => (),
+                other => break Some(other),
+            }
+        };
+        done.store(true, Ordering::Relaxed);
+        assert!(bad.is_none(), "look {looks}: {bad:?}");
+        assert!(looks > 100, "{looks}");
+    });
+}
+
+#[test]
+fn what_stands_there_after_a_look_without_a_link_meets_every_rule() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("HEAD");
+    // Pin the inode, so that no look depends on timing.
+    let held = create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let gone = held.metadata().unwrap();
+    assert_eq!(gone.nlink(), 0);
+    // The first two looks find no link, then what is at the path.
+    let after = || {
+        let mut looks = 0;
+        proven(
+            &path,
+            |m| Namespace::Live.safe_mode(m),
+            |path| {
+                looks += 1;
+                match looks {
+                    1 | 2 => Ok(gone.clone()),
+                    _ => fs::symlink_metadata(path),
+                }
+            },
+        )
+    };
+    let refused = |now: io::Result<()>| now.unwrap_err().kind() == io::ErrorKind::InvalidData;
+    assert_eq!(after().unwrap_err().kind(), io::ErrorKind::NotFound);
+    let file = create(&path).unwrap();
+    after().unwrap();
+    file.set_permissions(fs::Permissions::from_mode(0o602))
+        .unwrap();
+    assert!(refused(after()));
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .unwrap();
+    fs::hard_link(&path, tmp.path().join("second")).unwrap();
+    assert!(refused(after()));
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("second"), &path).unwrap();
+    assert!(refused(after()));
+
+    let mut looks = 0;
+    let never = proven(
+        &path,
+        |_| true,
+        |_| {
+            looks += 1;
+            Ok(gone.clone())
+        },
+    );
+    assert!(refused(never) && looks == 50, "{looks}");
 }
 
 #[test]
