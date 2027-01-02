@@ -101,7 +101,7 @@ fn who_asks_while_a_program_writes_waits_to_the_limit() {
         println!("{args:?}: {:?} {text}", began.elapsed());
         assert!((5..10).contains(&began.elapsed().as_secs()), "{text}");
         let why = match args[1] {
-            "--all" => "writes in data all the time",
+            "--all" => "a program writes in data",
             _ => "a.test.mjs",
         };
         assert!(text.contains(why), "{text}");
