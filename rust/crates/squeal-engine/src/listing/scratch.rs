@@ -175,7 +175,10 @@ impl Listing {
             let anew: HashSet<_> = strings(row, "made").map(Path::new).collect();
             let made = anew.iter().copied();
             let made: HashSet<_> = made.filter(|dir| !launch.used_there(dir)).collect();
-            if local && !loads && !random.is_empty() {
+            // Else the run can have seen what an earlier one left beside it, and the row
+            // does not say so.
+            let unshown = row.get("unshown").and_then(Value::as_bool) == Some(true);
+            if local && !loads && unshown && !random.is_empty() {
                 chance.insert(file.clone(), (random.clone(), anew.clone()));
             }
             let its = |p: &str, fixed: Option<&Path>| {
@@ -318,13 +321,13 @@ impl Listing {
             if top.is_none() && !verified {
                 continue;
             }
-            if verified || matches!(kind, Kind::Below { .. } | Kind::Made { .. }) {
+            // All that is left of it lies in that folder, so a later run finds none of it.
+            let new = (random.zip(top.as_deref())).is_some_and(|(all, top)| all.contains(top));
+            if new || verified || matches!(kind, Kind::Below { .. } | Kind::Made { .. }) {
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
             }
-            // All that is left of it lies in that folder, so a later run finds none of it.
-            let new = (random.zip(top.as_deref())).is_some_and(|(all, top)| all.contains(top));
             let may_stay = new || verified && matches!(entry, Entry::File(..));
             own.push((claim, top, verified, may_stay));
         }

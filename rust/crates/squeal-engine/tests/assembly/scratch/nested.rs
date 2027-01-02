@@ -47,12 +47,14 @@ fn an_earlier_look_at_the_numbered_directory_still_counts() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_load_is_not_proof_of_the_bytes_read() {
     nested(
-        "const d=fs.mkdtempSync('.tmp/gen-');fs.writeFileSync(d+'/f.cjs','module.exports=1');const {createRequire}=await import('node:module');if(createRequire(import.meta.url)('./'+d+'/f.cjs')!==1)throw Error('wrong');",
+        "const d='.tmp/nested';fs.writeFileSync(d+'/f.cjs','module.exports=1');const {createRequire}=await import('node:module');if(createRequire(import.meta.url)('./'+d+'/f.cjs')!==1)throw Error('wrong');",
         false,
     );
 }
 
 const START: &str = "fs.mkdirSync('.tmp/nested',{recursive:true});const d=fs.mkdtempSync('.tmp/nested/s-');const f=d+'/out';";
+const FIXED: &str =
+    "fs.mkdirSync('.tmp/nested/s',{recursive:true});const d='.tmp/nested/s';const f=d+'/out';";
 const PUT: &str = "fs.writeFileSync(f,'mine');";
 const READ: &str = "fs.readFileSync(f,'utf8');";
 
@@ -60,17 +62,18 @@ const READ: &str = "fs.readFileSync(f,'utf8');";
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn creation_alone_does_not_prove_a_read_or_erase_an_earlier_input() {
     let overwrite = r#"execFileSync('/bin/sh',['-c','printf other > "$1"','sh',f]);"#;
-    for (before, between) in [
-        ("", overwrite),
-        ("fs.existsSync(f);", ""),
-        ("fs.readdirSync('.tmp/nested');", ""),
+    for (start_with, before, between) in [
+        (FIXED, "", overwrite),
+        (FIXED, "fs.existsSync(f);", ""),
+        (START, "fs.readdirSync('.tmp/nested');", ""),
         (
+            START,
             "read('.tmp/nested/old','old');fs.writeFileSync('.tmp/nested/old','old');",
             "",
         ),
     ] {
         let t = Scratch::new("unproven");
-        let body = [START, before, PUT, between, READ, END].concat();
+        let body = [start_with, before, PUT, between, READ, END].concat();
         let mut e = start(&t, ".tmp/\n", &[], &[".tmp/nested/old"], &body);
         gives_up(&mut e, "inputs changed during 3 runs in a row");
         e.shutdown().unwrap();

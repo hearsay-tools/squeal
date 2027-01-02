@@ -237,8 +237,11 @@ folder that was not there, or it fails, and no later run gets the same name; nor
 one that holds the value of a `randomUUID` of this run. So such a folder needs neither
 1 nor 3 for itself: it may lie where no launch looked, and it may stay. Each folder
 above it that the run made needs both, since the next run finds that one. What the test
-lists beside it is an input like any other. Only of a local run that reports more than
-its loads.
+lists beside it is an input like any other. But the row leaves out a listing of a folder
+that the run also wrote: `mkdir -p out`, a folder from `mkdtemp` in it, and then the
+number of names in `out`, which the next run finds larger. So the row has to say
+`unshown`: there was no such listing above these names. Only of a local run that reports
+more than its loads.
 
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for

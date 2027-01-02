@@ -548,7 +548,7 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
 fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() {
     let t = Tree::new("by-chance", "tmp/\n", &["tmp/nested/old", "a"]);
     let launch = t.launch();
-    let of = |dir: &str, made: &[&str], random: bool| {
+    let of = |dir: &str, made: &[&str], random: bool, unshown: bool| {
         let (path, none) = (format!("{dir}/t-Ab/out"), format!("{dir}/t-Ab/none"));
         put(&t.root(), &path);
         let row = row("a", &[&none], &[dir], &[&path]);
@@ -556,7 +556,11 @@ fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() 
         let names = |all: &[&str]| all.iter().map(|&p| Value::from(p)).collect::<Vec<_>>();
         let named = format!("{dir}/t-Ab");
         fields.insert("made", names(made));
-        fields.insert("temporary", names(if random { &[&named] } else { &[] }));
+        let temporary = random.then_some(named.as_str());
+        fields.insert("temporary", names(temporary.as_slice()));
+        if unshown {
+            fields.insert("unshown", Value::from(true));
+        }
         let scratch = t.scratch(&launch, &[Value::Object(fields)]);
         let own = scratch.files.into_values().flatten();
         let mut own: Vec<_> = own.map(|(p, own)| (p, own.top, own.may_stay)).collect();
@@ -571,12 +575,21 @@ fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() 
             (false, top.to_owned(), stays),
         ]
     };
-    assert_eq!(of("tmp", &[], true), all("tmp/t-Ab", true));
-    assert_eq!(of("tmp/nested", &[], true), all("tmp/nested/t-Ab", true));
+    assert_eq!(of("tmp", &[], true, true), all("tmp/t-Ab", true));
+    assert_eq!(
+        of("tmp/nested", &[], true, true),
+        all("tmp/nested/t-Ab", true)
+    );
+    // The run may have listed the folder that it is in.
+    assert_eq!(of("tmp/nested", &[], true, false), []);
+    assert_eq!(of("tmp", &[], true, false), all("tmp/t-Ab", false));
     // The name alone says nothing, nor does it of a folder that is new as well.
-    assert_eq!(of("tmp/nested", &[], false), []);
-    assert_eq!(of("tmp/nested/new", &["tmp/nested/new"], true), []);
-    assert_eq!(of("tmp/new", &["tmp/new"], true), all("tmp/new", false));
+    assert_eq!(of("tmp/nested", &[], false, true), []);
+    assert_eq!(of("tmp/nested/new", &["tmp/nested/new"], true, true), []);
+    assert_eq!(
+        of("tmp/new", &["tmp/new"], true, true),
+        all("tmp/new", false)
+    );
 }
 
 /// 032-1220. Of a run on another machine only a random part says who made a name.
