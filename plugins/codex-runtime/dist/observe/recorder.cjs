@@ -107,6 +107,7 @@ const KINDS = [
   "b",
   "a",
   "o",
+  "p",
   "v",
   "y",
   "x",
@@ -301,6 +302,7 @@ function install(settings) {
         b: new Set(),
         a: new Set(),
         o: new Set(),
+        p: new Set(),
         v: new Set(),
         y: new Set(),
         x: new Set(),
@@ -313,6 +315,12 @@ function install(settings) {
         told: new Set(),
         anew: new Set(),
         shown: new Set(),
+        mine: new Set(),
+        around: new Set(),
+        met: new Set(),
+        looks: [],
+        linked: false,
+        loose: false,
       };
       seen.set(file, known);
     }
@@ -368,9 +376,9 @@ function install(settings) {
 
   /** Adds `abs` under `file`; false when it was already there. */
   const add = (file, kind, abs) => {
-    if (abs === top && kind !== "l" && kind !== "r") return false;
+    if (abs === top && !"lrp".includes(kind)) return false;
     const known = knownOf(file);
-    if (!"vyx".includes(kind)) {
+    if (!"pvyx".includes(kind)) {
       const nested = proving !== null && isWithin(proving.abs, abs);
       if (kind !== "w") {
         if (!nested || proving.kind !== "remove") known.cleared.delete(abs);
@@ -399,11 +407,83 @@ function install(settings) {
       pending.set(file, sets);
     }
     sets[kind].push(abs);
+    if (kind === "n") owns(file, known, abs);
     if (!scheduled) {
       scheduled = true;
       realSetImmediate(flush).unref();
     }
     return true;
+  };
+
+  /*
+   * 032-1424. The next run finds a folder with a made-up name that this one leaves, and it does the
+   * same as this one until a call tells it of that. So a run whose calls can tell it nothing may
+   * leave the folder. `meets` gets each call that is not known to be harmless. `p` says that one of
+   * them could tell: it looked at a folder that holds such a name (`around`), or made, wrote, moved
+   * or linked anything outside such a folder (`loose`). That can hold the name, and the next run may
+   * read it first. Names are compared as on a disk that takes `Out` for `out`.
+   */
+  const isIn = (names, abs) => {
+    for (const up of folders(abs)) if (names.has(up.toLowerCase())) return true;
+    return false;
+  };
+  const realOf = (abs) => {
+    try {
+      const real = realpath(abs);
+      const isInside = `${real}${path.sep}`.startsWith(realRoot);
+      return isInside ? path.join(top, real.slice(realRoot.length)) : real;
+    } catch {
+      return null;
+    }
+  };
+  /** Does `abs` lie in a folder with a made-up name, and no link there leads out of it? */
+  const isMine = (file, known, abs) => {
+    const random = randomPart(file, abs, root.length);
+    if (random !== null) known.mine.add(random.toLowerCase());
+    if (!isIn(known.mine, abs)) return false;
+    if (!known.linked) return true;
+    let up = abs;
+    try {
+      while (!lstatSync(up, { throwIfNoEntry: false })) {
+        if (known.mine.has(up.toLowerCase())) return true;
+        up = path.dirname(up);
+      }
+    } catch {
+      return false;
+    }
+    // A link to nothing has none: who writes there writes somewhere else.
+    const real = realOf(up);
+    return real !== null && isIn(known.mine, real);
+  };
+  const judge = (file, known) => {
+    if (known.around.size === 0) return;
+    // Only now, as most tests make no such name: where each look led to.
+    for (const abs of known.looks.splice(0)) {
+      known.met.add(abs.toLowerCase());
+      known.met.add((realOf(abs) ?? abs).toLowerCase());
+    }
+    if (known.loose || [...known.around].some((dir) => known.met.has(dir))) add(file, "p", top);
+  };
+  const owns = (file, known, abs) => {
+    const isNested = isIn(known.mine, path.dirname(abs));
+    known.mine.add(abs.toLowerCase());
+    if (isNested) return;
+    for (const up of folders(path.dirname(abs))) known.around.add(up.toLowerCase());
+    judge(file, known);
+  };
+  const meets = (abs = top, changes = true, isNodes = () => false) => {
+    const file = current();
+    if (typeof file !== "string") return;
+    const known = knownOf(file);
+    if (known.loose || (!changes && known.met.has(abs)) || isNodes()) return;
+    if (changes === "links") known.linked = true;
+    if (isMine(file, known, abs)) return;
+    if (changes || isIn(known.mine, abs)) known.loose = true;
+    else {
+      known.met.add(abs);
+      known.looks.push(abs);
+    }
+    judge(file, known);
   };
 
   const isThere = (abs) => {
@@ -817,12 +897,14 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, removed, making, tells, plain, calls });
+  wrapFs({ scoped, record, proof, removed, making, tells, meets, plain, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
     if (typeof file === "string") {
       branched.add(file);
+      // So nobody knows what it looked at.
+      add(file, "p", top);
       seen.get(file)?.own.clear();
       const known = seen.get(file);
       for (const path of known ? [...known.v, ...known.wrote] : []) add(file, "x", path);

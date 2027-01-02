@@ -63,8 +63,12 @@ impl WorktreeEngine {
 
     /// Whether one of these files, at the key its reader saw, is still queued
     /// or running at `revision` (032-642). A result leaves neither before it
-    /// is stored. A group's file that waits for its moment holds no one, and
+    /// is stored. One with a result holds until its walk is made here
+    /// (032-1425). A group's file that waits for its moment holds no one, and
     /// a sleeping remote runs nothing: a full look has to see it and wake it.
+    /// With `ANY_KEY` its reader saw that somebody wrote in a folder that it
+    /// lists, and it is held until it has a result after that, whatever is edited
+    /// meanwhile (032-1394).
     /// `None` while the inventory is not ready, as during the look after a
     /// run: nobody can prove a verdict yet, but soon.
     pub fn holding(&self, revision: i64, files: &[(TestFileRef, String)]) -> Option<bool> {
@@ -78,16 +82,21 @@ impl WorktreeEngine {
         let held = !control.quiet
             && !control.conflict
             && control.hold_until.is_none()
-            && control.revision == revision
             && files.iter().any(|(file, key)| {
                 let Some(id) = self.inventory.id(&self.ledger, file) else {
                     return false;
                 };
-                self.inventory.key(&self.ledger, file) == key.as_str()
+                let any = key == crate::ANY_KEY;
+                if any && self.awaited_folder(file).is_some() {
+                    return true;
+                }
+                let same = || self.inventory.key(&self.ledger, file) == key.as_str();
+                (any || control.revision == revision && same())
                     && !self.scheduler.looks_again(id)
                     && match self.scheduler.state(id) {
                         Some((_, Phase::Queued)) => !self.scheduler.awaits_moment(id),
                         Some((_, Phase::Running(_))) => true,
+                        Some((_, Phase::Settled)) => self.has_unconfirmed(file),
                         _ => false,
                     }
             });
@@ -182,6 +191,11 @@ impl WorktreeEngine {
                         .await_result(id, self.inventory.key(&self.ledger, file));
                     continue;
                 }
+            }
+            // None of its runs counts now, and each would put off the end of that.
+            // Who asks looks on, and asks again once the folder can be listed.
+            if self.lists_hidden(file) {
+                continue;
             }
             if forced
                 || self

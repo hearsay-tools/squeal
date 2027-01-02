@@ -556,6 +556,13 @@ export interface ObservedInputs {
    */
   readonly temporary?: readonly RelativePath[];
   /**
+   * Row 032-1424: with `temporary`, that the next run can learn nothing of such a folder that this
+   * one leaves. Each call of this run was one that says nothing of the names beside it, and the run
+   * wrote, moved or linked nothing elsewhere that can hold its name. It started no process and no
+   * thread. Absent, nobody knows.
+   */
+  readonly unshown?: true;
+  /**
    * Row 032-1308: of `written`, the folders that a `mkdir` of the test's own process made and
    * that nothing had where the run took place, by any name, unless another test file of the
    * run used one too. What is below one is the run's own. Another run can find the same name

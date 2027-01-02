@@ -15,6 +15,9 @@ pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
         heartbeat: reply.and_then(|r| r["heartbeat"].as_i64()),
         queue: reply.map_or(Queue::Untold, Queue::of),
         busy: false,
+        // A daemon that answers leaves it out when there is none.
+        unconfirmed: reply.map(|r| super::n(&r["unconfirmed"])),
+        unlisted: reply.is_some_and(|r| r["total"] == 0i64),
     }
 }
 

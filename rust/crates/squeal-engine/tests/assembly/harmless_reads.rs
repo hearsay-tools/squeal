@@ -25,9 +25,10 @@ const d=fs.mkdtempSync('DIR/x-');fs.writeFileSync(d+'/f','1');read(d+'/f','1');f
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_folder_that_the_run_makes_removes_or_lists_stays_a_change() {
-    // It stays, and the test reads it back.
+    // It stays, and a program can have looked for the last one (`scratch/stays.rs`).
     let t = Scratch::new("harmless-made");
-    let body = "const d=fs.mkdtempSync('made-');if(!fs.existsSync(d))throw Error('no folder');";
+    let body = "const d=fs.mkdtempSync('made-');if(!fs.existsSync(d))throw Error('no folder');\
+execFileSync('/bin/ls',['.']);";
     let mut e = start(&t, "made-*/\n", &[], &[], body);
     gives_up(
         &mut e,

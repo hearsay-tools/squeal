@@ -429,3 +429,22 @@ fn a_wait_for_a_source_hears_the_next_try_of_a_failed_runner() {
     assert!(!awaits(true, true, "source"));
     assert!(!awaits(false, false, "source"));
 }
+
+/// 032-1425: a list that was confirmed is in doubt again when another one differs.
+/// What the first answer says of each file must not pass with the second then.
+#[test]
+fn an_import_list_that_gets_unconfirmed_meanwhile_ends_the_proof() {
+    let seen = |open: i64, taken: i64| match open {
+        0 => object! {"revision"=>1i64},
+        _ => object! {"revision"=>1i64,"unconfirmed"=>open,"walksTaken"=>taken},
+    };
+    // Nothing open, or only fewer than before.
+    assert!(same_lists(&seen(0, 0), &seen(0, 0)));
+    assert!(same_lists(&seen(3, 7), &seen(3, 7)));
+    assert!(same_lists(&seen(3, 7), &seen(1, 7)));
+    assert!(same_lists(&seen(3, 7), &seen(0, 0)));
+    // The first answer knew of none, or as many are open and not the same ones.
+    assert!(!same_lists(&seen(0, 0), &seen(3, 7)));
+    assert!(!same_lists(&seen(3, 7), &seen(3, 9)));
+    assert!(!same_lists(&seen(3, 7), &seen(1, 9)));
+}

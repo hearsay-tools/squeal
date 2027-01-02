@@ -34,7 +34,11 @@ are of the whole worktree, so beside many tests each result of another file move
 them. `own_proof.rs` (032-1395) then proves the named test files alone: the daemon
 compares the tree with the disk and says key and verdict of each, and the store's
 rows, holds and revision are read once more. It asks only if nothing else is in
-the way, not twice about the same rows, and for 500 ms in all. Sources and folders have no such proof: their set would need one too.
+the way, not twice about the same rows, and in rounds of 500 ms with a pause of three
+rounds after each. A round that one comparison fills is twice as long the next time.
+Many waits share a comparison (the daemon's `drive/shared_look.rs`): it answers those
+that asked before it began. So a wait can stand behind one of others, and an answer
+may take two rounds.
 `selection` uses exact
 project/path pairs, and `walks` reads the frozen closures and compressed walks
 when the daemon cannot name a source's readers unambiguously. The daemon names
@@ -160,6 +164,40 @@ daemon that listens.
   command reads the field. Stable has no such rule: its first listing takes
   longer than a fetch from a local remote, and with a slower one it answers
   "unknown" too.
+- 032-1425: a daemon that starts takes each test file's import list from the store
+  and looks up its results at once. Its own runner confirms the lists afterwards.
+  Until then such a result can be one of other imports. The observation has
+  `unconfirmed`, their number, and a phase row has the flag of its file. Only
+  while the number is above 0 a named wait, or a named status, reads the phase
+  pages for this. A selected file that is current and not confirmed is pending
+  (`Phase::Confirms`), without a verdict. A failure that a hook has told stays.
+  Nothing asks for a run of such a file: it has its result. The question
+  between two full looks holds for it, and the daemon confirms the lists of
+  those files first. So the wait ends with the next look after its own list.
+  `own_proof` refuses such a file too, or a busy worktree would bring the early
+  pass back. A source that no list holds stays `pending-discovery` until all
+  lists are confirmed. With readers it waits for theirs only, and the answer is
+  `complete: false` while others are open: one of those can read it as well.
+  A wait without a name does not hold: confirming is no edit, and it would
+  last as long as the runner needs for the whole project. So its answer is no
+  pass while lists are open: right after `known failures 0` it says how many
+  files are not confirmed, that a failure may still come, and which command
+  waits for one file. Its JSON has `wait.complete: false` and
+  `unconfirmedImports`. Plain status and the hooks use the same words
+  (`unconfirmed_text` in squeal-text), and none of them says "current" then.
+  Before its first listing since the start the daemon knows of no file at all
+  (`total` is 0). Then that is the number of all current results but those of
+  node:test: Squeal makes their lists itself, and the start compared them (032-1051).
+  If the daemon did not say the number before the limit, or is too busy to say it,
+  that is not "none" (`Daemon.unconfirmed` is None): the answer has the same shape,
+  with the number of results that can be open, `unconfirmedUntold: true`, and a
+  sentence that says so. `--wait=0` never gets a report, so it always ends like that.
+  A list that never comes ends at the limit, without a verdict and with exit 3.
+  Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
+  A confirmed list can turn back (032-1413): one that is another here puts all
+  that an earlier daemon had confirmed in doubt. So beside the number each answer
+  has `walksTaken`, which moves with each file that gets unconfirmed. If it moved
+  between the first answer and the proof, that look proved nothing (`same_lists`).
 - The legacy daemon row is absent. A pinned checkpoint supplies the heartbeat before
   snapshot assembly. Plain pathless status probes once without refreshing,
   waking or registering; absent a checkpoint it uses the legacy presence
@@ -248,6 +286,14 @@ daemon that listens.
   ordinary looks between them buy no other. A new failure's second run is
   told soon too. A daemon that says ready while no look can prove anything,
   as while a failed runner starts again, costs no more than that.
+- The dormant wake (032-1439): the daemon can note that its remote sleeps
+  after the wait has looked for that, also after the short first probe. The
+  next refresh has the whole wait, and the daemon lists nothing until it is
+  woken. So `Live::waking` reads the stored note beside that one call and
+  wakes the remote once. Not by more refreshes: each starts the listing over.
+  The wake keeps its whole deadline, or a slow daemon could drop it. The answer
+  does not wait for the daemon's word for it. Without that word, and with a
+  remote that the store still calls dormant, one more refresh proves the answer.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
@@ -454,3 +500,12 @@ daemon that listens.
   keys and does not update cache usage. Setup without installed Vitest/Jest
   dependencies reports a skip, not a validation verdict. `--no-warmup` never
   enters this code.
+
+**A folder in which somebody writes** (032-1394). A test that lists it rests or has no
+key until it stands still, so it is neither queued nor running. Its row then names the
+folder, `awaitsFolder`. It is `Phase::Folder`, and the wait goes on to its deadline. The
+files that do so when the wait begins are asked about too (`behind_folders`), or nobody
+would move them up later. While the folder is not hidden such a file has a key, so the wait
+asks for one run of it, as for any other that rests. `run` has the same rule in `selection/follow.rs`, `run --all` in
+the daemon's checkpoint. Only `run --wait` without a number gives up, after half a minute in which
+nothing else was left to wait for.

@@ -21,7 +21,7 @@ use squeal_json::{Value, object};
 use squeal_store::repos::TestFileRef;
 use std::os::fd::BorrowedFd;
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub struct Session {
     client: Client,
@@ -55,6 +55,11 @@ impl Session {
     /// Verified handshake. Use `host`, not the test project's runnerVersion, for D14.
     pub fn started(&self) -> &HostStarted {
         self.client.started()
+    }
+
+    /// See `Client::began`.
+    pub fn began(&self) -> SystemTime {
+        self.client.began()
     }
 
     pub fn lost(&self) -> Option<&ClientError> {

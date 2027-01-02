@@ -2,7 +2,7 @@
 //! made, with a real Vitest and an installation as pnpm makes it.
 use super::*;
 use squeal_engine::{
-    assembly::{WalkPrint, WalkScope, WalkStore},
+    assembly::{WalkMark, WalkPrint, WalkScope, WalkStore},
     outcomes::Decision,
 };
 use squeal_store::repos::TestFileRef;
@@ -10,9 +10,14 @@ use squeal_wire::runner::Closure;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io,
+    path::Path,
     sync::{Arc, Mutex},
 };
 
+#[path = "shared_walks/late.rs"]
+mod late;
+#[path = "shared_walks/marks.rs"]
+mod marks;
 #[path = "pnpm.rs"]
 mod pnpm;
 
@@ -70,6 +75,7 @@ struct Store {
     rows: Mutex<Vec<Row>>,
     /// Called at each read, before it answers.
     read: Mutex<Option<Box<dyn FnMut() + Send>>>,
+    marks: Mutex<HashMap<PathBuf, HashSet<WalkMark>>>,
 }
 impl WalkStore for Store {
     fn is_empty(&self) -> bool {
@@ -97,6 +103,15 @@ impl WalkStore for Store {
         self.rows.lock().unwrap().extend(new);
         Ok(())
     }
+    fn marks(&self, root: &Path) -> HashSet<WalkMark> {
+        let all = self.marks.lock().unwrap();
+        all.get(root).cloned().unwrap_or_default()
+    }
+    fn mark(&self, root: &Path, new: &[WalkMark]) -> io::Result<()> {
+        let mut all = self.marks.lock().unwrap();
+        all.entry(root.into()).or_default().extend(new);
+        Ok(())
+    }
 }
 
 /// What an engine says of its walks.
@@ -120,6 +135,8 @@ fn start(t: &Scratch, store: Option<&Arc<Store>>) -> (WorktreeEngine, Said) {
     start_with(t.reg(), store)
 }
 fn start_with(mut reg: Registration, store: Option<&Arc<Store>>) -> (WorktreeEngine, Said) {
+    // A runner that starts beside the last write of a file marks nothing.
+    std::thread::sleep(Duration::from_millis(100));
     let said = Said::default();
     let log = said.0.clone();
     reg.log_host = Arc::new(move |line| {
@@ -489,11 +506,12 @@ fn an_import_that_led_nowhere_is_looked_for() {
 }
 
 /// Resolves by a file that no key and no print holds: the filter does not see a
-/// plugin that changes another one when the settings are read.
+/// plugin that changes another one when the settings are read. It has the name of
+/// a plugin whose code was read, or none of its walks would be remembered.
 const HIDDEN: &str = "import {existsSync,readFileSync} from 'node:fs';
  const at=import.meta.dirname;
  export default {resolve:{alias:{'~':at+'/src'}},
-  plugins:[{name:'late',configResolved(c){
+  plugins:[{name:'vite:react-refresh',configResolved(c){
    const alias=c.plugins.find(p=>p.name==='alias'),old=alias.resolveId;
    const next=old?.handler??old;
    alias.resolveId=async function(id,...rest){

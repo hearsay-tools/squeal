@@ -9,6 +9,7 @@ mod missing;
 mod recorded;
 pub(crate) use leads::{Inside, Leads, Loaded, Place, within};
 pub use recorded::Folders;
+mod restless;
 mod scratch;
 mod settled;
 mod split;
@@ -101,6 +102,9 @@ pub struct Listing {
     views: views::Views,
     views_at: i64,
     trees: trees::Trees,
+    restless: restless::Restless,
+    /// See `set_frees`.
+    frees: bool,
     declared: declared::Declared,
     /// See `Root::moving`.
     moving: bool,
@@ -343,6 +347,8 @@ impl Listing {
             views: views::Views::new(),
             views_at: 0,
             trees: trees::Trees::default(),
+            restless: Default::default(),
+            frees: false,
             declared: Default::default(),
             moving: false,
             threads: 1,
@@ -432,6 +438,7 @@ impl Listing {
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
         let mut root = Root::open(&self.repo.root)?;
         root.moving = self.moving;
+        root.restless = self.restless_now(&root, ledger)?;
         let mut walk = inspect::Walk::default();
         let mut missing = missing::Parents::default();
         let selection =
@@ -619,7 +626,7 @@ impl Listing {
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
         let pinned =
             (hints.lost.is_none() && !watch.needs_rearm() && root.trusts_times()).then_some(&walk);
-        let mut observed = self.observe_views(threads, &root, ledger, &revision, pinned)?;
+        let mut observed = self.observe_views(threads, &root, ledger, &revision, pinned, now)?;
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
@@ -639,23 +646,19 @@ impl Listing {
             .collect();
         let excluded = &names.opaque;
         let listed = self.listed(&observed.views);
-        let spec = if hints.lost.is_none()
-            && !watch.needs_rearm()
-            && (synced.as_ref()).is_some_and(|s| s.matches(self, ledger, excluded, &rules, &listed))
-        {
-            None
-        } else {
-            let spec = self.spec(ledger, excluded, &rules, &listed)?;
-            *synced = Some(Synced::new(self, ledger, excluded, &rules, listed));
-            Some(spec)
-        };
+        let same = hints.lost.is_none() && !watch.needs_rearm();
+        let synced_still =
+            (synced.as_mut()).filter(|s| same && s.matches(self, ledger, &rules, &listed));
         walk.verify(threads, &root)?;
         inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
         if let Some(told) = told {
             told.verify(watch)?;
         }
-        if let Some(spec) = spec {
+        let hidden = |name: &Path| self.is_hidden_in(ledger, name);
+        if !synced_still.is_some_and(|s| s.follow(watch, excluded, hidden)) {
+            let spec = self.spec(ledger, excluded, &rules, &listed)?;
+            *synced = Some(Synced::new(self, ledger, excluded, &rules, listed));
             watch.update(spec)?;
         }
         let changed = revision.changes().iter().map(|c| c.path);

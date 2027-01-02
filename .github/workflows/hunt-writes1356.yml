@@ -7,7 +7,7 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
-  LINE: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
+  LINE: dc9967dbb62fe6bdc0ca66b60716fb21620a9b8f
 jobs:
   say:
     runs-on: ubuntu-24.04

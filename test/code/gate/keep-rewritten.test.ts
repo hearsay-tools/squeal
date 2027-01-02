@@ -36,6 +36,7 @@ describe("squeal code keeps no file whose run replaced a tracked file it read wi
         const entry: RecordedFile = {
           paths: new Set([abs]),
           listed: new Set(),
+          shown: new Set(),
           recursive: new Set(),
           written: new Set([abs]),
           direct: new Set(),

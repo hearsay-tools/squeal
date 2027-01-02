@@ -176,6 +176,7 @@ function wrapChildren(api) {
   const spawn = proto.spawn;
   proto.spawn = function (options) {
     try {
+      api.current();
       if (options && Array.isArray(options.envPairs)) {
         const env = {};
         for (const pair of options.envPairs) {
@@ -202,6 +203,7 @@ function wrapChildren(api) {
     const wrapped = function (...args) {
       let call = args;
       try {
+        api.current();
         const at = optionsAt(name, args);
         const options = at === -1 ? undefined : args[at];
         // Node's own `options.env || process.env`; any other env passes through

@@ -61,6 +61,17 @@ impl Aliases {
     }
 }
 
+/// Of the same settings. The one list among them names the plugins of the project
+/// that can have put another resolver into one of Vite (032-1413).
+pub(super) fn is_doubted(settings: &str) -> bool {
+    match squeal_json::parse(settings) {
+        Ok(Value::Array(parts)) => parts
+            .iter()
+            .any(|p| matches!(p, Value::Array(names) if !names.is_empty())),
+        _ => true,
+    }
+}
+
 fn aliases(settings: &Value) -> Option<Vec<Alias>> {
     let Value::Array(parts) = settings else {
         return None;

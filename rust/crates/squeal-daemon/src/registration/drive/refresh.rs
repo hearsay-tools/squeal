@@ -15,7 +15,8 @@ impl Driver {
         // Even a comparison that finishes on its first turn is activity.
         self.settled = None;
         let call = &refresh.call;
-        if Instant::now() >= call.deadline {
+        let until = self.until(refresh);
+        if Instant::now() >= until {
             // Abandonment can withdraw a queued producer refusal. Drive its
             // reconciliation immediately, without extending the caller budget.
             j.engine_mut().abandon_confirmation();
@@ -140,13 +141,17 @@ impl Driver {
             Command::Fresh { compare: false, .. } | Command::Confirm { compare: false, .. }
         ) && (c.ready || c.standing == Standing::Yes)
             && (!c.quiet || asleep(j.engine()));
+        if self.gathers && refresh.began.get().is_none() && matches!(call.command, Command::Last) {
+            return Ok(true);
+        }
         if (refresh.compares() || refresh.try_confirm) && !as_published {
             let began = Instant::now();
+            refresh.began.set(refresh.began.get().or(Some(began)));
             let (e, at) = (j.engine_mut(), epoch()?);
             let result = if named {
                 e.poll_confirm_named(at, call.deadline)
             } else {
-                e.poll_confirm_inputs(at, call.deadline)
+                e.poll_confirm_inputs(at, until)
             };
             match &result {
                 Ok(None) => (),
@@ -213,10 +218,10 @@ impl Driver {
             let _ = reply.try_send(result.map(Response::Queued));
             return Ok(true);
         }
-        let mut snapshot = self.snapshot(j.engine(), pool, call);
-        if let (Command::Last, Response::Projected(s)) = (&call.command, &mut snapshot) {
-            s.detail = analysis.named(&j.engine().standing_view(None), &call.names);
+        if matches!(call.command, Command::Last) {
+            return self.finish_last(j, pool, mail, analysis);
         }
+        let mut snapshot = self.snapshot(j.engine(), pool, call);
         if let (Command::Rest, Response::Projected(s)) = (&call.command, &mut snapshot) {
             s.observation.rest = j.engine_mut().rest_compared();
             if s.observation.rest.is_none() {
@@ -268,7 +273,7 @@ impl Driver {
         Ok(false)
     }
 
-    fn refuse_comparison(&mut self, j: &mut Journal) {
+    pub(super) fn refuse_comparison(&mut self, j: &mut Journal) {
         if let Some(refresh) = self.refresh.take_if(|r| r.compares()) {
             j.engine_mut().abandon_confirmation();
             let _ = refresh

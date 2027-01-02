@@ -31,6 +31,11 @@ pub struct Evidence {
     pub ready: bool,
     pub quiet: bool,
     pub refining: bool,
+    /// `Control::unconfirmed`. Compared by `same`, as a list can open again: a
+    /// message that says how many are open has to be of this moment.
+    pub unconfirmed: usize,
+    /// Which of `files` are such, in order. Compared too.
+    pub open: Vec<usize>,
     pub omitted: Option<usize>,
     /// `StatusView::filters_from`.
     pub filters_from: Vec<(String, String)>,
@@ -73,6 +78,8 @@ impl Evidence {
             ready: false,
             quiet: false,
             refining: false,
+            unconfirmed: 0,
+            open: vec![],
             fresh: false,
             omitted: None,
             filters_from: vec![],
@@ -416,6 +423,8 @@ fn select(
     // Match test_file_keys ORDER BY project, path. FileId order belongs to status only.
     rows.sort_unstable_by_key(|r| (r.file.project, r.file.path));
     let looks_again = rows.iter().any(|r| r.file.looks_again);
+    let open = rows.iter().enumerate().filter(|(_, r)| r.file.unconfirmed);
+    let open = open.map(|(i, _)| i).collect();
     let files = rows
         .into_iter()
         .map(|row| {
@@ -449,6 +458,8 @@ fn select(
         ready: c.ready,
         quiet: c.quiet,
         refining,
+        unconfirmed: c.unconfirmed,
+        open,
         fresh,
         omitted,
         filters_from: view.filters_from(),

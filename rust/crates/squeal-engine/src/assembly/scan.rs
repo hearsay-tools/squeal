@@ -471,7 +471,7 @@ impl Scan {
                     // After an edit of a few files the runner is asked at once.
                     let many = files.len() >= window::WINDOW || files.len() == self.files.len();
                     let many = many && !first;
-                    match many.then(|| walks.ask(&envs, files)).flatten() {
+                    match many.then(|| walks.ask(host, &envs, files)).flatten() {
                         Some(stored) => Call::Stored(stored),
                         None => Call::Closures,
                     }

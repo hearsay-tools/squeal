@@ -42,6 +42,7 @@ mod quiet;
 mod raised;
 mod remote;
 mod rest;
+mod restless;
 pub use rest::Rest;
 mod run;
 pub use remote::heals;
@@ -52,7 +53,7 @@ mod second;
 mod seldom;
 mod shared_walks;
 pub use second::Asked;
-pub use shared_walks::{WalkPrint, WalkScope, WalkStore};
+pub use shared_walks::{WalkMark, WalkPrint, WalkScope, WalkStore};
 mod slots;
 pub use slots::GroupSlot;
 mod standing;
@@ -365,6 +366,9 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
+    /// The runs that began or went on since the last look (032-1394).
+    ran: HashSet<squeal_scheduler::RunId>,
+    rustles: restless::Rustles,
     seldom: seldom::Seldom,
     gather: gather::Gather,
     /// Files that somebody waits for by name (`raised.rs`).
@@ -547,6 +551,8 @@ impl WorktreeEngine {
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
+            ran: Default::default(),
+            rustles: Default::default(),
             seldom: Default::default(),
             gather: Default::default(),
             raised: vec![],
@@ -565,6 +571,7 @@ impl WorktreeEngine {
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
     }
+    /// Somebody asks, and wants all that is there now.
     pub fn reconcile(&mut self) {
         self.start_over();
         self.watch.request_reconcile();

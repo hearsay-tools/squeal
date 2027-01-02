@@ -1,5 +1,5 @@
 // A long-used store of Squeal's own repository, 2,950 test files: `node used.mjs <arm> <install> used <files> <out.json>`.
-// The project, its packages and its CI results are in $D17_PROJECT and $D17_RESULTS (d17-table.yml).
+// The project, its packages and its CI results are in $D17_PROJECT and $D17_RESULTS (results.sh, d17-table.yml).
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -9,9 +9,10 @@ import { now, sleep } from "../runners/side.mjs";
 import { Kit, said, seconds } from "./kit.mjs";
 
 const [arm, install, lane, count, out] = process.argv.slice(2);
-const { D17_PROJECT: source, D17_RESULTS: results } = process.env;
+const { D17_PROJECT: source, D17_RESULTS: results, D17_COMMIT: commit } = process.env;
 const kit = new Kit({ arm, install, lane, out, total: Number(count) });
 const { side, meter, first, second } = kit;
+kit.record.commit = commit;
 const state = join(first, ".git/squeal");
 const MODULE = "src/d17-probe.ts";
 const TEST = "test/d17-probe.test.ts";
@@ -97,16 +98,18 @@ async function hooks() {
 
 setUp();
 await kit.measure(async () => {
-  const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
-  kit.cell("import of the CI results", taken.ms / 1000);
-  if (taken.code !== 0) kit.wrong("import", taken.text);
   const began = now();
   await side.squeal(["start"], { cwd: first });
   if (!(await listed(first, "first start"))) return;
-  kit.cell("first start until all test files are listed", seconds(began));
+  kit.cell("first start of an empty store until all test files are listed", seconds(began));
   await sleep(15_000);
   await side.squeal(["stop"], { cwd: first });
   await sleep(3000);
+  // Before a first start an import cannot fit CI's results to the worktree (032-1427).
+  const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
+  kit.cell("import of the CI results after the first listing", taken.ms / 1000);
+  if (taken.code !== 0) kit.wrong("import", taken.text);
+  kit.note(taken.text);
   const plant = join(import.meta.dirname, "plant.py");
   kit.note(execFileSync("python3", [plant, results, state], { encoding: "utf8" }));
   const again = now();
@@ -116,6 +119,7 @@ await kit.measure(async () => {
   await edit(first, "first edit right after a start, until its result", true, TEST);
   kit.cell("start of the long-used store until the first edit's result", seconds(again));
   await edit(first, "its repair", false, TEST);
+  kit.note(`after the first edit ${JSON.stringify(await side.counts(first))}`);
   await sleep(20_000);
   for (let n = 0; n < 8; n++) {
     const named = n % 4 < 2;

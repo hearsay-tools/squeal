@@ -59,9 +59,13 @@ impl Still {
     /// wait may have to ask for it. A look that proved nothing, as beside the
     /// save of another run, asks about such files too: they can have their
     /// results, and the daemon says when a look can prove them (032-1034).
+    ///
+    /// A file whose import list is not confirmed holds the wait beside such a file
+    /// too, and only this question makes the daemon read its list first (032-1425).
     pub fn of(selected: &Selection, proved: bool) -> Option<Self> {
         let revision = selected.files.first()?.row.revision;
         let (mut queued, mut running) = (vec![], vec![]);
+        let (mut lists, mut open) = (vec![], false);
         for f in &selected.files {
             match (f.state, f.live) {
                 (state, live) if !proved && state != Validity::Pending => {
@@ -70,17 +74,26 @@ impl Still {
                     }
                 }
                 (Validity::Current, _) | (_, Some(phases::Phase::Awaits)) => (),
+                // It gets its key and its run once nobody writes there (032-1394).
+                (Validity::Pending, Some(phases::Phase::Folder(_))) => {
+                    running.push((f.row.test_file.clone(), squeal_engine::ANY_KEY.into()));
+                }
                 (Validity::Pending, live) => {
                     let file = (f.row.test_file.clone(), f.row.key.clone()?);
                     match live {
                         Some(phases::Phase::Queued) => queued.push(file),
+                        Some(phases::Phase::Confirms) => lists.push(file),
                         _ => running.push(file),
                     }
                 }
-                _ => return None,
+                _ => open = true,
             }
         }
-        let mut files = spread(queued, FILES);
+        if open {
+            (queued, running) = (vec![], vec![]);
+        }
+        let mut files = spread(lists, FILES);
+        files.extend(spread(queued, FILES - files.len()));
         files.extend(spread(running, FILES - files.len()));
         (!files.is_empty()).then(|| Self {
             revision,

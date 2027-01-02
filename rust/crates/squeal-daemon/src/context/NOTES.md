@@ -320,3 +320,13 @@ and actual H decisions. Process and launcher comparisons are later work.
 - An install that a look finds whole for a moment and then incomplete again is
   told twice. Measured with an in-place install of 20 s and five edits in it:
   once. Without an edit nobody lists meanwhile, and nothing is told.
+
+## Import lists that are still open (032-1425)
+
+Right after a start the engine has results by import lists that its runner has not
+confirmed. Only a live proof knows their number (`Evidence::unconfirmed`). `project`
+puts it into the live header as `unconfirmedImports`, the counts line then says that a
+failure may still come, and `confirm` leaves it out of its comparison with the seed.
+`Evidence::open` names the files: a test command is not denied for one of those. The
+guards compare both fields (`Evidence::same`): a list that opens again, or gets
+confirmed, makes the cut another one, and the proof is taken again.
