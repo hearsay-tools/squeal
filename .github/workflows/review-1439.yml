@@ -1,7 +1,7 @@
-name: Review 1439 startup
+name: Review 1439 relay
 on:
   push:
-    branches: [probe/review-1439-compare]
+    branches: [probe/review-1439-relay]
 permissions:
   contents: read
 env:
@@ -28,7 +28,7 @@ jobs:
       - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
-      - name: Build
+      - name: Fixtures
         run: |
           test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
           echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
@@ -40,26 +40,69 @@ jobs:
           git diff --exit-code
           cd rust
           rustup toolchain install
-          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run
-      - name: Pinned
-        run: |
-          cd rust
-          t=$(find target/debug -name 'cli-*' -executable -type f | head -1)
-          "$t" --list | grep 'moved_node::the_same_program'
-          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-          for i in $(seq 1 18); do
-            echo "ROUND $i"
-            taskset -c "$cpu" "$t" --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program || echo "problem $i"
-          done
-      - name: Groups
-        if: matrix.sha == '792d97724e667801eadde74078552bab01eb7c9b'
-        run: |
-          cd rust
-          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait::remote relay:: moved_node:: remote_walk:: --include-ignored --test-threads=3
-      - name: Checks
-        if: always() && matrix.sha == '792d97724e667801eadde74078552bab01eb7c9b'
-        run: |
-          pnpm run lint
-          pnpm run typecheck
-          git status --short
-          git diff --exit-code
+          cd crates/squeal-cli
+          cat >> tests/status_wait/remote.rs <<'RUST'
+
+          #[test]
+          fn review_late() {
+              use super::relay::{Relay, Instead, REFRESH};
+              use std::thread::{sleep,spawn};
+              use squeal_daemon::socket::Refusal;
+              for scene in ["no-note","readme","pathless","hang","gone","busy","ordinary","multi","delay-ack"] {
+                  let repo = Repo::new();
+                  if scene=="multi" {
+                      fs::copy(repo.root.join("x.test.mjs"),repo.root.join("y.test.mjs")).unwrap();
+                      assert!(repo.cmd("git").args(["add","."]).status().unwrap().success());
+                      assert!(repo.cmd("git").args(["-c","user.name=T","-c","user.email=t@example.org","commit","-qm","pair"]).status().unwrap().success());
+                  }
+                  let r = dormant(repo, "remote");
+                  let db=rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+                  db.busy_timeout(Duration::from_secs(2)).unwrap();
+                  let now=Instant::now();
+                  let (key,msg):(String,String)=loop {
+                      if let Ok(row)=db.query_row("SELECT key,value FROM meta WHERE substr(key,1,15)='remote-summary:'",[],|row|Ok((row.get(0)?,row.get(1)?))){break row;}
+                      assert!(now.elapsed().as_secs()<8);sleep(Duration::from_millis(20));
+                  };
+                  assert!(msg.contains("dormant"));
+                  if scene!="ordinary" { db.execute("DELETE FROM meta WHERE key=?",[&key]).unwrap(); }
+                  if scene=="gone" { fs::write(r.home.join("gone"),"").unwrap(); }
+                  if scene=="hang" { fs::write(r.home.join("ssh"),"#!/bin/sh\necho called >> \"$HOME/ssh.log\"\nexec sleep 12\n").unwrap(); }
+                  let delayed = r.home.join("hold-ack-review");
+                  if scene=="delay-ack" {fs::write(&delayed,"").unwrap();}
+                  let relay=Relay::replying(&r,move |call,_|{
+                      if scene=="busy" && call.tag==15 && call.body.contains("\"wake\"") { return Some(Instead::Refuse(Refusal::Busy)); }
+                      None
+                  });
+                  let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+                  let limit=if matches!(scene,"multi"|"ordinary"){5500}else{3300};
+                  cmd.env("XDG_RUNTIME_DIR",relay.runtime()).args(["status","--json",&format!("--wait={limit}")]);
+                  match scene {
+                      "pathless"=>(), "readme"=>{ cmd.args(["notes.md","README.md"]); }, "multi"=>{cmd.args(["y.test.mjs","x.test.mjs"]);}, _=>{cmd.arg("x.test.mjs");}
+                  }
+                  let start=Instant::now();
+                  let child=spawn(move||cmd.output().unwrap());
+                  if !matches!(scene,"no-note"|"ordinary") {
+                      sleep(Duration::from_millis(1100));
+                      db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",[&key,&msg]).unwrap();
+                  }
+                  let out=child.join().unwrap();let ms=start.elapsed().as_millis();
+                  let value=parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
+                  let calls=relay.calls();
+                  let wakes=calls.iter().filter(|c|c.tag==15 && c.body.contains("\"wake\"")).count();
+                  let refreshes=calls.iter().filter(|c|c.tag==REFRESH).count();
+                  let tags=calls.iter().map(|c|format!("{}@{}+{}",c.tag,c.at.as_millis(),c.took.map(|t|t.as_millis().to_string()).unwrap_or_default())).collect::<Vec<_>>().join(",");
+                  println!("SCENE {scene}: exit={:?} wall={ms}ms limit={limit} ssh={} wake={wakes} refresh={refreshes} calls={} result={} outcome={} files={} err={} tags={tags}",out.status.code(),asked(&r),calls.len(),value["wait"]["result"],value["wait"]["outcome"],value["selection"]["testFiles"].as_array().map_or(0,|f|f.len()),String::from_utf8_lossy(&out.stderr).trim());
+                  if let Some(error)=relay.failure(){println!("RELAY {scene}: {error}");}
+                  drop(relay);
+              }
+          }
+          RUST
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path('tests/status_wait/relay/transport.rs')
+          a='    log.around(index, true);'
+          b='    if {let calls=log.calls.lock().unwrap();let c=&calls[index];c.tag==15 && c.body.contains("\\"wake\\"") && c.body.split(\'"\').any(|p|p.ends_with("/repo") && std::path::Path::new(p).join("../hold-ack-review").exists())} {\n              eprintln!("HOLD wake response 2600ms");std::thread::sleep(std::time::Duration::from_millis(2600));\n          }\n'
+          f.write_text(f.read_text().replace(a,b+a))
+          PY
+          git diff --stat
+          cargo test --locked --features squeal-daemon/dev-harness --test cli -- review_late --nocapture --test-threads=1
