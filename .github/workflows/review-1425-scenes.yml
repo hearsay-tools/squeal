@@ -1,0 +1,41 @@
+name: Review 1425 scenes
+on:
+  push:
+    branches: [probe/review-1425-scenes]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  scenes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, path: probe}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, path: line, ref: f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, path: checked, ref: e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: checked/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: checked/.node-version}
+      - name: Build both
+        run: |
+          (cd checked && pnpm install --frozen-lockfile)
+          for tree in line checked; do
+            (cd $tree/rust && git rev-parse HEAD && rustup toolchain install && cargo build --locked -p squeal-cli && git status --short)
+          done
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - name: Scenes
+        working-directory: checked
+        run: python3 -u ../probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py "$GITHUB_WORKSPACE/line/rust/target/debug/squeal" "$PWD/rust/target/debug/squeal" scenes
+      - name: Pairs
+        if: always()
+        working-directory: checked
+        run: python3 -u ../probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py "$GITHUB_WORKSPACE/line/rust/target/debug/squeal" "$PWD/rust/target/debug/squeal" measure
