@@ -72,3 +72,19 @@ Ten daemon starts with 1,000 test files, 3 pairs by turns, EPYC 7763, 4 CPUs, st
 | the start command | 0.19, 0.23, 0.17 s | 0.17, 0.23, 0.23 s | 1.19 | 0.50 s |
 
 Only the start command has a ratio over 1.10. Both versions move between 0.17 and 0.23 s, and one pair makes the ratio, so this is no shown loss. Every first answer was right, 15 of 15 per version.
+
+## Second look: step 1 of the repair, `b1af41a6a6`
+
+Only the difference `6dbc3565c2..b1af41a6a6b9c3b661f24444f7022065617771d1`. **PASS for what it does. One expected list in a test must be extended, or the full CI is red.**
+
+| Check | Result |
+| --- | --- |
+| The difference read; the bundles in all five plugins compared with the source | the same, byte for byte |
+| The recorder alone, 20 forms of copies | each copy of a project folder ends `unshown`: sync, promise, callback, URL, through links, after `chdir`, `dereference`, an ignored source. A file copy and a copy of the run's own folder keep it |
+| 14 scenes beside `1b24ba4f09` and stable on Vitest 5, Vitest 4 and Jest ([53280499983](https://github.com/hearsay-tools/squeal/actions/runs/53280499983)) | a copy that stays in the repository: no saved pass, and a changed or a new file is told as failed, on all three. A folder that only stays, and copies made file by file, keep the gain of 1424, also after a restart and in a new worktree. Copies that are cleaned up or lie in the temporary folder stay wrong as on beta.268, which is the plan |
+| Lint, typecheck, build, and 66 test files on Node 26.13.0 and on Node 22.19.0 ([53281556429](https://github.com/hearsay-tools/squeal/actions/runs/53281556429)) | 0 errors, tree clean, 1,026 tests passed on each Node. Six files in `test/keys` had no tags in that checkout and ran again in the next row |
+| `test/keys` with all tags on both Nodes ([53281965097](https://github.com/hearsay-tools/squeal/actions/runs/53281965097)) | 41 of 42 files pass on each Node, the key format and the new validity case with them. **One test fails on both:** `test/keys/validity/compare.test.ts:189` |
+
+The failing test takes the recording of `stat` away and lists the cases that must notice. The new case `a folder from mkdtemp that stays, beside copies of a folder and of nothing` notices too, and is missing from the list. Repair: its name as the sixth line of that list, and one more `/^observe case "...": .* raise RECORDER_VERSION/` in the list of failures below it. The full repair `10c35341e4` has the same case and leaves the test as it is, so it needs the same lines.
+
+The price: a `cpSync` with a `filter` that stays is not saved now. Its files are recorded one by one, so it was right on the head. On beta.268 it was not saved either.
