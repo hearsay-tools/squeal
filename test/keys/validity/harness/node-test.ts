@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { CoverageRun } from "../../../../src/core/code/coverage/types.js";
 import type { AbsolutePath } from "../../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../../src/core/types/keys.js";
+import type { RunnerAdapter } from "../../../../src/core/types/runner.js";
 import { createNodeTestAdapter } from "../../../../src/runners/node-test/adapter.js";
 import type { CaseOutput, NodeTestInput } from "../case.js";
 import { type Decided, decided, Kept, storedRun } from "./reported.js";
@@ -93,6 +94,22 @@ async function withInherited<T>(
   }
 }
 
+/** Row 032-1421: writes the edits in turn, each told to the adapter before the next, and its `step`. */
+async function edit(
+  adapter: RunnerAdapter,
+  root: AbsolutePath,
+  edits: NonNullable<NodeTestInput["runs"][number]["edits"]>,
+  step: () => Promise<void>,
+): Promise<void> {
+  for (const { path, text } of edits) {
+    const there = existsSync(join(root, path));
+    if (text === null) rmSync(join(root, path));
+    else writeTree(root, { [path]: text });
+    await adapter.invalidate([{ path, kind: text === null ? "delete" : there ? "change" : "add" }]);
+    await step();
+  }
+}
+
 async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutput> {
   const root = realpathSync(writeTree(join(scratch, "worktree"), input.files)) as AbsolutePath;
   linkOutside(root, scratch, input.linkedOutside);
@@ -153,14 +170,7 @@ async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutpu
         );
         await step();
       }
-      for (const { path, text } of run.edits ?? []) {
-        const there = existsSync(join(root, path));
-        if (text === null) rmSync(join(root, path));
-        else writeTree(root, { [path]: text });
-        const kind = text === null ? "delete" : there ? "change" : "add";
-        await adapter.invalidate([{ path, kind }]);
-        await step();
-      }
+      await edit(adapter, root, run.edits ?? [], step);
       const ran = (stop?: AbortSignal) =>
         adapter.run(run.files.map(ref), {
           runId: `validity-${at}`,
