@@ -16,6 +16,8 @@ bench/boat-run.sh --ref squeal--v0.1.572 --ref origin/main --cells ref --repeat 
 
 Run only on boat.dev through `boat-run.sh`, not on a shared host or the lab VM.
 
+One exception: the D17 table ([d17/README.md](d17/README.md)) compares a beta with stable in turn on one GitHub machine. Its numbers hold only inside that pair; they are no benchmark runs and do not go into `results/TREND.md`.
+
 `beta-check/` is separate: it checks a built beta on a disposable clone of the Cezar repository, not performance ([README](beta-check/README.md)).
 
 ## Private Rust comparison (squeal-pair/1)
@@ -344,7 +346,7 @@ Agreed with the human on 2026-11-20 (paired runs the same day); `docs/process.md
 2. **On demand, for performance work.** A row that changes the store, the daemon, the scheduler, the hooks or delivery runs `ref` and the cells it targets as one paired run: `--ref <the release it starts from> --ref <its candidate>`. Start beside review and track it through completion in the row notes (`docs/process.md` 6c), even if the release ships first.
 3. **Performance is not a release gate.** A known correctness failure blocks landing and release.
 4. **What a result triggers.** A correctness failure goes to the human at once. A cell where the newer version scores 15 points or more below the older one in the same paired run is run again as a pair (`--cells <that cell>`); if the drop holds, it goes to the human, who decides whether it becomes a row. Until run-to-run noise is measured (the first weekly run repeats `ref` three times as a pair), 15 points is a first guess.
-5. **Where.** Only on boat.dev sandboxes, never on the shared development host or the lab VM.
+5. **Where.** Only on boat.dev sandboxes, never on the shared development host or the lab VM. The D17 table alone runs on GitHub's machines, paired.
 
 ## Files
 

@@ -317,6 +317,8 @@ mod limits;
 #[cfg(target_os = "linux")]
 mod mounts;
 mod native;
+#[cfg(target_os = "linux")]
+mod watched;
 pub use native::{Limit, Watch};
 mod standing;
 pub use standing::Standing;

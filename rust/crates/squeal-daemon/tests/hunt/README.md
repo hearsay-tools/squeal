@@ -34,6 +34,18 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   and its batches share a runner process (032-1407). It adds the step `batches`, and the counts say how many
   processes ran such tests and how many of them ran more than one batch. Use it for a change to what runs
   the files of a named check.
+- `first`: `true` makes a list of more than five files a long one, so an edit lists, keys and runs its nearest tests
+  first (032-560). It adds nine tests of one source and the step `burst`: edits of the source and of these
+  tests one after the other, before the rest is listed (032-1356). The counts say how many first parts there
+  were, and how many tests came back into one after a part without them. Without it no list here is long
+  enough, and the hunt tests nothing of this.
+- `lists`: `true` has the engines share import lists and remember those that they made (032-1082, 032-1413), and
+  rest before they are asked to end. **Without it no hunt says anything of such a list.** Use it, with `shadow`,
+  for a change to what a worktree takes over, or to what a new daemon believes. It compares nothing while an engine
+  still confirms the lists that it took over. It adds the step `rest`: both engines come to rest, and go on later.
+  With 64b0ac0021, where a list of a runner that had not heard of `vx.mjs` was believed after a restart, 3 of 12
+  seeds found it (`only=edit,shadow,restart`, 40 steps), so take 12 or more. No step changes an ignored tsconfig,
+  and an engine that leaves lists unconfirmed for good cannot be tested with it.
 - `parallel`: how many seeds run at the same time.
 - `beside`: `true` has a program write in ignored folders before, during and after an `edit`, `build`,
   `new-source`, `new-file` or `deleted-file`: the file that one test reads there, always with the same bytes,
@@ -55,7 +67,7 @@ recursive listing), `walk-tree` (what is in these folders changes, or goes and c
 name that an import takes before its present one), `commit`, `checkout`, `new-file`, `new-source` (a
 file that is no test, also one that an import takes before its present one), `deleted-file`, `config`,
 `lockfile`, `batches` (only with `groups`: all files of a check change, and some of them, or the config, again
-when its first runs have begun), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
+when its first runs have begun), `burst` (only with `first`), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
 another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.

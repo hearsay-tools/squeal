@@ -1,0 +1,151 @@
+name: D17 table
+
+# Stable beside a beta on one machine: the table of D17 of spec 032, or one scene. bench/d17/README.md. bench/d17/run.sh starts it.
+on:
+  push:
+    branches: ["probe/d17-*"]
+
+permissions:
+  contents: read
+  actions: read # the packages of a commit whose release is not out yet
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  package:
+    name: Packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # a commit that was never built is built here
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - id: jobs
+        run: echo "jobs=$(node bench/d17/jobs.mjs bench/d17/run.json)" | tee -a "$GITHUB_OUTPUT"
+      - run: |
+          set -euo pipefail
+          bench/d17/packages.sh bench/d17/run.json "$RUNNER_TEMP/packages"
+          tar cf packages.tar -C "$RUNNER_TEMP" packages
+          cd "$RUNNER_TEMP/packages.built"
+          shopt -s nullglob
+          i=0
+          for commit in *; do echo "built$((++i))=$commit" | tee -a "$GITHUB_ENV"; done
+      # At most two commits are built in a run: the base and the version under test.
+      - uses: actions/upload-artifact@v4
+        if: env.built1
+        with:
+          name: built-${{ env.built1 }}
+          path: ${{ runner.temp }}/packages.built/${{ env.built1 }}
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: env.built2
+        with:
+          name: built-${{ env.built2 }}
+          path: ${{ runner.temp }}/packages.built/${{ env.built2 }}
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages.tar
+          retention-days: 3
+
+  measure:
+    name: ${{ matrix.job.lane }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        job: ${{ fromJSON(needs.package.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      # The other Node of a test that needs two, for every job, so no scene can forget it.
+      - run: |
+          set -euo pipefail
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/peer" node@22.19.0
+          echo "SQUEAL_PEER_NODE=$RUNNER_TEMP/peer/node_modules/node/bin/node" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v10.3.0
+        if: matrix.job.lane == 'pytest'
+        with:
+          version: "0.12.2"
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      # Squeal's own repository at one commit, its packages and the CI results of that commit.
+      - uses: actions/checkout@v4
+        if: matrix.job.lane == 'used'
+        with:
+          path: project
+          fetch-depth: 0
+          ref: 1c4034343015b754f5892789f8f02141aeeb48ca
+      - uses: pnpm/action-setup@v6.1.0
+        if: matrix.job.lane == 'used'
+        with:
+          package_json_file: project/package.json
+      - if: matrix.job.lane == 'used'
+        run: |
+          set -euo pipefail
+          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
+          git -C project show FETCH_HEAD:squeal-results.json.gz > "$RUNNER_TEMP/results.json.gz"
+          (cd project && pnpm install --frozen-lockfile >/dev/null)
+          echo "D17_PROJECT=$PWD/project" >> "$GITHUB_ENV"
+          echo "D17_RESULTS=$RUNNER_TEMP/results.json.gz" >> "$GITHUB_ENV"
+      - name: Measure
+        run: |
+          set -euo pipefail
+          tar xf packages.tar -C "$RUNNER_TEMP"
+          bench/d17/job.sh ${{ matrix.job.lane }} ${{ matrix.job.files }} ${{ matrix.job.pairs }} "$RUNNER_TEMP/packages" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.job.lane }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  table:
+    name: Table
+    needs: [package, measure]
+    if: always() && needs.package.result == 'success' && needs.measure.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: results
+      - run: |
+          rc=0
+          if [ "$(node -p 'Boolean(require("./bench/d17/run.json").scene)')" = true ]; then
+            node bench/d17/rows.mjs results bench/d17/run.json rows.json > table.md || rc=$?
+          else
+            node bench/d17/table.mjs results bench/d17/run.json > table.md || rc=$?
+          fi
+          tee -a "$GITHUB_STEP_SUMMARY" < table.md
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: table
+          path: |
+            table.md
+            rows.json

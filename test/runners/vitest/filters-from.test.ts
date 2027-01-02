@@ -1,6 +1,7 @@
-import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { openFixture, SLOW } from "./helpers.js";
 
@@ -10,6 +11,13 @@ import { openFixture, SLOW } from "./helpers.js";
  * adapter says which folder that is, so that no answer names other files.
  */
 const INCLUDE = 'include: ["**/t/*.test.mjs"]';
+/**
+ * An empty folder of its own (032-1401). Vitest takes a relative `test.dir` from
+ * the folder that this process is in, so ".." was the parent of this repository,
+ * and Vitest looked for tests in every worktree there.
+ */
+const OUTSIDE = mkdtempSync(join(realpathSync(tmpdir()), "sq-filters-from-"));
+afterAll(() => rmSync(OUTSIDE, { recursive: true, force: true }));
 const PASSES = 'import { it } from "vitest"; it("t", () => {});';
 const CONFIGS: Readonly<Record<string, readonly [config: string, from: string | undefined]>> = {
   "no root": [`{ test: { ${INCLUDE} } }`, ""],
@@ -21,7 +29,10 @@ const CONFIGS: Readonly<Record<string, readonly [config: string, from: string | 
     "app",
   ],
   "test.dir over root": [`{ root: "app", test: { dir: "app/x", ${INCLUDE} } }`, "app/x"],
-  "test.dir outside the worktree": [`{ test: { dir: "..", ${INCLUDE} } }`, undefined],
+  "test.dir outside the worktree": [
+    `{ test: { dir: ${JSON.stringify(OUTSIDE)}, ${INCLUDE} } }`,
+    undefined,
+  ],
   "one project by its folder": [`{ test: { projects: ["app"] } }`, "app"],
 };
 

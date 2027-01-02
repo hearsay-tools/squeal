@@ -720,8 +720,9 @@ impl WorktreeEngine {
             let changes = || rev.changes().iter().map(|c| c.path);
             self.changed.extend(changes());
             self.first.note_edit(changes());
-            self.affected
-                .extend(changes().flat_map(|p| self.first.reads(p)));
+            for path in changes() {
+                self.first.note_readers(&self.scheduler, path);
+            }
             let first = self.ledger.head().is_none();
             self.earlier.note(first, changes());
             self.moves.note(changes());

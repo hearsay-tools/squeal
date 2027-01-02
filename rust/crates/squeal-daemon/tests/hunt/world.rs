@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::{beside, groups, machine};
+use super::{beside, first, groups, lists, machine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -74,7 +74,12 @@ pub fn create(root: &Path) {
         &say(format!("even(fs.readdirSync('{LISTED}').length)")),
     );
     // Vite takes `vx.mjs` before `vx.js`.
-    let import = format!("import v from './{LISTED}/vx';\ntest('t',()=>even(v));\n");
+    // With lists each edit has a runner asked for this list again: one that may
+    // not have heard of `vx.mjs`.
+    let note: String = (0..if lists::asked() { MODULES } else { 0 })
+        .map(|i| format!("import './src/m{i}.mjs';"))
+        .collect();
+    let import = format!("{note}import v from './{LISTED}/vx';\ntest('t',()=>even(v));\n");
     put(root, "name.test.mjs", &test(&import));
     put(
         root,
@@ -94,6 +99,9 @@ pub fn create(root: &Path) {
     if beside::asked() {
         beside::create(root);
     }
+    if first::asked() {
+        first::create(root);
+    }
     ignored(root);
 }
 
@@ -107,7 +115,11 @@ pub fn ignored(root: &Path) {
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");
     fs::create_dir_all(root.join("node_modules")).unwrap();
-    symlink(vitest(), root.join("node_modules/vitest")).unwrap();
+    if lists::asked() {
+        lists::install(root);
+    } else {
+        symlink(vitest(), root.join("node_modules/vitest")).unwrap();
+    }
 }
 
 pub fn vitest() -> PathBuf {
