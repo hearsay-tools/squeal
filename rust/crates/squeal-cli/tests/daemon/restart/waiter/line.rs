@@ -14,18 +14,22 @@ fn sleeps(w: &Waiter) -> u64 {
 
 /// Its pauses between two questions are of 25 ms, so one that asks goes to
 /// sleep forty times in this second.
-fn sleeps_on_the_line(repo: &Repo, w: &Waiter) {
-    until("a waiter that asks nothing", repo, || {
+fn sleeps_on_the_line(w: &Waiter) {
+    let by = Instant::now() + Duration::from_secs(20);
+    loop {
         let before = sleeps(w);
         thread::sleep(Duration::from_secs(1));
-        sleeps(w) - before < 10
-    });
+        if sleeps(w) - before < 10 {
+            return;
+        }
+        assert!(Instant::now() < by, "the waiter asks all the time");
+    }
 }
 
 /// The turn is still open, so the running test is no news to wait for.
 fn asleep() -> Idle {
     let s = open();
-    sleeps_on_the_line(&s.repo, &s.waiter);
+    sleeps_on_the_line(&s.waiter);
     s
 }
 

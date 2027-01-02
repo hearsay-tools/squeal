@@ -314,7 +314,6 @@ mod tests {
             analysis: Default::default(),
             coverage: Default::default(),
             notifications: 1,
-            writes: 0,
             latest: Some((1, 4)),
         };
         let render = |detail| {

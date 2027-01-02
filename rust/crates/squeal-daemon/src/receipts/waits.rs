@@ -212,6 +212,12 @@ impl<E, P> Authority<E, P> {
         Ok(())
     }
 
+    /// How many commits for this worktree have changed a row of the results.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn changed(&self) -> u64 {
+        self.writers[0].changed(&self.worktree)
+    }
+
     /// Keeps the connection of the poll that returned `id` while there can be no
     /// news for it. Dropped here, it tells the client to ask again.
     #[cfg(feature = "daemon-allocator")]

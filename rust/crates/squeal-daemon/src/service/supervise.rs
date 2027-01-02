@@ -153,7 +153,11 @@ impl Service {
         let soon = Instant::now() + Duration::from_secs(1);
         let engine = self.registry.lock().unwrap().background(root, id, soon);
         if let Ok(engine) = engine {
-            let moves = engine.handle.last().ok().map(|o| o.moves());
+            let moves = engine
+                .handle
+                .last()
+                .ok()
+                .map(|o| o.moves(engine.book.changed()));
             engine.book.hold(wait, line, moves);
         }
     }
@@ -175,7 +179,7 @@ impl Service {
         for (root, h) in candidates {
             let done = h.handle.finished();
             if let Ok(o) = h.handle.last() {
-                h.book.moved(o.moves());
+                h.book.moved(o.moves(h.book.changed()));
             }
             {
                 let mut r = self.registry.lock().unwrap();

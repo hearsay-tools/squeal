@@ -165,3 +165,89 @@ fn a_move_between_the_look_and_the_hold_lets_go_at_once() {
     assert!(!s.leaves(&wait).open());
     l.release();
 }
+
+/// A session has its own rows in each worktree, and only the daemon's own book
+/// writes them: what is written elsewhere is no news here.
+#[test]
+fn writes_of_another_worktree_leave_the_sleeper_alone() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let wait = s.sleeper();
+    let line = s.leaves(&wait);
+    let mut linked = f.settings.clone();
+    let root = linked.root.clone();
+    repo::git(&root, &["worktree", "add", "-q", "--detach", "../other"]);
+    linked.root = root.parent().unwrap().join("other");
+    f.service.register(linked.clone(), None, end()).unwrap();
+    assert!(line.open(), "another worktree alone is no news");
+    let start = |session: &str| {
+        let hook = Hook {
+            session: session.into(),
+            agent: "main".into(),
+            harness: Harness::ClaudeCode,
+            action: Lifecycle::Open {
+                origin: Origin::Start { source: None },
+                process: None,
+            },
+        };
+        let root = linked.root.clone();
+        let request = Request::HookLifecycle { root, hook };
+        f.service.dispatch(request, end()).unwrap();
+    };
+    start("peer");
+    assert!(line.open(), "nor another session there");
+    start("s");
+    assert!(line.open(), "nor this one, which has other rows there");
+    let wait = s.polled(wait);
+    s.call(Action::Cancel(wait)).unwrap();
+}
+
+#[test]
+fn the_end_of_the_session_ends_the_sleep() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let wait = s.sleeper();
+    let line = s.leaves(&wait);
+    assert!(line.open());
+    let hook = Hook {
+        session: "s".into(),
+        agent: "main".into(),
+        harness: Harness::ClaudeCode,
+        action: Lifecycle::EndSession {
+            generation: Some(s.who.action.clone()),
+        },
+    };
+    let root = f.settings.root.clone();
+    let request = Request::HookLifecycle { root, hook };
+    f.service.dispatch(request, end()).unwrap();
+    assert!(!line.open());
+    assert!(s.call(Action::Poll(wait)).is_err());
+}
+
+/// Whoever asks for it: the note of a runner that stopped listing, for one, is
+/// no step of the engine.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn each_changed_row_of_the_worktree_lets_go_and_none_of_another() {
+    let l = Live::new();
+    let s = l.session("s", Harness::ClaudeCode);
+    l.edit("import test from 'node:test';test('first error',()=>{});");
+    l.settled();
+    owed(&s);
+    let (_, line) = sleeps(&s, pending(admit(&s).unwrap()));
+    let root = l.f.settings.root.to_str().unwrap();
+    let write = |name: String| {
+        let key = format!("032-1429:{name}");
+        let put = move |tx: &rusqlite::Transaction<'_>| {
+            tx.execute("INSERT INTO main.meta VALUES(?,'')", [&key])
+        };
+        let job = Job::new(name, Priority::Edit, put);
+        let mut ticket = l.f.service.writers[0].submit(job).unwrap();
+        super::wait(|| ticket.poll().is_some());
+        l.f.service.tick(Instant::now());
+    };
+    write("another".into());
+    assert!(line.open());
+    write(squeal_store::layout::worktree_id_of_real_path(root));
+    assert!(!line.open());
+}

@@ -7,7 +7,7 @@ use crate::{
     context, delivery,
     hook_read::Owner,
     hook_read::{self, Mode, News, Plan},
-    registration::{Moves, evidence::Evidence},
+    registration::{self, evidence::Evidence},
     service::unavailable,
     stop_facts::Facts,
     writer,
@@ -51,23 +51,17 @@ fn runs(status: &Evidence) -> bool {
     files.any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
 }
 
-/// Where the engine stands, if only a write or a move of it can bring news.
-/// What it holds back by its clock or in its memory is asked for as before.
-fn still(owner: &Owner<'_>, by: Instant) -> Result<Option<Moves>> {
-    let Ok(seen) = owner.handle().last() else {
-        return Ok(None);
-    };
+/// Whether only a write or a move of the engine can bring news from here. What
+/// it holds back by its clock or in its memory is asked for as before.
+fn rests(owner: &Owner<'_>, seen: &registration::Observation, by: Instant) -> bool {
     if seen.conflict || seen.hold_until.is_some() || seen.running || seen.executing {
-        return Ok(None);
+        return false;
     }
-    if !seen.quiet {
-        let now = owner.inspect(by).map_err(unavailable)?;
-        let held = now.looks_again || now.files.iter().any(|f| f.grown || f.ended);
-        if runs(&now) || now.refining || !now.ready || held {
-            return Ok(None);
-        }
-    }
-    Ok(Some(seen.moves()))
+    seen.quiet
+        || owner.inspect(by).is_ok_and(|now| {
+            let held = now.looks_again || now.files.iter().any(|f| f.grown || f.ended);
+            now.ready && !now.refining && !runs(&now) && !held
+        })
 }
 
 fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
@@ -362,8 +356,9 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
         return timeout(ctx, step);
     }
     let retry_ms = if scope {
+        let changed = ctx.book.changed();
         let owner = ctx.bind_owner(unavailable)?;
-        let before = still(&owner, ctx.deadline)?;
+        let seen = owner.handle().last().ok();
         // A pending inspection cannot authorize a wake. It can trim when
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
@@ -378,8 +373,10 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
                     let prior = observed.prior.ok_or(Refusal::Conflict)?;
                     step.win(ctx)?;
                     trim(ctx, None, prior, next, observed.guard)?;
-                } else if let Some(moves) = before {
-                    step.still_idle(moves);
+                } else if let Some(seen) = seen
+                    && rests(&owner, &seen, ctx.deadline)
+                {
+                    step.still_idle(seen.moves(changed));
                 }
                 wait.retry_ms
             }
