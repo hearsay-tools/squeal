@@ -13,7 +13,6 @@ jobs:
   startup:
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         kind: [alternating, refresh, first]
     runs-on: ubuntu-24.04
@@ -23,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 32
-          ref: b81d8a610c31a0428759a7e5712ffc7a2e8a60ec
+          ref: 28d0856276b5908d20e6bbf0bf067a2c4698d6fa
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version: '22.19.0'}
@@ -32,7 +31,7 @@ jobs:
         with: {node-version-file: .node-version, cache: pnpm}
       - name: Fixtures
         run: |
-          test "$(git rev-parse HEAD)" = 'b81d8a610c31a0428759a7e5712ffc7a2e8a60ec'
+          test "$(git rev-parse HEAD)" = '28d0856276b5908d20e6bbf0bf067a2c4698d6fa'
           echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
           echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
           mkdir -m700 "$RUNNER_TEMP/r"
@@ -53,6 +52,7 @@ jobs:
           cd rust
           cli() { cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- "$@" --test-threads=1 --nocapture; }
           cli first_look::a_start_gives_up
+          cli first_look::folders --ignored || echo CHECK_FOLDER
           cli daemon::deadline::blocked_post_tool_batch run::shared_walks::status::a_daemon_that_does_not_answer --include-ignored || echo CHECK_HUNG
           git diff --exit-code
           look=crates/squeal-cli/src/status_wait/look.rs
@@ -61,9 +61,8 @@ jobs:
           if cli first_look::a_start_gives_up; then echo NO_RED; else echo EXPECT_RED; fi
           git restore "$look"
           folder=crates/squeal-cli/tests/daemon/first_look/folders.rs
-          sed -i 's/in cases {/in cases.into_iter().skip(1).take(1) {/' "$folder"
+          echo mutate-folder
           sed -i '/let text = linked.start();/a\        println!("START {name} {text}");' "$folder"
-          if cli first_look::folders --ignored; then echo FOLDER_GREEN; else echo CHECK_FOLDER; fi
           sed -i 's/|| self.listed_moved()/|| false/' crates/squeal-engine/src/assembly/writer.rs
           git diff --stat
           if cli first_look::folders --ignored; then echo NO_FOLDER_RED; else echo EXPECT_FOLDER_RED; fi
@@ -185,11 +184,11 @@ jobs:
             for ver in old new old new old new; do
               echo "VERSION $ver"
               if [ "$ver" = old ]; then export REVIEW_BIN="$RUNNER_TEMP/old/rust/target/debug/squeal"; else unset REVIEW_BIN; fi
-              SCENE=delay-ack run_scene
+              export SCENE=delay-ack; run_scene
             done
           else
             for scene in stale stale-fail pending; do
-              SCENE="$scene" run_scene
+              export SCENE="$scene"; run_scene
             done
             sed -i 's/if std::mem::take(\&mut wake_asked)/if false \&\& std::mem::take(\&mut wake_asked)/' src/status_wait/mod.rs
             echo CONTROL_NO_EXTRA_REFRESH
