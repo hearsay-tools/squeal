@@ -540,12 +540,14 @@ time made each small edit a wide one, with a second listing. Differences to the 
   result is accepted on an old one.
 - While edits keep coming, one first part follows the other and no whole list is
   made (032-1356). What is published then names a few tests only. So the tests
-  of these parts are remembered with what they read there (`First::had`), and an
-  edit reaches them too. One that waits or runs since an earlier part stays in
+  of these parts are remembered with what they read there (`First::had`), and the
+  ones that read an edited file go into the next part (`First::readers`). They are
+  not in `affected`: that ends runs, also the one of a test that writes a file which
+  it declares as its own. One that waits or runs since an earlier part stays in
   the next one: else the end of any run, which can list again, gives its place to
   the tests that no part had yet. They count as nobody's edit and wait for a pause.
-  A test whose run two edits in a row ended goes last, or it begins and ends with
-  each edit. All of this is an order too, and ends with the next whole list.
+  A test of which edits ended two runs in a row goes last, or it begins and ends
+  with each edit. All of this is an order too, and ends with the next whole list.
 - What a checkout or a pull moved (`Moves`, 032-734) is no edit, here neither:
   it opens no first part, and an edit after it brings only its own tests.
 - Not when the last inventory names no test for the edit and no source file is
