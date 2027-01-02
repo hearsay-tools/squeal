@@ -78,6 +78,9 @@ pub struct Daemon {
     pub queue: Queue,
     /// One runs, but refused every question as busy (032-681).
     pub busy: bool,
+    /// Test files whose imports it has not read anew since it took them from the
+    /// store. Their results can be of other imports until then (032-1425).
+    pub unconfirmed: i64,
 }
 
 /// A pinned clone checkpoint can supply presence even without a legacy daemon row.

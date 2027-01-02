@@ -8,6 +8,8 @@ use std::{
 
 #[path = "../../../squeal-engine/tests/assembly/pnpm.rs"]
 mod pnpm;
+#[path = "shared_walks/status.rs"]
+mod status;
 
 /// Leads `./pick.mjs` by a file that no key holds, and in a way that nothing
 /// sees which compares the settings. Slowly, where it leads elsewhere.

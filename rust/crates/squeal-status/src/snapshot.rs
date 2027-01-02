@@ -185,6 +185,13 @@ pub(super) fn snapshot(
     if !queue_known {
         o.insert(QUEUE_UNKNOWN, true);
     }
+    if let Source::Live(&Daemon {
+        unconfirmed: n @ 1..,
+        ..
+    }) = source
+    {
+        o.insert("unconfirmedImports", n);
+    }
     for (key, value) in identity.fields() {
         o.insert(key, value);
     }

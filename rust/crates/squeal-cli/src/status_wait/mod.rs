@@ -263,12 +263,18 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut phase_gap = false;
         let mut queue = false;
         let mut edits = None;
+        // Results found by import lists that the daemon still confirms (032-1425).
+        // The pages say of which files. Mostly there is none, and no page is read.
+        let unconfirmed = n(&obs["unconfirmed"]);
         if refreshed
             && yes(&obs["ready"])
             && !yes(&obs["quiet"])
             && !yes(&obs["conflict"])
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
-            && (window.is_some() || sel.needs_phases() || sel.files.iter().any(|f| f.told))
+            && (window.is_some()
+                || unconfirmed > 0
+                || sel.needs_phases()
+                || sel.files.iter().any(|f| f.told))
         {
             match l.phases(obs, confirmed, by) {
                 Ok(p) => {
@@ -280,7 +286,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         sel.overlay(&p, named_wait);
                     }
                 }
-                Err(_) => phase_gap = named_wait && sel.needs_phases() || window.is_some(),
+                Err(_) => {
+                    phase_gap =
+                        named_wait && sel.needs_phases() || window.is_some() || unconfirmed > 0;
+                }
             }
         }
         let before = live
@@ -318,6 +327,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         };
         selected.disk = disk;
         selected.ready = Some(refreshed && yes(&obs["ready"]));
+        selected.still_confirms(unconfirmed);
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
         if wake_pending
@@ -512,7 +522,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 // Keys move as long as tests run, and each move refuses the
                 // question for a moment: then only the deadline ends the wait.
                 let since = *unanswered.get_or_insert_with(Instant::now);
-                let over = since.elapsed() >= UNANSWERED && !yes(&obs["running"]);
+                let over =
+                    since.elapsed() >= UNANSWERED && !yes(&obs["running"]) && unconfirmed == 0;
                 if opts.wait.is_none() || over {
                     outcome = Some("timeout");
                 }

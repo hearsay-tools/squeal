@@ -37,6 +37,8 @@ pub struct Observation {
     pub retrying: bool,
     /// The first take of CI's results since the start is still open.
     pub taking: bool,
+    /// Test files with a walk that this worktree has not made yet (032-1425).
+    pub unconfirmed: usize,
     pub unsatisfiable: Option<Ask>,
     pub analysis: [crate::registration::AnalysisProgress; 2],
     pub coverage: crate::registration::CoverageStats,
@@ -83,6 +85,7 @@ impl Counters {
             stuck: false,
             retrying: c.retrying,
             taking: self.taking,
+            unconfirmed: c.unconfirmed,
             unsatisfiable: self.unsatisfiable,
             analysis: self.analysis,
             coverage: self.coverage,

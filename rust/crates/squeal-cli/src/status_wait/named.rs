@@ -51,6 +51,18 @@ fn waits(a: &Answer, reason: Option<&str>) -> Option<(Value, String)> {
     Some((value, text))
 }
 
+/// Why files with a result are pending.
+fn confirms(sel: &Selection) -> String {
+    let confirms = |f: &&selection::File| f.live == Some(phases::Phase::Confirms);
+    match sel.files.iter().filter(confirms).count() {
+        0 => String::new(),
+        k => format!(
+            "; not confirmed yet: {}",
+            squeal_status::text::unconfirmed_text(k as f64)
+        ),
+    }
+}
+
 pub(super) fn named(
     a: &Answer,
     decision: Decision<'_>,
@@ -73,7 +85,7 @@ pub(super) fn named(
     let mut files = vec![];
     let snapshot = opts.wait.is_none();
     let complete = sel.paths.iter().all(|p| p["kind"] == "test-file")
-        || (a.synced && !unlisted && !sel.failed);
+        || (a.synced && !unlisted && !sel.failed && !sel.may_lack_readers());
     let since = unseen::Since::of(&sel.unseen, a.outcome == "no-daemon");
     for (i, f) in sel.files.iter().enumerate() {
         let unseen = since
@@ -105,6 +117,8 @@ pub(super) fn named(
         };
         let why = if sel.failed {
             "a runner cannot list its test files"
+        } else if a.synced && sel.may_lack_readers() {
+            "Squeal still reads what the other test files import"
         } else {
             "Squeal catches up with your latest edits"
         };
@@ -325,8 +339,9 @@ pub(super) fn named(
         Some(why) => {
             let what = match why {
                 "pending" => format!(
-                    "{} still pending at revision {rev}",
-                    plural(counts[1] as f64, "test file")
+                    "{} still pending at revision {rev}{}",
+                    plural(counts[1] as f64, "test file"),
+                    confirms(sel)
                 ),
                 look::REASON => awaited.unwrap_or_else(|| look::UNSYNCED.into()),
                 "unlisted" => {

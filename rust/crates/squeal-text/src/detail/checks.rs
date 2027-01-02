@@ -253,6 +253,9 @@ pub struct NotCurrentHeader {
     pub runner_part_pending: Option<bool>,
     pub awaiting_install: Option<bool>,
     pub failed_runners: Option<JsString>,
+    /// So many files can have a result of other imports: a daemon that starts takes
+    /// each import list from the store, and its runner confirms it later (032-1425).
+    pub unconfirmed: f64,
 }
 
 /// `remoteState?: "dormant"`: present is dormant, any other value fails.
@@ -290,6 +293,7 @@ impl NotCurrentHeader {
             runner_part_pending: f.opt("runnerPartPending", boolean)?,
             awaiting_install: f.opt("awaitingInstall", boolean)?,
             failed_runners: failed_runners(&f)?,
+            unconfirmed: f.opt("unconfirmedImports", number)?.unwrap_or_default(),
         })
     }
 }
@@ -315,6 +319,10 @@ pub fn not_current_text(header: &NotCurrentHeader) -> JsString {
     let mut parts: Vec<JsString> = Vec::new();
     let unlisted = header.runner_part_pending == Some(true);
     parts.push(files_text(header, files, unlisted).into());
+    if header.unconfirmed > 0.0 {
+        let files = plural(header.unconfirmed, "test file");
+        parts.push(format!("not confirmed yet: {files}").into());
+    }
     if unlisted {
         parts.push(
             format!(
@@ -351,7 +359,11 @@ fn files_text(header: &NotCurrentHeader, files: ValidityCounts, unlisted: bool) 
         return "the daemon listed no test files".to_owned();
     }
     let live = matches!(&header.daemon, Some(Daemon::Alive(a)) if a.late.is_none());
-    if unlisted || !live || header.awaiting_install == Some(true) || header.failed_runners.is_some()
+    if unlisted
+        || !live
+        || header.unconfirmed > 0.0
+        || header.awaiting_install == Some(true)
+        || header.failed_runners.is_some()
     {
         return format!("{} current", plural(total, "test file"));
     }

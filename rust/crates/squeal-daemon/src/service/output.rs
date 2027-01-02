@@ -55,6 +55,12 @@ pub(super) fn observation(o: Observation) -> Value {
             row.insert(key, true);
         }
     }
+    // Until it is 0, a result can be one of other imports (032-1425).
+    if o.unconfirmed > 0
+        && let Value::Object(row) = &mut row
+    {
+        row.insert("unconfirmed", o.unconfirmed as i64);
+    }
     // As rare (032-1085).
     if o.missed
         && let Value::Object(row) = &mut row
@@ -310,6 +316,7 @@ mod tests {
             stuck: false,
             retrying: false,
             taking: false,
+            unconfirmed: 0,
             unsatisfiable: None,
             analysis: Default::default(),
             coverage: Default::default(),

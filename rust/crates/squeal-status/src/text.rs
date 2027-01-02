@@ -122,6 +122,10 @@ pub fn format_status(result: &Object, o: &FormatOptions<'_>) -> Result<JsString,
     if !unlisted {
         lines.push(squeal_text::js!["Affected checks: ", affected(&v, cmd)]);
     }
+    if v.not_current.unconfirmed > 0.0 {
+        let what = unconfirmed_text(v.not_current.unconfirmed);
+        lines.push(format!("Not confirmed yet: {what}").into());
+    }
     lines.push(squeal_text::js![
         "Full-suite checkpoint: ",
         full_suite_text(&v.full_suite, cmd)
@@ -206,6 +210,12 @@ fn failure_lines(
         }
         None => {}
     }
+}
+
+/// What a status says of the files whose import lists are taken from the store.
+pub fn unconfirmed_text(files: f64) -> String {
+    let files = plural(files, "test file");
+    format!("the results of {files}, as Squeal still reads what they import in this worktree")
 }
 
 /// `affected(s, command)`: the counts of `Affected checks:`.
