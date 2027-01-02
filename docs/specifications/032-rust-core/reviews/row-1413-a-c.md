@@ -1,8 +1,8 @@
-HELD, no verdict yet: 0d78827f625d2cb920076043c3a134c7d2afd241 (row 032-1413, parts A and C). No wrong pass found that the base does not have; one test is red when it runs alone
+PASS edd89b8010dedd3991aa0eaca818f48f308c4ae7 (row 032-1413, parts A and C): no wrong pass that the base does not have
 
-Reviewer: Claude Opus 5.6, reading Claude code. Range 4b2e1f1c8e..0d78827f62, base 4b2e1f1c8e. Part B2 is not in it and was not reviewed. No blocker, no should-fix, four notes.
+Reviewer: Claude Opus 5.6, reading Claude code. Range 4b2e1f1c8e..edd89b8010, base 4b2e1f1c8e. Part B2 is not in it and was not reviewed. No blocker, no should-fix, four notes.
 
-**Why held.** The author found that `the_next_daemon_confirms_no_walk_again` is red 20 of 20 when it runs alone (run 53253273591, not read by me). It waits for "4 of 4 marked as made here" and does not see it in 12 s. The cause is not known yet. See "Marks after the first start".
+**Which commit ran what.** The scenes, the random steps and the gates ran on 0d78827f62. Against it, edd89b8010 changes one test file (`squeal-cli/tests/run/shared_walks.rs`, 9 lines in, 3 out) and the task page, no product code. So they count for it too. 8d75ffe18c, named below, has the same code as edd89b8010; only the task page differs.
 
 The faults of the two earlier reviews are repaired: the plugin that wraps a resolver (FAIL of d2db69ada8), and the ignored file and the extended tsconfig that nobody tells the session about (B1 and B2 of `row-1413.md`, FAIL of 66e9ca1062).
 
@@ -32,8 +32,17 @@ Are marks missing when a project is started for the first time? In my scenes nev
 - The same steps as in the red test, with the command line program of this commit: four test files, a fresh copy of `node_modules`, `run --all --wait` at once, then a second worktree, stop both, start both. 12 of 12 (6 with Vitest 4.1.10, 6 with 5.0.3): "4 of 4 marked" once for each worktree, there as soon as `run` has answered, and never twice. The next daemon says for all lists that they were made here before.
 - Run 53251676522: 204 scenes keep a log. In each of them the first listing in the log is followed by a line that marks all of its lists, before the next listing.
 
-So I have no sign that marks are missing in normal use. It does not explain the red test: I could not run it on this machine, because its daemon finds no Node here ("no worktree Node executable"). My copy of the steps differs from it in how `node_modules` is made (I copy, the test makes hard links) and in the machine.
-If marks were missing, a restart would ask the runner again. That costs time and gives no wrong result.
+**The test that was red alone** (`the_next_daemon_confirms_no_walk_again`, on 0d78827f62). It started a test runner in the second worktree right after its installation had written. A list gets no mark if something that led it changed less than 50 ms before the runner started, so there were none. Measured on 8d75ffe18c (author's run 53256885811, I read its log and its script):
+
+| the scene | result | the runner started after the last change |
+| --- | --- | --- |
+| as it is now, waits 200 ms, alone | green 20 of 20 | |
+| the same, with the other five of its file (run 53257186718) | green 20 of 20 | |
+| with the wait, by turns | green 8 of 8 | 238 to 265 ms |
+| without the wait, by turns | red 8 of 8 | 36 to 40 ms |
+| no list gets a mark | red 3 of 3 | |
+
+So the product does what its rule says, and the scene still finds missing marks. What a user can lose: who runs tests within 50 ms after an installation has no marks for these lists, and the next start asks Vitest again. That costs time and gives no wrong result.
 
 ## Random steps, against an engine that knows nothing
 
@@ -46,9 +55,10 @@ Seed 21 is not this change. `list.test.mjs` failed while a folder that it lists 
 
 ## Gates and tests
 
-- On this machine at this commit: `pnpm run build` (tree stays clean), `typecheck`, `lint`, `cargo fmt --check`, `cargo clippy -D warnings` for engine, daemon and wire: clean. Engine tests of the lists 31 of 31, daemon tests of lists, marks and packs 21 of 21.
-- Author's run 53247137273 checked out this commit. I read its log: engine, daemon and command line tests green, Vitest adapter on Node 26.13 and 22.19 green, 14 mutations each turn a test red.
-- All Rust tests of exactly this commit, run 53253565059: not ended when this was written (7 of 18 jobs green, 0 red).
+- On this machine at 0d78827f62: `pnpm run build` (tree stays clean), `typecheck`, `lint`, `cargo fmt --check`, `cargo clippy -D warnings` for engine, daemon and wire: clean. Engine tests of the lists 31 of 31, daemon tests of lists, marks and packs 21 of 21.
+- Author's run 53247137273 checked out 0d78827f62. I read its log: engine, daemon and command line tests green, Vitest adapter on Node 26.13 and 22.19 green, 14 mutations each turn a test red.
+- All Rust tests of 0d78827f62 (run 53253565059): 17 of 18 jobs green. In the red one a single test is red, the one above, and the targets after it did not run.
+- All Rust tests of 8d75ffe18c (run 53257146678): not ended when this was written, no job red. The job that stopped early above is in it again.
 
 ## What was read
 
