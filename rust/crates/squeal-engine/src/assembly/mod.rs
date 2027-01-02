@@ -383,6 +383,8 @@ pub struct WorktreeEngine {
     before: Option<Installs>,
     /// The same of the folders whose names they have (032-1272).
     listed_before: Option<Folders>,
+    /// The first look found all else that they read as it was (`unlisted_stand`).
+    stood: std::cell::Cell<bool>,
     /// When to compare that again, and after what pause (`installs_stand`).
     compared: std::cell::Cell<Option<(u64, u64)>>,
     /// Ends what a killed daemon left in this worktree. The first run waits.
@@ -564,6 +566,7 @@ impl WorktreeEngine {
             began: None,
             before: None,
             listed_before: None,
+            stood: Default::default(),
             compared: Default::default(),
             remains: Some(remains),
         })

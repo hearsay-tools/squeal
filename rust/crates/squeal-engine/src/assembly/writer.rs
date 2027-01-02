@@ -110,22 +110,38 @@ impl WorktreeEngine {
         let seen: HashSet<_> = (batch.pass.revision().updates().iter())
             .map(|u| u.path)
             .collect();
-        let root = self.reg.env.root();
         let mut rest = self.ledger.unverified().filter(|id| !seen.contains(id));
         let stand = rest.all(|id| {
-            let Ok(name) = self.ledger.paths().require(id) else {
-                return false;
-            };
-            let Ok(now) = FileStat::on_disk(&root.join(OsStr::from_bytes(name))) else {
-                return false;
-            };
-            let last = self.ledger.record(id).map(|r| r.stat);
-            // There, but known as absent, since the listing does not find it.
-            let hidden = last.is_none() && now.is_some() && self.is_lockfile(id);
-            linked |= hidden;
-            hidden || now == last
+            self.as_recorded(id).is_some_and(|hidden| {
+                linked |= hidden;
+                true
+            })
         });
-        stand && self.listed_before.is_some() && (!linked || self.installs_stand())
+        let stand = stand && self.listed_before.is_some() && (!linked || self.installs_stand());
+        self.stood.set(stand);
+        stand
+    }
+
+    /// None: it is not as it was recorded, by its stat. True: it is there, but
+    /// known as absent, since the listing does not find it.
+    fn as_recorded(&self, id: PathId) -> Option<bool> {
+        let name = self.ledger.paths().require(id).ok()?;
+        let now = FileStat::on_disk(&self.reg.env.root().join(OsStr::from_bytes(name))).ok()?;
+        let last = self.ledger.record(id).map(|r| r.stat);
+        let hidden = last.is_none() && now.is_some() && self.is_lockfile(id);
+        (hidden || now == last).then_some(hidden)
+    }
+
+    /// The same for each later look, until a listing verifies these files: a
+    /// build can write one meanwhile, and the store still calls the results of
+    /// its readers current (032-1442). `compare_installs` looks at the packages.
+    fn unlisted_moved(&self, pass: &Pass) -> bool {
+        if !self.stood.get() {
+            return false; // Nothing in the store counts yet, or no longer.
+        }
+        let seen: HashSet<_> = (pass.revision().updates().iter()).map(|u| u.path).collect();
+        let mut rest = self.ledger.unverified().filter(|id| !seen.contains(id));
+        rest.any(|id| self.as_recorded(id).is_none())
     }
 
     fn is_lockfile(&self, id: PathId) -> bool {
@@ -331,6 +347,7 @@ impl WorktreeEngine {
             if !self.inventory.partial {
                 self.before = None;
                 self.listed_before = None;
+                self.stood.set(false);
                 self.compared.set(None);
                 self.later.published(self.now);
             } else {
@@ -601,8 +618,10 @@ impl WorktreeEngine {
             self.ledger.hash(*id) == crate::revision::Content::Unknown && !self.is_lockfile(*id)
         };
         let appeared = self.absent_input_appeared(&pass)?;
-        let force_withdrawal =
-            pass.unseen().iter().any(unproven) || appeared || self.listed_moved();
+        let force_withdrawal = pass.unseen().iter().any(unproven)
+            || appeared
+            || self.listed_moved()
+            || self.unlisted_moved(&pass);
         Ok(PendingPass {
             reached_aside: self.reaches_aside(&pass),
             first: first && !appeared,
@@ -685,6 +704,7 @@ impl WorktreeEngine {
         }
         if batch.force_withdrawal {
             self.listed_before = None; // No stored key is left to compare.
+            self.stood.set(false);
         }
         // A first look can leave keys behind. Keep checking published absences.
         self.bare |= batch.force_withdrawal && !batch.first;

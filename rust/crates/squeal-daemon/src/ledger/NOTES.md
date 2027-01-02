@@ -116,3 +116,9 @@ whose names its keys have, with one digest (`dev.ledger.<id>.folders`), and each
 look of the next start compares them until its first whole inventory. Another
 name takes all keys back. Without that row, as after a partial inventory, the
 first whole inventory is the look (032-1272).
+
+An ignored file that a test read is compared by its stat in the same way
+(`unlisted_moved`, 032-1442): once by the first look, then by each look until a
+listing has verified it, if the first one found all as it was. That is one stat
+for each such file and look, about 3 ms for 1,000 of them. The largest stores
+here have 1,500 to 3,500.
