@@ -1,0 +1,66 @@
+name: Review 1394 focus
+on:
+  push:
+    branches: ['probe/review-1394-305246cd-macagain']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  focus:
+    runs-on: macos-26
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41f54cce8a1b18d56ac4d3caa26d7baed326b1b1
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - shell: bash
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_BIN=$PWD/target/debug/squeal SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR
+          fail=0
+          again(){
+            git rev-parse HEAD
+            cargo build --locked -p squeal-cli
+            cargo test --locked -p squeal-engine --test assembly busy_folder::a_test_that_rests_beside_edits_runs_soon_after_the_writing -- --ignored --nocapture || fail=1
+            cargo test --locked -p squeal-cli --test cli run::rests::hidden:: -- --ignored --nocapture || fail=1
+          }
+          head=$(git rev-parse HEAD)
+          git checkout --detach 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
+          e=crates/squeal-engine/tests/assembly
+          c=crates/squeal-cli/tests/run/rests
+          git restore --source "$head" "$e/busy_folder.rs" "$c/hidden.rs"
+          python3 - "$e/busy_folder.rs" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]); lines=p.read_text().splitlines();p.write_text(('\n'.join(lines[:161]+lines[402:415])+'\n').replace('f.awaits_folder.is_some()', 'f.rests'))
+          PY
+          printf '\n#[path = "assembly/busy_folder.rs"]\nmod busy_folder;\n' >> "$e.rs"
+          printf '\nmod hidden;\n' >> "$c.rs"
+          again
+          git restore "$e.rs" "$c.rs"
+          git restore --source "$head" "$e/busy_folder.rs"
+          git add -f "$e/busy_folder.rs" "$c/hidden.rs"
+          git checkout --detach "$head"
+          again
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --test registration_hosted --test hooks_and_settlement --test daemon_service --test hook_protocol registration:: -- --include-ignored --test-threads=1 || fail=1
+          exit $fail
