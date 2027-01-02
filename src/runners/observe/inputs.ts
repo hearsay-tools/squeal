@@ -21,7 +21,8 @@ import { type RecordedFile, withFolders } from "./read.js";
  * (`mkdtemp` too) or removed that hold a kept path or listing, for the core's
  * written-directory bound (spec 016 D4), `temporary` those that
  * `mkdtemp` named, or whose name holds a value of `randomUUID`, kept paths
- * among them (032-784), `made` those that a `mkdir` made new and that no other test file
+ * among them (032-784), `unshown` that no call of the run can tell the next one of these
+ * (032-1424), `made` those that a `mkdir` made new and that no other test file
  * of the run used (032-1308). `direct` names the kept paths a
  * process the test file started loaded, which put the file in `direct`
  * (spec 016 D4, row 016-22). `rewritten` names the paths the run read and
@@ -122,6 +123,7 @@ export function observedInputs(
           ]),
         ].sort(compare);
       const temporary = among(entry.temporary);
+      const unshown = temporary.length > 0 && entry.shown.size === 0;
       const made = among(madeAlone(testFile));
       // A folder that `mkdtemp` named has to be gone, with what the run wrote there.
       const proven = (abs: AbsolutePath): boolean =>
@@ -147,6 +149,7 @@ export function observedInputs(
         ...(recursive.length > 0 ? { recursive } : {}),
         ...(written.length > 0 ? { written } : {}),
         ...(temporary.length > 0 ? { temporary } : {}),
+        ...(unshown ? { unshown } : {}),
         ...(made.length > 0 ? { made } : {}),
         ...(absent.length > 0 ? { absent } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),

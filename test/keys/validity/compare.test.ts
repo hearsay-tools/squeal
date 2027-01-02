@@ -191,6 +191,7 @@ describe("the comparison, under a change unmade", SLOW, () => {
       "folders removed by each form of `rm`, and one removal that fails",
       "a read of the run's bytes below mkdtemp and a second observation",
       "files that the test writes before it asks for them, in each form",
+      "a folder from mkdtemp that stays, with copies and links in it",
     ]);
     expect(result.uncovered).toEqual([]);
     expect(failures(result, release())).toEqual([
@@ -205,6 +206,9 @@ describe("the comparison, under a change unmade", SLOW, () => {
       ),
       expect.stringMatching(
         /^observe case "files that the test writes before it asks for them, in each form": .* raise RECORDER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^observe case "a folder from mkdtemp that stays, with copies and links in it": .* raise RECORDER_VERSION/,
       ),
     ]);
   });

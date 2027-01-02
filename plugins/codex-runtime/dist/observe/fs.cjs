@@ -65,10 +65,62 @@ const after = (result, see, fail) =>
       )
     : result;
 
+/** The file of the code that called `called`, over other wrappers, or undefined if nobody can tell. */
+const callerOf = (called) => {
+  // Only where both can be put back as they were.
+  const before = ["prepareStackTrace", "stackTraceLimit"].map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(Error, name),
+  ]);
+  const isSafe = ({ 1: own }) =>
+    own === undefined || ("value" in own && own.writable && own.configurable);
+  if (!Object.isExtensible(Error) || !before.every(isSafe)) return undefined;
+  try {
+    const at = {};
+    Error.prepareStackTrace = (_, sites) => sites;
+    Error.stackTraceLimit = 4;
+    Error.captureStackTrace(at, called);
+    return at.stack.map((site) => site.getFileName()).find((name) => name !== __filename);
+  } catch {
+    return undefined;
+  } finally {
+    for (const [name, own] of before) {
+      // Neither throws: that would be a failure of the test.
+      if (own) Reflect.defineProperty(Error, name, own);
+      else Reflect.deleteProperty(Error, name);
+    }
+  }
+};
+/**
+ * Does a function of `fs` call `called`, as `realpath` and `cp` call `stat`? Then the test does not
+ * get the result. It does from the rest of Node: `promisify(fs.stat)`.
+ */
+const isInner = (called) => /^node:(fs$|internal\/fs\/)/.test(callerOf(called));
+
+/**
+ * 032-1424. The looks that tell a test nothing of what an earlier run left beside a folder with a
+ * made-up name: the row has the path, or the bytes of a file, and a folder has no more to say.
+ */
+const PLAIN_LOOKS = new Set(
+  ["access", "copyFile", "createReadStream", "exists", "readFile", "realpath"].flatMap((name) => [
+    name,
+    `${name}Sync`,
+  ]),
+);
+/** Does this `cp` leave links as they are? With `dereference` it shows what they lead to. */
+const keepsLinks = (options) =>
+  options === undefined ||
+  typeof options === "function" ||
+  (options !== null &&
+    typeof options === "object" &&
+    !isProxy(options) &&
+    !("dereference" in options));
+/** Of the other functions, those that are about their first path alone. */
+const ONE_PATH = /^(l?ch(mod|own)|l?utimes|readlink)(Sync)?$/;
+
 /** The functions that `wrapFs` has, or that ask nothing of a path. */
 const handled = new Map();
-const SILENT =
-  /^([A-Z_]|f(chmod|chown|datasync|stat|sync|utimes)(Sync)?$|readv?(Sync)?$|unwatchFile$)/;
+const SILENT = /^([A-Z_]|f(chmod|chown|datasync|sync|utimes)(Sync)?$|readv?(Sync)?$|unwatchFile$)/;
 
 const replace = (target, name, make) => {
   const original = target?.[name];
@@ -91,7 +143,9 @@ const replace = (target, name, make) => {
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
  * `tells`, when present, gets each path of a call that can say what was there before, or none for
- * all paths. `plain` is `scoped` without any record of the look. `removed`, when present, gets
+ * all paths. `meets`, when present, gets each path of a call that is not known to be harmless
+ * beside a folder with a made-up name, whether it can leave something behind (`"links"`: also a link), and a question
+ * whether Node itself made the call (032-1424). `plain` is `scoped` without any record of the look. `removed`, when present, gets
  * each path that Node's own removal of a folder deletes.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
@@ -107,10 +161,34 @@ function wrapFs(api) {
     if (p !== null && typeof p === "object" && handles.has(p)) return handles.get(p);
     return api.scoped(p);
   };
+  const isFolder = (abs) => {
+    try {
+      return lstatSync(abs).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  /** 032-1424: only what is surely harmless is not told to `meets`. */
+  const meet =
+    api.meets &&
+    ((kind, abs, args) => {
+      const { name, called } = calls;
+      if (kind === "w") {
+        if (name.startsWith("mkdtemp")) return;
+        // One that stands is not made. Each other call makes something, or fails next time.
+        if (name.startsWith("mkdir") && isFolder(abs)) return;
+        return api.meets(abs, /^(cp|rename)/.test(name) ? "links" : true);
+      }
+      if (kind === "n" || PLAIN_LOOKS.has(name)) return;
+      const isNodes = /stat(Sync)?$/.test(name) ? () => isInner(called) : undefined;
+      api.meets(abs, name.startsWith("cp") && !keepsLinks(args[2]), isNodes);
+    });
   const record = (kind, p, proof, args) => {
     try {
       const abs = pathOf(p);
       if (abs === null) return;
+      meet?.(kind, abs, args);
+      if (kind === "i") return;
       if (proof && api.proof) return api.proof(proof, abs, args);
       // A copy reads a folder with all that is in it.
       if (kind === "w" ? !calls.name?.startsWith("mk") : /^c(opy|p)/.test(calls.name)) {
@@ -127,8 +205,8 @@ function wrapFs(api) {
       target,
       name,
       (original) =>
-        function (...args) {
-          Object.assign(calls, { name, kind });
+        function called(...args) {
+          Object.assign(calls, { name, kind, called });
           // More than whether it is there: its mode can be somebody else's (032-1324).
           const asksMore = proof === "look" && args[1] != null && args[1] !== 0;
           const seen = record(kind, args[index], !asksMore && proof, args);
@@ -219,12 +297,26 @@ function wrapFs(api) {
         name,
         (original) =>
           function (...args) {
+            Object.assign(calls, { name, kind: "w" });
             record("w", this);
             return original.apply(this, args);
           },
       );
     }
+    wrapFstat(proto, "stat", (handle) => handle);
   };
+  /** Opening it was recorded. This tells more of a folder than that it is there. */
+  const wrapFstat = (target, name, of) =>
+    replace(
+      target,
+      name,
+      (original) =>
+        function called(...args) {
+          Object.assign(calls, { name, kind: "i", called });
+          record("i", of(this, args));
+          return original.apply(this, args);
+        },
+    );
   const wrapOpen = (target, name) =>
     replace(
       target,
@@ -238,6 +330,7 @@ function wrapFs(api) {
             abs = api.scoped(p);
             if (abs !== null) {
               api.tells?.(abs);
+              if (!reads) api.meets?.(abs, true);
               opening(abs, rest[0]);
             }
           } catch {
@@ -466,30 +559,8 @@ function wrapFs(api) {
   /** Does Node's own removal call `called` for `p`, and not the test beside it? */
   const isRemoval = (called, p) => {
     if (!isBlind(p)) return false;
-    // Only where both can be put back as they were. Else Node's look is recorded.
-    const before = ["prepareStackTrace", "stackTraceLimit"].map((name) => [
-      name,
-      Object.getOwnPropertyDescriptor(Error, name),
-    ]);
-    const isSafe = ({ 1: own }) =>
-      own === undefined || ("value" in own && own.writable && own.configurable);
-    if (!Object.isExtensible(Error) || !before.every(isSafe)) return false;
-    try {
-      const at = {};
-      Error.prepareStackTrace = (_, sites) => sites;
-      Error.stackTraceLimit = 1;
-      Error.captureStackTrace(at, called);
-      const by = at.stack[0].getFileName();
-      return by === "node:internal/fs/rimraf" || (starting && by === "node:internal/fs/utils");
-    } catch {
-      return false;
-    } finally {
-      for (const [name, own] of before) {
-        // Neither throws: that would be a failure of the test.
-        if (own) Reflect.defineProperty(Error, name, own);
-        else Reflect.deleteProperty(Error, name);
-      }
-    }
+    const by = callerOf(called);
+    return by === "node:internal/fs/rimraf" || (starting && by === "node:internal/fs/utils");
   };
   const plain = ["lstat", "readdir", "rmdir", "unlink"]
     .flatMap((name) => [name, `${name}Sync`])
@@ -534,6 +605,7 @@ function wrapFs(api) {
   for (const name of ["write", "writeSync", "writev", "writevSync", "ftruncate", "ftruncateSync"]) {
     wrap(fs, name, "w");
   }
+  for (const name of ["fstat", "fstatSync"]) wrapFstat(fs, name, (_, args) => args[0]);
   for (const name of ["close", "closeSync"]) forget(fs, name);
   for (const [name, original] of plain) {
     replace(
@@ -552,14 +624,29 @@ function wrapFs(api) {
 
 /** What is not known here can say anything of the paths that it gets, also in a later Node. */
 function wrapOthers(api) {
-  const tell = (name, args) => {
+  /** 032-1424: these are harmless only in a folder of the test's own, whose names they get. */
+  const meet = (name, args, called) => {
+    if (isInner(called)) return;
+    // Where a link leads to, nothing changes. A second name of a file counts there.
+    const own = ONE_PATH.test(name)
+      ? args.slice(0, 1)
+      : /^(sym)?link(Sync)?$/.test(name)
+        ? args.slice(name.startsWith("sym") ? 1 : 0, 2)
+        : [];
+    const paths = own.map((p) => (typeof p === "string" ? api.plain(p) : null));
+    if (paths.length === 0 || paths.includes(null)) api.meets();
+    else for (const abs of paths) api.meets(abs, name.includes("link") ? "links" : true);
+  };
+  const tell = (name, args, called) => {
     try {
+      if (api.meets) meet(name, args, called);
       // A pattern names no folder.
       if (name.startsWith("glob")) return api.tells();
       for (const each of args) {
         const isPath = typeof each === "string" || each instanceof URL || Buffer.isBuffer(each);
         const abs = isPath ? api.plain(each) : null;
-        if (abs !== null) api.tells(abs);
+        if (abs === null) continue;
+        api.tells(abs);
       }
     } catch {
       // never the test's failure
@@ -573,8 +660,8 @@ function wrapOthers(api) {
         target,
         name,
         (original) =>
-          function (...args) {
-            tell(name, args);
+          function called(...args) {
+            tell(name, args, called);
             return original.apply(this, args);
           },
       );

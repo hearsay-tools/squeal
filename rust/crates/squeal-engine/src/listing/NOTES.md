@@ -232,6 +232,66 @@ Except for a verified rewrite (032-1136), a path needs all three:
    pass. The topmost part that was missing at 1 must be gone too: `tmp/f`
    made in a new `tmp` needs `tmp` removed.
 
+**A name by chance (032-1424).** `temporary` says more than that. `mkdtemp` makes a
+folder that was not there, or it fails, and no later run gets the same name; nor does
+one that holds the value of a `randomUUID` of this run. So such a folder needs neither
+1 nor 3 for itself: it may lie where no launch looked, and it may stay. Two things have
+to be proven for that. Only of a local run that reports more than its loads.
+
+*Each folder above it stood when the run was sent* (`Stood::proved`). Else the next run
+finds one that this run made, and a plain `mkdir` fails there. The names that the launch
+read say so, or the folder that it is in, if that one has not changed since. That the
+row reports no `mkdir` says nothing.
+
+*The run did nothing that lets the next one meet the folder.* That run does the same as
+this one until a call tells it of the folder. So each call of this run counts, and it
+gives `unshown` only if all of them are in this table. Every other call leaves it out,
+as does what the recorder does not know.
+
+| The test | `unshown` stays |
+| --- | --- |
+| does anything in the folder itself or below, as long as no link there leads out of it | yes |
+| `mkdir` of a folder that stands, `mkdtemp` anywhere | yes |
+| reads or copies a file, asks with `exists`, `access` or `realpath`, loads a module | yes, anywhere |
+| `stat`, `lstat`, `fstat`, `readdir`, `opendir`, `cp` of a folder that is not above it | yes |
+| any of these of a folder above it, the worktree too, by any name or through a link, before or after | no: the names, the number of links or the times show it |
+| makes, writes, moves, links or removes anything elsewhere in the worktree (`latest`, `latest.txt`) | no: that can hold the name |
+| `glob`, `watch`, and a function of `fs` that the recorder does not know | no |
+| starts a process or a thread, whatever that does | no |
+
+What Node itself asks of `stat` for a `realpath` or a `cp` counts for nothing. With these
+a test keeps its result: `fs.rm`, `fs.cp` into the folder, `mkdirp`, `make-dir`, `rimraf`,
+`fs-jetpack`, and of `fs-extra` all but `copy` and `move` into the folder, which ask for
+the `stat` of each folder above it. `del` asks for that of the worktree, and `tmp` makes
+names that nobody here can tell from fixed ones.
+
+No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
+`process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
+what the runner's own process lists (`globalSetup`, `import.meta.glob`).
+
+*A limit from before this row: a test that only writes.* All of this is asked for a name
+that the run reads or looks for. If a test makes and writes its folder, and asks for
+nothing in it, its row has no such name, so nothing is refused, whatever it leaves and
+whatever shows that to the next run. `.gitignore` has `/t-*/`, and `a.test.ts` is:
+
+```js
+const d = fs.mkdtempSync("t-");
+fs.writeFileSync(d + "/f", "1");
+// A: expect(fs.readFileSync(d + "/f", "utf8")).toBe("1");
+expect(fs.readdirSync(".").filter((x) => x.startsWith("t-")).length).toBeLessThan(2);
+```
+
+One edit of a module that the test imports, then `squeal status --wait` for it. By hand
+the second run fails.
+
+| | the line before this row (`de8260917c`) | with this row | 0.1.812 |
+| --- | --- | --- | --- |
+| as it stands | pass saved after 1 run | the same | pass saved after 1 run |
+| with line A | refused; the second run fails | the same | pass saved after 1 run |
+
+The same holds of a folder below `tmp/`, with the `stat` of the folder above it or a
+`mkdir` with a mode in place of the listing.
+
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for
 `box/package.json` and `box.js`. No other read of the run asked for it, in any
@@ -532,9 +592,11 @@ recorders, loads-only reports, routed runs and guests get no exception.
 **Still refused, on purpose, without this proof** (a failure is told all the same,
 at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 
-- **A run that leaves its scratch behind. The stable saves it.** The next run
+- **A run that leaves its scratch behind, but for a name by chance. The stable saves it.**
+  The next run
   would find what this one left, so its result says nothing about the next
-  one. Example: a test expects no `marker`, then writes it. The user is told
+  one. Example: a test expects no `marker`, then writes it. A name from the time or the
+  process number is refused too: one run cannot tell it from a fixed one. The user is told
   "3 runs in a row left files behind that they had made (...)". With a fixed
   name the next run usually settles it: the file then stood before the run.
 - A temporary file in a directory the test lists. The listing moves and
