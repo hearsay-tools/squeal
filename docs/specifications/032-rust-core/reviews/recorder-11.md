@@ -43,3 +43,24 @@ Repair: no walk when `options.filter` is a function. With a filter Node asks for
 ## Not tested
 
 A filter with `dereference`, native addons, a copy of the worktree by a program, containers, a remote machine, macOS.
+
+## Cost
+
+One test copies a folder of 50, 1,000 or 10,000 files of 200 bytes, in a project with 20 test files and all three folders. `4f9102c822` beside `19c4fa4c77` and stable, 3 pairs by turns, Xeon 6975P-C, 4 CPUs, steal at most 0.4 % ([53286008490](https://github.com/hearsay-tools/squeal/actions/runs/53286008490)). The head also holds the merged line (1394), so a small difference need not come from the recorder. Medians of the pairs.
+
+| | base | head | head / base | stable |
+| --- | --- | --- | --- | --- |
+| Edit of a module until the answer, 50 files copied | 0.38 s | 0.39 s | 1.02 | 0.51 s |
+| the same, 1,000 files | 0.38 s | 0.39 s | 1.02 | 0.51 s |
+| the same, 10,000 files | 0.57 s | 0.81 s | **1.41** | 1.50 s |
+| processor seconds of that edit, 50 files | 0.47 | 0.48 | 1.03 | 0.87 |
+| the same, 1,000 files | 0.48 | 0.54 | **1.14** | 0.95 |
+| the same, 10,000 files | 0.68 | 1.02 | **1.49** | 1.16 |
+| Edit of a copied file until the answer, 50 / 1,000 / 10,000 files | 0.1 s, wrong: nothing ran | 0.39 / 0.39 / 0.80 s, the test ran 9 of 9 times | | 0.49 s, wrong |
+| Edit of a module of a plain test | 0.38 s | 0.39 s | 1.02 | 0.50 s |
+| Start, nothing changed, until the answer | 0.36 s | 0.47 s | **1.30** | 1.27 s |
+| Memory, highest of all processes | 181 MiB | 204 MiB | **1.13** | 411 MiB |
+
+More than 10 % worse: the numbers in bold. That is the price of 11,050 files which are inputs now, and each number stays below stable. A test that copies 1,000 files or fewer answers as fast as before.
+
+The table of that run is red by my own scene: it gave the second worktree a name that the kit had taken, so each version ended before the last part. That part ran again.
