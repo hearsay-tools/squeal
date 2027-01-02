@@ -2,13 +2,11 @@
 //! that moves all the time, and when it may be listed again.
 use super::*;
 use squeal_watch::Batch;
-use std::time::Instant;
 
 /// A moment that came while the folder may not be listed again yet.
 const AGAIN_MS: u64 = 250;
 /// Names in a hidden folder begin a look no sooner than this after the last one.
 const LOOKS_MS: u64 = 1_000;
-
 /// Hints of names that came or went in a hidden folder. They go into the next
 /// look. If each began one there would be time for nothing else.
 #[derive(Default)]
@@ -19,28 +17,27 @@ pub(super) struct Rustles {
     pub lost_ms: u64,
 }
 
-/// A request waits for the folders that the tests list which still owe it a
-/// result, once nothing else does. It gives up if a program goes on there.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FolderWait(Option<Instant>);
-
-impl FolderWait {
-    /// `others`: it waits for something else too. `patience`: of each such test
-    /// (`FileView::awaits_folder`).
-    pub fn holds(&mut self, others: bool, patience: impl Iterator<Item = Duration>) -> bool {
-        let Some(shortest) = patience.min() else {
-            self.0 = None;
-            return false;
-        };
-        if others {
-            self.0 = None;
-            return true;
-        }
-        self.0.get_or_insert_with(Instant::now).elapsed() <= shortest
-    }
-}
-
 impl WorktreeEngine {
+    /// Somebody asks for results. Each request that comes to the daemon says so.
+    pub fn somebody_asks(&mut self) {
+        self.listing.asks(self.now);
+    }
+
+    /// Somebody writes in this folder, which the test lists, so it has no key.
+    pub(super) fn awaited_folder(&self, file: &TestFileRef) -> Option<&str> {
+        let key = self.inventory.index.as_ref()?.get(&self.ledger, file)?;
+        let now = Some(self.now);
+        (self.listing).hidden_of(&self.ledger, now, |dir| key.lists(dir))
+    }
+    /// It has no key now, so no run of it counts.
+    pub(super) fn lists_hidden(&self, file: &TestFileRef) -> bool {
+        let key = (self.inventory.index.as_ref()).and_then(|i| i.get(&self.ledger, file));
+        key.is_some_and(|key| {
+            let lists = |dir| key.lists(dir);
+            self.listing.hidden_of(&self.ledger, None, lists).is_some()
+        })
+    }
+
     /// To list a folder again begins a listing, so it ends none, and it takes no
     /// run that has ended its proof.
     fn may_free(&self) -> bool {
@@ -109,25 +106,31 @@ impl WorktreeEngine {
         let could_write = |f: &&Flight| f.active() || self.ran.contains(&f.tier.id);
         let runs: Vec<_> = self.flights.iter().filter(could_write).collect();
         let (ledger, inventory, first) = (&self.ledger, &self.inventory, &self.first);
-        let own = |dir: &Path| {
-            // A test that lists a folder writes below it too.
-            let above = dir
-                .ancestors()
-                .map(|dir| dir.as_os_str().as_encoded_bytes());
-            let above: Vec<_> = above.map(|dir| ledger.paths().lookup(dir)).collect();
-            // The worktree itself has no id.
-            let below = |lists: &dyn Fn(Option<PathId>) -> bool| {
-                above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
-            };
-            let mut files = runs.iter().flat_map(|f| &f.files);
-            files.any(|file| {
-                let key = first.known(inventory, ledger, file);
-                key.is_some_and(|key| below(&|dir| key.lists(dir)))
-            })
-        };
-        (self.listing).note_moves(ledger, pass, self.now, (patience, lost, cut), own);
+        let own = reach(ledger, inventory, first, &runs);
+        // The look read the folders after this step began, so they have stood still
+        // since its end at most.
+        let now = self.now + took;
+        (self.listing).note_moves(ledger, pass, now, (patience, lost, cut), own);
         let active = self.flights.iter().filter(|f| f.active());
         self.ran = active.map(|f| f.tier.id).collect();
+    }
+
+    /// After a listing. In a folder in which a name comes and goes all the time the
+    /// result of an earlier run is good again each time it is as it was then. Who
+    /// asks is answered, so the folder holds up nobody without end.
+    pub(super) fn note_results_that_stand(&mut self) {
+        if !self.listing.holds_up() {
+            return;
+        }
+        let stands = |id, name, key: &str| {
+            let known = self.outcomes.known_by_id(name);
+            known.is_some_and(|known| self.inventory.trusted(id, known, key))
+        };
+        for (id, name, key) in self.inventory.rows() {
+            if stands(id, name, &key.key) {
+                self.listing.answers(|dir| key.lists(dir));
+            }
+        }
     }
 
     /// After a run. What refused it can be somebody who writes in a folder that
@@ -150,9 +153,15 @@ impl WorktreeEngine {
         if self.deferred.is_some() || !self.may_free() {
             return Ok(());
         }
-        let runs = !self.flights.is_empty();
+        let runs: Vec<_> = self.flights.iter().collect();
         let (ledger, now) = (&self.ledger, self.now);
-        if self.listing.moves_alone(ledger, now, runs)? || self.listing.stands_again(ledger, now)? {
+        let own = reach(ledger, &self.inventory, &self.first, &runs);
+        let still = self.listing.looked_twice(ledger, now, own)?;
+        let stand = self.listing.stand_still(ledger, now)?;
+        // The last write can have come with the last of the runs that were refused, or
+        // just after it, and nothing else tells of it or ends the rest.
+        let tries = self.try_listers(&still, false);
+        if tries | self.try_listers(&stand, true) || !stand.is_empty() {
             self.deferred = Some(Batch {
                 reconcile: false,
                 paths: vec![],
@@ -163,6 +172,34 @@ impl WorktreeEngine {
         Ok(())
     }
 
+    /// Nobody writes in these now, so their tests rest no longer. `anew`: somebody
+    /// did, and else it can have been the test itself, which one run tells. Whether
+    /// there is such a test.
+    fn try_listers(&mut self, folders: &[Option<PathId>], anew: bool) -> bool {
+        if folders.is_empty() {
+            return false;
+        }
+        let rows = self.inventory.rows().map(|(id, _, key)| (id, key));
+        let (ledger, now) = (&self.ledger, Some(self.now));
+        let waits = |lists: &dyn Fn(Option<PathId>) -> bool| {
+            self.listing.hidden_of(ledger, now, lists).is_some()
+        };
+        let listers = rows.filter(|(id, key)| {
+            self.scheduler.rests(*id)
+                && folders.iter().any(|&dir| key.lists(dir))
+                // Nor in the others that it lists.
+                && !waits(&|dir| key.lists(dir))
+        });
+        let mut tries = false;
+        for id in listers.map(|(id, _)| id).collect::<Vec<_>>() {
+            tries |= self.scheduler.try_now(self.now, id, anew);
+        }
+        if tries {
+            self.planner_wake = None;
+        }
+        tries
+    }
+
     /// The next moment for that.
     pub(super) fn still_wake(&self) -> u64 {
         let rustles = (self.rustles.hints.as_ref()).map_or(u64::MAX, |_| self.rustles.from);
@@ -170,5 +207,30 @@ impl WorktreeEngine {
             due if due > self.now => due,
             _ => self.now.saturating_add(AGAIN_MS),
         }
+    }
+}
+
+/// Whether one of these runs can have moved a folder: it has a test that lists it.
+fn reach<'a>(
+    ledger: &'a Ledger,
+    inventory: &'a Inventory,
+    first: &'a first::First,
+    runs: &'a [&'a Flight],
+) -> impl Fn(&Path) -> bool + 'a {
+    move |dir| {
+        // A test that lists a folder writes below it too.
+        let above = dir
+            .ancestors()
+            .map(|dir| dir.as_os_str().as_encoded_bytes());
+        let above: Vec<_> = above.map(|dir| ledger.paths().lookup(dir)).collect();
+        // The worktree itself has no id.
+        let below = |lists: &dyn Fn(Option<PathId>) -> bool| {
+            above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
+        };
+        let mut files = runs.iter().flat_map(|f| &f.files);
+        files.any(|file| {
+            let key = first.known(inventory, ledger, file);
+            key.is_some_and(|key| below(&|dir| key.lists(dir)))
+        })
     }
 }

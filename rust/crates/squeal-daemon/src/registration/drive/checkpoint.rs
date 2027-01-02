@@ -10,7 +10,7 @@ mod warmup;
 use super::{Call, Command, Explicit, Owner, Response, WorktreeEngine, epoch};
 use crate::journal::queue::{Request, Step};
 use squeal_engine::{
-    assembly::{FileDetailView, FileView, FolderWait},
+    assembly::{FileDetailView, FileView},
     outcomes::{Decision, Outcome},
 };
 use squeal_policy::LoadedPolicy;
@@ -67,9 +67,8 @@ pub(super) struct Active {
     asks: Vec<TestFileRef>,
     // All have a result, some at the key of another worktree's walk.
     confirms: bool,
-    /// For folders that somebody writes in (032-1394), and when to look again:
-    /// no publication tells that it goes on.
-    folders: FolderWait,
+    /// When to look again at a test that waits for a folder (032-1394). No
+    /// publication tells that it only rests.
     look_at: Option<Instant>,
 }
 
@@ -203,7 +202,7 @@ impl Active {
         let forced = self.forced();
         let mut before = std::mem::take(&mut self.selected);
         let (mut owed, mut unproved, mut unknown) = (false, false, false);
-        let mut folders = vec![];
+        self.look_at = None;
         for row in &rows {
             if self.fast && !row.owner.is_some_and(|g| g.name == "tests") {
                 continue;
@@ -221,9 +220,13 @@ impl Active {
                 input.run = input.run.filter(|run| current(f) && Some(run) == ran);
             }
             let answered = self.warmup.is_none() && told(f, &input);
+            if f.awaits_folder.is_some() {
+                self.look_at = Some(Instant::now() + FOLDERS);
+            }
             let rests = input.unknown || (f.rests && (!input.strict || input.again));
             if !answered && rests && f.awaits_folder.is_some() {
-                folders.extend(f.awaits_folder);
+                // It has a key and a run once nobody writes there (032-1394).
+                owed = true;
             } else if answered || rests {
                 unknown = true;
             } else if !current(f) || (input.strict && input.run.as_ref() != ran) {
@@ -236,10 +239,9 @@ impl Active {
                     owed = true;
                 } else if f.looks_again
                     || matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))
+                    || f.awaits_folder.is_some()
                 {
                     owed = true;
-                } else if f.awaits_folder.is_some() {
-                    folders.extend(f.awaits_folder);
                 } else {
                     unproved = true;
                 }
@@ -248,10 +250,6 @@ impl Active {
         }
         self.queue.retain(|file| self.selected.contains_key(file));
         self.dirty = false;
-        let waits = !folders.is_empty();
-        let holds = (self.folders).holds(owed || unproved, folders.into_iter());
-        self.look_at = holds.then(|| Instant::now() + FOLDERS);
-        (owed, unknown) = (owed || holds, unknown || waits && !holds);
         if unproved {
             return Check::End("abandoned");
         }
@@ -402,7 +400,6 @@ impl Tracker {
             dirty: true,
             asks: vec![],
             confirms: false,
-            folders: FolderWait::default(),
             look_at: None,
         };
         for row in view.file_details().take_while(|_| !c.awaiting_install) {

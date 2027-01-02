@@ -337,6 +337,7 @@ impl WorktreeEngine {
                 self.later.gave_way();
             }
             self.listed.publish();
+            self.note_results_that_stand();
             self.stands = Some(self.withdrawals);
             self.bare = false;
             self.grown.clear();

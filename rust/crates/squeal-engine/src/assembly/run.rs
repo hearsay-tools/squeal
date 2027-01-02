@@ -288,6 +288,15 @@ impl WorktreeEngine {
             .collect();
         let end = f.end(batch);
         let outdated = self.outdated(&f, batch);
+        // What moved their folders has left nobody behind.
+        if let Some(index) = &self.inventory.index {
+            let saved = batch.files.iter();
+            for file in saved.filter(|f| f.decision == Decision::Accepted) {
+                if let Some(key) = index.get(&self.ledger, &file.file) {
+                    self.listing.rests_no_more(|dir| key.lists(dir));
+                }
+            }
+        }
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {
                 delivered: f.delivered(),

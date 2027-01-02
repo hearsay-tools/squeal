@@ -287,6 +287,28 @@ impl Scheduler {
         }
     }
 
+    /// Nobody moves now what moved during its runs, so it rests no longer. `anew`:
+    /// somebody else did that, and the file starts anew. Else one run tells whether
+    /// the test did, instead of its first rest, and only once in a row. A group that
+    /// runs when somebody asks has been asked. Whether it was such a file.
+    pub fn try_now(&mut self, now: u64, id: FileId, anew: bool) -> bool {
+        let first = |e: &&Entry| e.rest.is_some() && (anew || e.refused == AT_ONCE);
+        let Some(e) = self.files.get(&id).filter(first) else {
+            return false;
+        };
+        let (key, asked) = (e.work.key.clone(), self.asked_only(&e.work));
+        let entry = self.files.get_mut(&id).unwrap();
+        match anew {
+            true => entry.wake(),
+            false => entry.end_rest(),
+        }
+        if asked {
+            entry.ask_again();
+        }
+        self.move_up_held(now, id, &key);
+        true
+    }
+
     /// Repeated env-only writes will not settle by waiting longer. A new
     /// key or an explicit request wakes the file as usual.
     pub fn wait_for_edit(&mut self, id: FileId) {

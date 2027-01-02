@@ -449,9 +449,11 @@ daemon that listens.
   dependencies reports a skip, not a validation verdict. `--no-warmup` never
   enters this code.
 
-**A folder in which somebody writes** (032-1394). A test that lists it has no key
-until it stands still, so it is neither queued nor running. Its row then has
-`awaitsFolderMs`: for how long a request holds for it (`FolderWait` in the engine).
-It is `Phase::Folder` for that long once nothing else is pending, and unknown after
-that. `run` has the same rule in `selection/follow.rs`, `run --all` in the daemon's
-checkpoint.
+**A folder in which somebody writes** (032-1394). A test that lists it rests or has no
+key until it stands still, so it is neither queued nor running. Its row then names the
+folder, `awaitsFolder`. It is `Phase::Folder`, and the wait goes on to its deadline. The
+files that do so when the wait begins are asked about too (`behind_folders`), or nobody
+would move them up later. While the folder is not hidden such a file has a key, so the wait
+asks for one run of it, as for any other that rests. `run` has the same rule in `selection/follow.rs`, `run --all` in
+the daemon's checkpoint. Only `run --wait` without a number gives up, after half a minute in which
+nothing else was left to wait for.

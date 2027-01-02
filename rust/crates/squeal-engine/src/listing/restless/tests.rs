@@ -1,4 +1,4 @@
-use super::*;
+use super::{rests::ROUND_MS, *};
 use std::fs;
 
 /// For `rounds.rs`.
@@ -14,77 +14,88 @@ impl Listing {
 
 const QUICK: u64 = PATIENCE_MS;
 
-fn hidden_after(moves: &[u64]) -> bool {
-    hides(moves, true)
-}
-fn hides(moves: &[u64], cut: bool) -> bool {
-    let mut folder = Folder::new(moves[0]);
-    for &at in moves {
+/// When these moves hide a folder.
+fn hides(mut folder: Folder, moves: impl Iterator<Item = (u64, bool)>) -> Option<u64> {
+    for (at, cut) in moves {
         folder.moved(at, QUICK, cut);
         folder.last = at;
-    }
-    folder.hidden
-}
-
-#[test]
-fn only_moves_in_a_row_hide_a_folder() {
-    assert!(!hidden_after(&[5]));
-    assert!(!hidden_after(&[5, 105]));
-    assert!(hidden_after(&[5, 105, 205]));
-    assert!(hidden_after(&[5, 2_005, 4_005]));
-    // One move every three seconds ends no listing that takes less.
-    assert!(!hidden_after(&[5, 3_005, 6_005, 9_005, 12_005]));
-    assert!(hidden_after(&[5, 3_005, 3_105, 3_205]));
-    let mut folder = Folder::new(5);
-    for at in [5, 3_005, 6_005] {
-        folder.moved(at, 3_000, true);
-        folder.last = at;
-    }
-    assert!(folder.hidden && folder.pause == 6_000);
-}
-
-/// A few names one after another, each listed before the next one comes, are what
-/// edits bring. A second later than they would be listed is too late.
-#[test]
-fn moves_that_end_no_listing_hide_a_folder_only_if_they_go_on() {
-    let moves: Vec<_> = (1..=12).map(|n| n * 500).collect();
-    assert!(!hides(&moves[..11], false));
-    assert!(hides(&moves, false));
-    let seldom: Vec<_> = (1..=40).map(|n| n * 3_000).collect();
-    assert!(!hides(&seldom, false));
-    let mut folder = Folder::new(0);
-    for (n, cut) in [true, false, true, false, true].into_iter().enumerate() {
-        assert!(!folder.hidden);
-        folder.moved(n as u64 * 100, QUICK, cut);
-        folder.last = n as u64 * 100;
-    }
-    assert!(folder.hidden);
-}
-
-#[test]
-fn a_folder_that_moves_again_soon_is_hidden_for_longer() {
-    let mut folder = Folder::new(0);
-    let mut now = 0;
-    let mut pauses = vec![];
-    for _ in 0..7 {
-        for _ in 0..3 {
-            now += 100;
-            folder.moved(now, QUICK, true);
-            folder.last = now;
+        if folder.hidden {
+            return Some(at);
         }
-        assert!(folder.hidden);
-        pauses.push(folder.pause);
-        now = folder.due();
-        folder.free(now);
     }
-    assert_eq!(pauses, [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
-    now += LONGEST_MS;
-    for _ in 0..3 {
-        now += 100;
-        folder.moved(now, QUICK, true);
-        folder.last = now;
+    None
+}
+/// So nobody is held up without end, and the time begins anew.
+#[test]
+fn a_result_meanwhile_keeps_a_folder_listed() {
+    let mut folder = Folder::new(0);
+    for (at, cut) in each(100, 60_000) {
+        folder.moved(at, QUICK, cut);
+        folder.last = at;
+        if at % 9_000 == 5 {
+            folder.from = None;
+        }
     }
-    assert_eq!(folder.pause, STILL_MS);
+    assert!(!folder.hidden);
+}
+fn each(ms: u64, to: u64) -> impl Iterator<Item = (u64, bool)> {
+    (5..=to).step_by(ms as usize).map(|at| (at, true))
+}
+
+/// A build that ends sooner hides nothing, however many looks it ends.
+#[test]
+fn a_folder_is_hidden_once_it_has_held_somebody_up_for_long() {
+    assert_eq!(hides(Folder::new(0), each(100, 9_905)), None);
+    assert_eq!(hides(Folder::new(0), each(100, 60_000)), Some(10_005));
+    assert_eq!(hides(Folder::new(0), each(1_900, 60_000)), Some(11_405));
+    // One move every three seconds ends no listing that takes less.
+    assert_eq!(hides(Folder::new(0), each(3_000, 600_000)), None);
+    // Nobody waits.
+    let idle = each(100, 60_000).map(|(at, _)| (at, false));
+    assert_eq!(hides(Folder::new(0), idle), None);
+    // Two builds, with a pause between.
+    let builds = each(100, 8_000).chain(each(100, 8_000).map(|(at, cut)| (at + 11_000, cut)));
+    assert_eq!(hides(Folder::new(0), builds), None);
+}
+
+fn hidden(now: u64) -> Folder {
+    let mut folder = Folder::new(0);
+    (folder.hidden, folder.last) = (true, now);
+    folder.watch(now, 0);
+    folder
+}
+
+/// Else each pause of the same writing would hold everybody up once more.
+#[test]
+fn what_goes_on_after_a_release_hides_the_folder_at_once() {
+    for (after, at_once) in [(300, true), (9_999, true), (10_000, false)] {
+        let mut folder = hidden(0);
+        folder.free(50_000);
+        let first = std::iter::once((50_000 + after, true));
+        assert_eq!(hides(folder, first).is_some(), at_once, "{after}");
+    }
+}
+
+/// It stands still for a moment, or for longer than it did between two moves.
+#[test]
+fn the_pause_of_a_hidden_folder_is_short_whoever_wrote_there() {
+    let mut folder = Folder::new(0);
+    for _ in 0..40 {
+        folder.watch(1_000, 0);
+        folder.last = 1_000;
+        assert_eq!(folder.due(), 1_200);
+        folder.free(1_200);
+    }
+    for (gap, pause) in [
+        (90, 200),
+        (100, 200),
+        (300, 600),
+        (700, 1_000),
+        (5_000, 1_000),
+    ] {
+        folder.gap = gap;
+        assert_eq!(folder.due(), 1_000 + pause, "{gap}");
+    }
 }
 
 struct Dir(PathBuf);
@@ -115,7 +126,7 @@ impl Drop for Dir {
 fn a_folder_is_still_only_after_its_pause() {
     let dir = Dir::new("still");
     let mut folder = Folder::new(100);
-    (folder.hidden, folder.pause, folder.seen) = (true, 1_000, dir.read());
+    (folder.hidden, folder.least, folder.seen) = (true, 1_000, dir.read());
     let still = |folder: &Folder, now| folder.still(dir.read().as_ref(), now);
     assert!(!still(&folder, 1_099));
     assert!(still(&folder, 1_100));
@@ -165,7 +176,7 @@ fn a_hidden_folder_may_move_during_a_look_but_not_be_another_one() {
 
 /// What moves while no run is open, somebody else moves.
 #[test]
-fn a_move_during_a_rest_hides_a_folder() {
+fn a_test_that_rests_waits_for_a_folder_that_moves_then() {
     let dir = Dir::new("rest");
     let mut folder = Folder::new(0);
     let mut looks = vec![];
@@ -174,7 +185,7 @@ fn a_move_during_a_rest_hides_a_folder() {
         looks.push(at);
         folder.probed(dir.read(), at);
     }
-    assert!(!folder.hidden);
+    assert!(!folder.awaited);
     assert_eq!(looks[..4], [1_250, 1_500, 2_000, 3_000]);
     assert!(looks.len() == 8 && looks[7] < 40_000);
     // A move, and one during the first look.
@@ -183,27 +194,29 @@ fn a_move_during_a_rest_hides_a_folder() {
         folder.suspect(1_000);
         if first {
             folder.probed(dir.read(), 1_250);
-            assert!(!folder.hidden);
+            assert!(!folder.awaited);
             dir.write("data/new");
             folder.probed(dir.read(), 1_500);
         } else {
             folder.probed(None, 1_250);
         }
-        assert!(folder.hidden && folder.probe.is_none());
-        assert!(folder.pause >= STILL_MS && folder.pause <= 2_500);
+        // It is listed as before, so who asks has the runs that it had before.
+        assert!(folder.awaited && !folder.hidden && folder.probe.is_none());
+        assert_eq!(folder.due(), folder.last + STILL_MS);
     }
 }
 
-/// It is hidden in a round, whoever rests, and is listed again after its pause.
+/// Who rests waits for it in a round, and for no longer than its pause.
 fn round(folder: &mut Folder, tests: u32, now: &mut u64) -> Option<u64> {
     folder.last = *now; // the move that refused the last run
     (0..tests).for_each(|_| folder.suspect(*now));
     folder.probe.as_ref()?;
     folder.probed(None, *now + 250);
-    assert!(folder.hidden);
+    assert!(folder.awaited);
+    let pause = folder.due() - folder.last;
     *now = folder.due();
     folder.free(*now);
-    Some(folder.pause)
+    Some(pause)
 }
 
 /// Else what a run leaves behind, which writes after each run, would end each
@@ -216,14 +229,14 @@ fn a_test_that_rests_again_and_again_only_rests_in_the_end() {
         while let Some(pause) = round(&mut folder, tests, &mut now) {
             pauses.push(pause);
             folder.touched(true);
-            assert!(folder.matters(now + 590_000));
+            assert!(folder.matters(now + 560_000));
         }
-        let long = [LONGEST_MS; 5];
-        assert_eq!(pauses[..5], [1_000, 2_000, 4_000, 8_000, 16_000], "{tests}");
-        assert_eq!(pauses[5..], long, "{tests}");
+        let first = [STILL_MS, 1_000, 2_000, 4_000, 8_000, 16_000];
+        assert_eq!(pauses[..6], first, "{tests}");
+        assert_eq!(pauses[6..], [LONGEST_MS; 4], "{tests}");
         assert!(!folder.matters(now + 610_000));
         // Who asks has one more.
-        folder.asked();
+        folder.asked(now);
         assert!(round(&mut folder, tests, &mut now).is_some());
         assert!(round(&mut folder, tests, &mut now).is_none());
     }
@@ -241,18 +254,26 @@ fn a_move_before_the_next_run_begins_the_rounds_anew() {
     // Later ones can come from what the first run left behind.
     folder.touched(true);
     folder.touched(false);
-    assert_eq!(round(&mut folder, 4, &mut now), Some(2 * STILL_MS));
+    assert_eq!(round(&mut folder, 4, &mut now), Some(2 * ROUND_MS));
 }
 
 /// Its pause can be long, but the quiet counts from the last move.
 #[test]
 fn a_hidden_folder_is_looked_at_more_often_than_it_can_be_listed() {
-    let mut folder = Folder::new(0);
-    (folder.hidden, folder.pause, folder.last, folder.checked) = (true, LONGEST_MS, 100, 100);
+    let mut folder = hidden(100);
+    folder.watch(100, LONGEST_MS);
     assert_eq!(folder.look_at(), 100 + LOOK_MS);
-    folder.checked = 28_000;
+    // The last look before its end is at its end.
+    folder.checked = 30_050;
     assert_eq!(folder.look_at(), 100 + LONGEST_MS);
-    folder.asked();
-    assert_eq!((folder.due(), folder.pause), (100 + STILL_MS, STILL_MS));
-    assert!(folder.look_at() <= 100 + STILL_MS);
+    folder.asked(30_060);
+    assert_eq!(folder.due(), 100 + STILL_MS);
+    // After a minute in which nobody asked there are fewer.
+    folder.checked = 91_000;
+    assert_eq!(folder.look_at(), 91_000 + LATER_MS);
+    folder.asked(91_100);
+    assert_eq!(folder.look_at(), 91_000 + LOOK_MS);
+    // One that takes long has fewer too.
+    folder.took = Duration::from_millis(8);
+    assert_eq!(folder.look_at(), 91_000 + 400);
 }

@@ -43,7 +43,6 @@ mod remote;
 mod rest;
 mod restless;
 pub use rest::Rest;
-pub use restless::FolderWait;
 mod run;
 pub use remote::heals;
 pub(crate) use remote::remote_reason;
@@ -570,7 +569,6 @@ impl WorktreeEngine {
     }
     /// Somebody asks, and wants all that is there now.
     pub fn reconcile(&mut self) {
-        self.listing.asks();
         self.start_over();
         self.watch.request_reconcile();
     }

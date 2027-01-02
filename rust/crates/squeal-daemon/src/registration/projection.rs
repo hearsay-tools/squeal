@@ -7,7 +7,6 @@ use squeal_engine::{
     outcomes::{Known, Outcome},
 };
 use squeal_scheduler::Phase;
-use std::time::Duration;
 
 const HOSTS: usize = 2048;
 
@@ -50,8 +49,8 @@ pub struct File {
     pub rests: bool,
     /// Its new failure stands, and it runs once more by itself (032-904).
     pub looks_again: bool,
-    /// For how long a request waits for the folders that it lists (032-1394).
-    pub awaits_folder: Option<Duration>,
+    /// Somebody writes in this folder, which it lists. A request waits for it (032-1394).
+    pub awaits_folder: Option<String>,
     /// Its walk is one of another worktree still (032-1082).
     pub unconfirmed: bool,
     pub known: Option<Counts>,
@@ -175,7 +174,7 @@ where
             moment_pending: f.moment_pending,
             rests: f.rests,
             looks_again: f.looks_again,
-            awaits_folder: f.awaits_folder,
+            awaits_folder: f.awaits_folder.map(String::from),
             unconfirmed: f.unconfirmed,
             known: f.known.map(|k| counts(k, f.key)),
         })

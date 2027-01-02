@@ -1,7 +1,7 @@
 mod follow;
 use super::*;
+pub(super) use follow::gives_up;
 use follow::print;
-use squeal_engine::assembly::FolderWait;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct File {
@@ -47,8 +47,8 @@ pub(super) struct Selection {
     covered: HashSet<TestFileRef>,
     /// The inventory that the files were last held against.
     seen: u64,
-    /// A checkpoint's wait is the daemon's.
-    folders: FolderWait,
+    /// Somebody writes in this folder, and nothing else holds up the request.
+    folder: Option<String>,
 }
 fn rows(reply: &Value) -> io::Result<&[Value]> {
     let obs = &reply["observation"];
@@ -96,7 +96,7 @@ impl Selection {
             open: plan.args.paths.is_empty(),
             covered: HashSet::new(),
             seen: if waiting { 0 } else { print(first)? },
-            folders: FolderWait::default(),
+            folder: None,
         };
         if waiting {
             return Ok(selection);
@@ -247,12 +247,17 @@ impl Selection {
         if let Some(receipt) = &self.checkpoint {
             let fast = plan.args.mode == Mode::Fast;
             let rests = self.files.iter().any(|f| f.rests);
-            match live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
+            match live.wait_checkpoint(&receipt.id, self.revision, (fast, rests), &mut self.folder)
+            {
                 Ok(why) => ended = why,
                 Err(e) => {
                     let late = e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e);
                     let why = if late {
-                        "the deadline passed before every test file had a result at its present inputs; the checkpoint goes on in the daemon".into()
+                        let folder = self.folder.as_deref().map(follow::writes_in);
+                        let folder = folder.map_or_else(String::new, |why| format!("; {why}"));
+                        format!(
+                            "the deadline passed before every test file had a result at its present inputs{folder}; the checkpoint goes on in the daemon"
+                        )
                     } else {
                         e.to_string()
                     };
@@ -350,6 +355,11 @@ impl Selection {
             }
             confirm = false;
             self.confirm(live);
+            if let Some(folder) = &self.folder
+                && live.gives_up(since)
+            {
+                return (gives_up(folder), 3);
+            }
             if live.rest(since).is_err() {
                 break;
             }
@@ -533,7 +543,7 @@ mod tests {
             open: false,
             covered: HashSet::new(),
             seen: 0,
-            folders: FolderWait::default(),
+            folder: None,
         };
         s.admitted(Receipt {
             id: "id".into(),

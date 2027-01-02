@@ -1,8 +1,8 @@
 //! 032-1394. Somebody writes all the time in a folder that a test lists. Each
-//! new name there would end the listing of all tests, so none could end. After
-//! a few that did so the folder counts as one that nobody can list: its readers
-//! get no key, and the others wait no longer. It is listed again once it stands
-//! still.
+//! new name there would end the listing of all tests, so none could end. Once
+//! that has held somebody up for ten seconds, with no result meanwhile, the folder
+//! counts as one that nobody can list: its readers get no key, and the others wait
+//! no longer. It is listed again as soon as it stands still.
 mod rests;
 
 use super::{
@@ -20,24 +20,29 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// So many moves in a row that each cost somebody hide a folder, for it could go
-/// on like this: each ended a listing, or came into the look for an edit or for a
-/// run that ended. One that nobody waits for costs nobody.
-const CUTS: u32 = 3;
-/// So many in a row are no edits any more, and each costs a listing.
-const MOVES: u32 = 12;
+/// So long a folder holds somebody up before it is hidden: each look that it
+/// ended was for a listing, an edit or a run that ended, and no result was saved
+/// or was good again.
+/// A build that ends sooner hides nothing, and who waits has the answer as soon as it
+/// has ended.
+const HELD_MS: u64 = 10_000;
 /// Two moves with more than this between them are not in a row, or more than a
 /// listing takes that they can end.
 const PATIENCE_MS: u64 = 2_000;
-/// A hidden folder has to stand still for so long, or twice the longest time
-/// between two of its moves. Each time it is hidden again soon it is twice that.
-const STILL_MS: u64 = 1_000;
+/// A hidden folder is listed again once it has stood still for so long, or for
+/// twice the longest time that it did so between two moves, but at most for `MOST_STILL_MS`.
+const STILL_MS: u64 = 200;
+const MOST_STILL_MS: u64 = 1_000;
+/// For a folder that a run may have left somebody behind in, see `rests.rs`.
 const LONGEST_MS: u64 = 30_000;
-/// A long pause begins with the last move, so a hidden folder is looked at more
-/// often than it could be listed again.
-const LOOK_MS: u64 = 4_000;
-/// So much later than its pause a move can be found that came before a request.
-const FOUND: Duration = Duration::from_secs(2);
+/// The looks at a watched folder: one directory each, and no listing. Who asks, or
+/// has just lost the folder, sees the end at once.
+const LOOK_MS: u64 = 50;
+const LATER_MS: u64 = 500;
+const EAGER_MS: u64 = 60_000;
+/// The pause is no shorter than so many times the last look: a folder with 20,000
+/// names takes 8 ms.
+const SHARE: u64 = 50;
 
 #[derive(Default)]
 pub(super) struct Restless(BTreeMap<Directory, Folder>);
@@ -45,17 +50,21 @@ pub(super) struct Restless(BTreeMap<Directory, Folder>);
 struct Folder {
     /// How it was last found. None if it moved while it was read.
     seen: Option<Read>,
-    moves: u32,
-    /// Those of them that cost somebody.
-    cuts: u32,
-    /// The last one, and the longest time between two.
+    /// The first of the moves in a row that cost somebody.
+    from: Option<u64>,
+    /// The last move, and the longest time without one while it was watched.
     last: u64,
-    last_at: Instant,
     gap: u64,
     hidden: bool,
-    pause: u64,
-    /// When `stands_again` last looked at it, or it was hidden.
+    /// Its tests rest until it stands still. It is listed as any other.
+    awaited: bool,
+    /// It has to stand still for no less than this.
+    least: u64,
+    /// When `stand_still` last looked at it, or that began, and how long it took.
     checked: u64,
+    took: Duration,
+    /// When that began, or somebody asked.
+    eager: u64,
     /// When it was last listed again.
     freed: Option<u64>,
     probe: Option<rests::Probe>,
@@ -82,31 +91,42 @@ impl Folder {
     fn new(now: u64) -> Self {
         Self {
             seen: None,
-            moves: 0,
-            cuts: 0,
+            from: None,
             last: now,
-            last_at: Instant::now(),
             gap: 0,
             hidden: false,
-            pause: 0,
+            awaited: false,
+            least: 0,
             checked: now,
+            took: Duration::ZERO,
+            eager: now,
             freed: None,
             probe: None,
             rounds: 0,
             untouched: false,
         }
     }
-    /// It can be listed again then.
+    /// The looks tell when it stands still.
+    fn watched(&self) -> bool {
+        self.hidden || self.awaited
+    }
+    /// It stands still then, if nothing moves.
     fn due(&self) -> u64 {
-        self.last.saturating_add(self.pause)
+        let still = (2 * self.gap).clamp(STILL_MS, MOST_STILL_MS);
+        self.last.saturating_add(still.max(self.least))
     }
-    /// The next look at a hidden one.
+    /// The next look at a watched one.
     fn look_at(&self) -> u64 {
-        self.due().min(self.checked.saturating_add(LOOK_MS))
-    }
-    /// A move was found.
-    fn found(&mut self, now: u64) {
-        (self.last, self.last_at) = (now, Instant::now());
+        let eager = self.checked.saturating_sub(self.eager) < EAGER_MS;
+        let pause = if eager { LOOK_MS } else { LATER_MS };
+        let pause = pause.max(self.took.as_millis() as u64 * SHARE);
+        let next = self.checked.saturating_add(pause);
+        // The look that lists it again can be later than it is due.
+        if self.due() > self.checked {
+            next.min(self.due())
+        } else {
+            next
+        }
     }
     /// Has it stood still for long enough?
     fn still(&self, read: Option<&Read>, now: u64) -> bool {
@@ -114,45 +134,44 @@ impl Folder {
     }
     /// One that is not hidden moved. `cut`: it cost somebody.
     fn moved(&mut self, now: u64, patience: u64, cut: bool) {
-        let gap = now.saturating_sub(self.last);
-        if self.moves == 0 || gap > patience {
-            (self.moves, self.cuts, self.gap) = (0, 0, 0);
-        } else {
-            self.gap = self.gap.max(gap);
+        if now.saturating_sub(self.last) > patience {
+            self.from = None;
         }
-        self.moves += 1;
-        self.cuts += u32::from(cut);
-        if self.cuts < CUTS && self.moves < MOVES {
+        if !cut {
             return;
         }
-        let again = (self.freed).is_some_and(|at| now.saturating_sub(at) < LONGEST_MS);
-        let longer = if again { 2 * self.pause } else { 0 };
-        self.pause = (2 * self.gap).max(STILL_MS).max(longer).min(LONGEST_MS);
-        (self.hidden, self.checked) = (true, now);
+        let from = *self.from.get_or_insert(now);
+        // One that begins again at once goes on.
+        let again = (self.freed).is_some_and(|at| now.saturating_sub(at) < HELD_MS);
+        if !again && !self.awaited {
+            self.gap = 0;
+        }
+        if again || now.saturating_sub(from) >= HELD_MS {
+            self.hidden = true;
+            self.watch(now, 0);
+        }
     }
-    /// One that is listed again is known for as long as it was hidden.
+    fn watch(&mut self, now: u64, least: u64) {
+        self.least = least;
+        (self.checked, self.eager) = (now, now);
+    }
+    /// One that is listed again is known for as long as it can matter.
     fn matters(&self, now: u64) -> bool {
         let since = now.saturating_sub(self.last.max(self.freed.unwrap_or(0)));
-        self.hidden || since < 2 * LONGEST_MS || self.remembers(since)
+        self.watched() || since < 2 * LONGEST_MS || self.remembers(since)
     }
     fn free(&mut self, now: u64) {
-        (self.hidden, self.freed, self.untouched) = (false, Some(now), true);
-        (self.moves, self.cuts, self.gap) = (0, 0, 0);
+        if std::mem::take(&mut self.hidden) {
+            self.freed = Some(now);
+        }
+        (self.awaited, self.untouched) = (false, true);
+        self.from = None;
     }
 }
 
 impl Restless {
     pub fn hides(&self, dir: Directory) -> bool {
         self.0.get(&dir).is_some_and(|f| f.hidden)
-    }
-
-    /// A request waits for the folders of a test that are hidden, as they can
-    /// stand still from now on, but not for a program that goes on. So only one
-    /// that is no older than this waits: no move was found since it came.
-    pub fn patience(&self, lists: impl Fn(Directory) -> bool) -> Option<Duration> {
-        let hidden = self.0.iter().filter(|(dir, f)| f.hidden && lists(**dir));
-        let waits = |f: &Folder| f.last_at.elapsed() + Duration::from_millis(f.pause) + FOUND;
-        hidden.map(|(_, f)| waits(f)).min()
     }
 
     /// What a look shows of a hidden folder, and how it is.
@@ -217,7 +236,7 @@ impl Listing {
                     folder.moved(now, patience.max(PATIENCE_MS) + lost, cut);
                 }
             }
-            folder.found(now);
+            folder.last = now;
         }
         let views = &pass.observed.views;
         folders.retain(|dir, f| views.contains_key(dir) && f.matters(now));
@@ -255,23 +274,58 @@ impl Listing {
             dir.is_some() && self.restless.hides(dir)
         })
     }
-    /// For how long a request waits for the hidden folders that a test lists.
-    pub(crate) fn patience(&self, lists: impl Fn(Directory) -> bool) -> Option<Duration> {
-        self.restless.patience(lists)
+    /// A test has no key or rests because somebody writes in this folder, which it
+    /// lists. Or it has just begun to rest, and the looks will soon tell whether
+    /// somebody does. `None`: only those that are hidden.
+    pub(crate) fn hidden_of<'a>(
+        &self,
+        ledger: &'a Ledger,
+        now: Option<u64>,
+        lists: impl Fn(Directory) -> bool,
+    ) -> Option<&'a str> {
+        let folders = self.restless.0.iter();
+        let waits = |f: &Folder, now| f.awaited || f.in_doubt(now);
+        let mut held = folders.filter(|(_, f)| f.hidden || now.is_some_and(|now| waits(f, now)));
+        let (dir, _) = held.find(|(dir, _)| lists(**dir))?;
+        let name = bare(ledger, *dir).ok()?;
+        Some(if name.is_empty() { "." } else { name })
     }
     /// Somebody asks for results, of whichever test.
-    pub(crate) fn asks(&mut self) {
-        self.restless.0.values_mut().for_each(Folder::asked);
+    pub(crate) fn asks(&mut self, now: u64) {
+        let folders = self.restless.0.values_mut();
+        folders.for_each(|f| f.asked(now));
+    }
+    /// A test that lists these has a result. So nobody is held up without end.
+    pub(crate) fn rests_no_more(&mut self, lists: impl Fn(Directory) -> bool) {
+        for (&dir, folder) in &mut self.restless.0 {
+            folder.from = None;
+            if lists(dir) {
+                folder.rounds = 0;
+            }
+        }
+    }
+    /// Does a folder move in a row that can hide it?
+    pub(crate) fn holds_up(&self) -> bool {
+        let mut folders = self.restless.0.values();
+        folders.any(|f| f.from.is_some() && !f.hidden)
+    }
+    /// A test that lists these has a result that is good again.
+    pub(crate) fn answers(&mut self, lists: impl Fn(Directory) -> bool) {
+        for (&dir, folder) in &mut self.restless.0 {
+            if folder.from.is_some() && lists(dir) {
+                folder.from = None;
+            }
+        }
     }
     /// The next look has not been told of all that came.
     pub(crate) fn doubt_files(&mut self) {
         self.doubts_files = true;
     }
 
-    /// When to ask `stands_again` and `moves_alone`.
+    /// When to ask `stand_still` and `looked_twice`.
     pub(crate) fn restless_due(&self) -> u64 {
         let due = |f: &Folder| match &f.probe {
-            _ if f.hidden => Some(f.look_at()),
+            _ if f.watched() => Some(f.look_at()),
             probe => probe.as_ref().map(|p| p.at()),
         };
         self.restless
@@ -282,29 +336,36 @@ impl Listing {
             .unwrap_or(u64::MAX)
     }
 
-    /// Whether a look would list one of the hidden folders again. No event tells
-    /// of a name that git ignores, or of one that does not come.
-    pub(crate) fn stands_again(&mut self, ledger: &Ledger, now: u64) -> io::Result<bool> {
-        let mut hidden = self.restless.0.values().filter(|f| f.hidden);
-        if !hidden.any(|f| now >= f.look_at()) {
-            return Ok(false);
+    /// The watched folders that stand still, which a look has to tell. It lists those
+    /// again that are hidden. No event tells of a name that git ignores, or of one
+    /// that does not come.
+    pub(crate) fn stand_still(&mut self, ledger: &Ledger, now: u64) -> io::Result<Vec<Directory>> {
+        let mut watched = self.restless.0.values().filter(|f| f.watched());
+        if !watched.any(|f| now >= f.look_at()) {
+            return Ok(vec![]);
         }
         let root = Root::open(&self.repo.root)?;
-        let mut again = false;
+        let mut still = vec![];
         for (&dir, folder) in &mut self.restless.0 {
-            if !folder.hidden || now < folder.look_at() {
+            if !folder.watched() || now < folder.look_at() {
                 continue;
             }
-            folder.checked = now;
+            let began = Instant::now();
             let read = now_read(&root, bare(ledger, dir)?)?;
+            folder.took = began.elapsed();
             if folder.still(read.as_ref(), now) {
-                again = true;
+                still.push(dir);
+                if !folder.hidden {
+                    folder.free(now);
+                }
             } else if read.is_none() || read != folder.seen {
                 folder.seen = read;
-                folder.found(now);
+                let stood = folder.checked.saturating_sub(folder.last);
+                (folder.gap, folder.last) = (folder.gap.max(stood), now);
             }
+            folder.checked = now;
         }
-        Ok(again)
+        Ok(still)
     }
 }
 

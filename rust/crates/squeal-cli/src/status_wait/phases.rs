@@ -7,7 +7,7 @@ use super::{n, s};
 use squeal_json::Value;
 use squeal_states::model::KeyRow;
 use squeal_store::repos::TestFileRef;
-use std::{collections::HashMap, io, time::Duration};
+use std::{collections::HashMap, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -21,7 +21,8 @@ pub(super) enum Phase {
     /// Hold for the group, but do not promote or retry the file.
     Due,
     /// For a folder that its test lists, in which somebody writes (032-1394).
-    Folder,
+    /// `true`: it has a key meanwhile, so a run can be asked for.
+    Folder(bool),
 }
 
 pub(super) struct EditMove {
@@ -41,8 +42,8 @@ pub(super) struct Phases {
     revision: i64,
     pub moves: Vec<(TestFileRef, EditMove)>,
     files: HashMap<(String, String), (String, Phase)>,
-    /// For how long a wait holds for the folder of each of these.
-    folders: HashMap<(String, String), Duration>,
+    /// Somebody writes in a folder that these list. The key that each has now.
+    folders: HashMap<(String, String), String>,
 }
 
 impl Phases {
@@ -53,11 +54,11 @@ impl Phases {
         (row.revision == self.revision && row.key.as_deref() == Some(key.as_str()))
             .then_some(*phase)
     }
-    /// Its key is none that the store has.
-    pub fn folder(&self, row: &KeyRow) -> Option<Duration> {
+    /// While the folder is hidden its key is none that the store has.
+    pub fn awaits_folder(&self, row: &KeyRow) -> Option<Phase> {
         let f = &row.test_file;
-        let patience = self.folders.get(&(f.project.clone(), f.path.clone()))?;
-        (row.revision == self.revision).then_some(*patience)
+        let key = self.folders.get(&(f.project.clone(), f.path.clone()))?;
+        (row.revision == self.revision).then(|| Phase::Folder(row.key.as_ref() == Some(key)))
     }
 }
 
@@ -133,11 +134,9 @@ pub(super) fn collect(
                     },
                 ));
             }
-            if let (None, Some(ms)) = (phase, row["awaitsFolderMs"].as_i64()) {
-                phases.folders.insert(
-                    (s(&row["project"]).into(), s(&row["path"]).into()),
-                    Duration::from_millis(ms as u64),
-                );
+            if phase.is_none() && !row["awaitsFolder"].is_null() {
+                let name = (s(&row["project"]).into(), s(&row["path"]).into());
+                phases.folders.insert(name, s(&row["key"]).into());
             }
             let Some(phase) = phase else { continue };
             let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;
