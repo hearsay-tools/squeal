@@ -1,0 +1,77 @@
+name: Review edit gathering
+on: { push: { branches: [probe/review-1397-build] } }
+permissions: { contents: read, actions: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 97261eae7e190264b872d7a295b6d34debac4172
+  BASE_PIN: 259e64884a92a06d64f22b66d29404febf4fe6bb
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { side: [head, base, mutant] } }
+    env: { SIDE: '${{ matrix.side }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 3 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          if [ "$SIDE" = base ]; then git switch --detach "$BASE_PIN"; else git switch --detach "$HEAD_PIN"; fi
+          git rev-parse HEAD
+          git status --short
+          if [ "$SIDE" = mutant ]; then
+            sed -i '/let others = self.flights.iter().skip(1).map(|f| {/{n;s/!f.active()/true/;}' rust/crates/squeal-engine/src/assembly/complete.rs
+            git diff; test -n "$(git diff)"
+          fi
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked --release -p squeal-cli
+          mkdir "$TMPDIR/bin"; cp target/release/squeal "$TMPDIR/bin/$SIDE"; sha256sum "$TMPDIR/bin/$SIDE"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'bin-${{ matrix.side }}', path: '${{ runner.temp }}/bin', retention-days: 2 }
+      - working-directory: rust
+        run: |
+          test_assembly() { cargo test --locked --release -p squeal-engine --test assembly "$1" -- --include-ignored --nocapture --test-threads=2; }
+          if [ "$SIDE" = base ]; then
+            git restore --source "$HEAD_PIN" -- crates/squeal-engine/tests
+            git diff --stat
+            if test_assembly gathered_edit::; then exit 1; fi
+          elif [ "$SIDE" = head ]; then test_assembly gathered
+          else
+            if test_assembly gathered::a_run_that_ends_after_the_look_gets_a_look_of_its_own; then echo 'mutant survived'; fi
+          fi
+      - if: always() && matrix.side == 'head'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code --stat
+  random:
+    needs: build
+    if: always()
+    strategy: { fail-fast: false, matrix: { first: [31, 32, 33] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, pattern: 'bin-*', merge-multiple: true }
+      - run: |
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs
+          for side in mutant head; do
+            echo "TEST $side"
+            for s in $(seq ${{ matrix.first }} 3 40); do
+              timeout 230 python3 -u .github/rand1397.py "$PWD/out/$side" "$s" 40 || echo "INCOMPLETE $side $s $?"
+            done
+          done
