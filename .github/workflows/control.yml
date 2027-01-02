@@ -1,0 +1,54 @@
+name: Control the queued reader
+on: {push: {branches: [probe/review-1420-control]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env: {CARGO_PROFILE_DEV_DEBUG: '0', CARGO_INCREMENTAL: '0'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 1d12f53e0c415cae38bbedbb648e54ade37375d2, persist-credentials: false}
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          mkdir "$RUNNER_TEMP/bin"
+          cp target/debug/squeal "$RUNNER_TEMP/bin/prior"
+      - uses: actions/upload-artifact@v4
+        with: {name: prior, path: '${{ runner.temp }}/bin', retention-days: 2}
+  real:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy: {fail-fast: false, matrix: {coverage: ['yes','no']}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = e18041f2b49308df3cceed4faba2710f84b220db
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53244467048
+          name: merged
+          path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: prior
+          path: ${{ runner.temp }}/bin
+      - run: |
+          chmod +x "$TMPDIR/bin/prior" +x "$TMPDIR/bin/merged"
+          for which in prior merged; do
+            echo "CONTROL $which"
+            python3 -u .github/control.py ${{ matrix.coverage }} "$which"
+          done
