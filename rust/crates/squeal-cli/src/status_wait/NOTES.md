@@ -160,6 +160,25 @@ daemon that listens.
   command reads the field. Stable has no such rule: its first listing takes
   longer than a fetch from a local remote, and with a slower one it answers
   "unknown" too.
+- 032-1425: a daemon that starts takes each test file's import list from the store
+  and looks up its results at once. Its own runner confirms the lists afterwards.
+  Until then such a result can be one of other imports. The observation has
+  `unconfirmed`, their number, and a phase row has the flag of its file. Only
+  while the number is above 0 a named wait, or a named status, reads the phase
+  pages for this. A selected file that is current and not confirmed is pending
+  (`Phase::Confirms`), without a verdict. A failure that a hook has told stays.
+  Nothing asks for a run of such a file: it has its result. The question
+  between two full looks holds for it, and the daemon confirms the lists of
+  those files first. So the wait ends with the next look after its own list.
+  `own_proof` refuses such a file too, or a busy worktree would bring the early
+  pass back. A source that no list holds stays `pending-discovery` until all
+  lists are confirmed. With readers it waits for theirs only, and the answer is
+  `complete: false` while others are open: one of those can read it as well.
+  A wait without a name does not hold: confirming is no edit, and it would
+  last as long as the runner needs for the whole project. It says
+  `unconfirmedImports` in its JSON, in its text and in its last line, as the
+  plain status does, and neither says then that all files are current.
+  Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
 - The legacy daemon row is absent. A pinned checkpoint supplies the heartbeat before
   snapshot assembly. Plain pathless status probes once without refreshing,
   waking or registering; absent a checkpoint it uses the legacy presence
