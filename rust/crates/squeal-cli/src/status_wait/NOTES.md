@@ -433,3 +433,10 @@ daemon that listens.
   keys and does not update cache usage. Setup without installed Vitest/Jest
   dependencies reports a skip, not a validation verdict. `--no-warmup` never
   enters this code.
+
+**A folder in which somebody writes** (032-1394). A test that lists it has no key
+until it stands still, so it is neither queued nor running. Its row then has
+`awaitsFolderMs`: for how long a request holds for it (`FolderWait` in the engine).
+It is `Phase::Folder` for that long once nothing else is pending, and unknown after
+that. `run` has the same rule in `selection/follow.rs`, `run --all` in the daemon's
+checkpoint.
