@@ -89,7 +89,11 @@ fn a_left_folder_needs_the_folder_around_it() {
     for (dir, made, gone) in [
         ("out", "", "out"),
         ("out/a/b", "", "out/a"),
-        ("out/a/b", "fs.mkdirSync('out/a',{recursive:true});", "out/a/b"),
+        (
+            "out/a/b",
+            "fs.mkdirSync('out/a',{recursive:true});",
+            "out/a/b",
+        ),
     ] {
         for more in [NEW, "if(fs.existsSync(d+'/none'))throw Error('there');"] {
             let body = format!("{made}const d=fs.mkdtempSync('{dir}/t-');{more}");

@@ -585,6 +585,10 @@ fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() 
         }
         let scratch = t.scratch(&launch, &[Value::Object(fields)]);
         let own = scratch.files.into_values().flatten();
+        let own = own.inspect(|(_, own)| {
+            // No run makes the folder where the one around it is missing.
+            assert!(!own.may_stay || own.input.as_deref() == Some(dir));
+        });
         let mut own: Vec<_> = own.map(|(p, own)| (p, own.top, own.may_stay)).collect();
         own.sort();
         own.into_iter()
