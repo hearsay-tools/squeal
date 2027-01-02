@@ -159,3 +159,38 @@ to pending. To check first: a daemon of 0.1.812 in another worktree of the same 
 `src/runners/observe` (row 032-1437 is one), so that there is one raise and not two. Checks: a used
 store of a beta and one of 0.1.812, each with an old wrong pass of a copied folder that must be gone;
 an export of beta.250 that must be refused; the way back to the beta before.
+
+### Checklist
+
+Decided 2027-01-02: no emptying of the record, no reading of both versions. N is the beta's number.
+
+Before the beta is cut:
+
+- [ ] The repairs of 032-1424 (copied folder) and 032-1437 are in the line, each reviewed.
+- [ ] `RECORDER_VERSION` 11, `NODE_TEST_ADAPTER_VERSION` 15, `VITEST_ADAPTER_VERSION` 5, each with a
+      sentence of why in its comment; the four numbers in `squeal-ci/src/versions.rs`.
+- [ ] `pnpm run build`, the bundles committed. `test/keys` on both Nodes, `squeal-ci` whole, and the
+      engine test `assembly::later_names`.
+- [ ] A used store of beta.270 and one of 0.1.812, each with an old pass of a test that copies a
+      folder: change a file of the folder, update, ask. The answer must not be the old pass.
+- [ ] A failure told before the update is not told again after it.
+- [ ] An export of beta.250 is refused: nothing imported, and `squeal ci select` plans everything.
+- [ ] The way back to beta.270: its own old results are there again, and no new one is taken.
+- [ ] Release notes: each test runs once more; move the pin in CI first, then update the computers.
+- [ ] The project's pull request for the pin is ready as files: the pins, the guard that checks them,
+      the CI guide. Not opened: it needs the commit of the tag.
+
+On the day, in this order:
+
+1. [ ] Publish beta N. Note the commit: `git rev-parse 'squeal--v0.2.0-beta.N^{commit}'`.
+2. [ ] Put commit and version into the pull request and open it.
+3. [ ] One CI run with recording outside the merge queue. The checks of a pull request do not record,
+       and a fault of the recorder took such a pull request out of the queue once (beta.249).
+4. [ ] A human merges it. Wait until the merge queue's run is green.
+5. [ ] `git ls-remote origin 'refs/squeal/<sha of the merge>'` prints a line. If it is missing after
+       15 minutes, read the export job before you go on.
+6. [ ] One computer first: update, start Squeal in a fresh worktree from that main, `squeal status`.
+       Most tests must be current from CI. If all are unknown, stop: do not update the others.
+7. [ ] Update the other computers. Tell open sessions: merge main to get CI's results.
+
+If the beta has to go back: the computers first, then revert the pull request.
