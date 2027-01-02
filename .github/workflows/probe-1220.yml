@@ -1,0 +1,53 @@
+name: Probe large tree
+on: {push: {branches: ['probe/many-1395']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [a, b, named]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: git log -2 --format=%H
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: 0.12.2}
+      - run: uv python install 3.10 3.13
+      - name: Waits
+        working-directory: rust
+        shell: bash
+        run: |
+          set +e; set -u
+          export SQUEAL_NODE=$(command -v node) RH=$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs TMPDIR=$RUNNER_TEMP
+          cargo build --locked --release -p squeal-cli && cp target/release/squeal $RUNNER_TEMP/new
+          git checkout -q c42d032e1d -- crates/squeal-cli/src/status_wait && cargo build --locked --release -p squeal-cli && cp target/release/squeal $RUNNER_TEMP/old
+          cmp $RUNNER_TEMP/new $RUNNER_TEMP/old && exit 1
+          export ROUNDS=2
+          if [ ${{ matrix.what }} = named ]; then
+            for i in 1 2 3; do for f in 0 20000 60000; do for b in old new; do timeout 300 python3 $GITHUB_WORKSPACE/named.py $b $RUNNER_TEMP/$b $f 8; done; done; done
+          else
+            for i in 1 2 3; do for w in 1 5 20; do for b in old new; do timeout 300 python3 $GITHUB_WORKSPACE/many.py $b $RUNNER_TEMP/$b 20000 $w 2>/dev/null; done; done; done
+          fi; echo ENDED
