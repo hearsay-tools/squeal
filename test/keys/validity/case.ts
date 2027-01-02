@@ -638,6 +638,11 @@ export interface NodeTestInput {
      * it hears as touches; the keys are read again after.
      */
     readonly named?: readonly { readonly path: string; readonly text?: string }[];
+    /**
+     * Row 032-1421: before the run, these files written in turn (`null`
+     * deletes), each with its `invalidate`, as a daemon tells each revision.
+     */
+    readonly edits?: readonly { readonly path: string; readonly text: string | null }[];
     readonly lane?: string;
     /** Row 025-46: the run's priority (`RunOptions.priority`, `"low"` wraps children in `ionice -c 3 --` on Linux). */
     readonly priority?: "normal" | "low";

@@ -39,6 +39,7 @@ mod owed;
 pub use owed::{Claimed, Handover};
 mod plan;
 mod quiet;
+mod raised;
 mod remote;
 mod rest;
 mod restless;
@@ -370,6 +371,8 @@ pub struct WorktreeEngine {
     rustles: restless::Rustles,
     seldom: seldom::Seldom,
     gather: gather::Gather,
+    /// Files that somebody waits for by name (`raised.rs`).
+    raised: Vec<String>,
     events: u64,
     restart: bool,
     /// None if it could not be read, so nothing is known of it.
@@ -552,6 +555,7 @@ impl WorktreeEngine {
             rustles: Default::default(),
             seldom: Default::default(),
             gather: Default::default(),
+            raised: vec![],
             events: 0,
             restart: false,
             began: None,

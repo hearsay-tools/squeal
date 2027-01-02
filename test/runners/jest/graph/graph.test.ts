@@ -168,6 +168,21 @@ describe("createJestGraph", () => {
     expect(graph.affected([`${P}/test/__snapshots__/added.test.js.snap`]).direct).toEqual([added]);
     expect(() => graph.closure(`${P}/src/comp.jsx`)).toThrow(/not a test file/);
   });
+
+  // Row 032-1421: the delete walked the gone file once more and kept "imports nothing" for it.
+  it("reads a test file that comes back at its path", async () => {
+    const back = await graphOf();
+    const file = `${P}/test/b.test.js`;
+    const before = back.closure(file);
+    expect(before.paths).toContain("packages/pkg-b/b-dep.js");
+    rmSync(join(root, file));
+    back.invalidate([{ path: file, kind: "delete" }]);
+    back.setTestFiles(TESTS.filter((f) => f !== file));
+    writeFileSync(join(root, file), FILES[file] as string);
+    back.invalidate([{ path: file, kind: "add" }]);
+    back.setTestFiles(TESTS);
+    expect(back.closure(file)).toEqual(before);
+  });
 });
 
 describe("a custom snapshotResolver", () => {

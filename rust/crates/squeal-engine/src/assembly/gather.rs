@@ -3,6 +3,8 @@
 //! So the runs that end meanwhile wait a little for each other, and one look
 //! that begins after the last of them judges them all. The slots are filled
 //! again during that time, and nothing that somebody waits for is part of it.
+//! The same for an edit that reached very many tests (032-1397): those behind the
+//! first ones wait for each other until the last of them has ended.
 use super::*;
 use std::time::Instant;
 
@@ -79,6 +81,9 @@ impl WorktreeEngine {
     /// Somebody waits for an answer, and the runs that ended go first.
     pub fn set_asked(&mut self, asked: bool) {
         self.gather.asked = asked;
+        if !asked {
+            self.raised.clear();
+        }
     }
     /// A wait has asked for the end of these files.
     pub fn await_files(&mut self, files: &[(TestFileRef, String)]) {
@@ -128,7 +133,7 @@ impl WorktreeEngine {
         let Some(id) = self.flights.first().map(|f| f.tier.id) else {
             return Haste::None;
         };
-        if self.can_wait(|f| f.tier.id == id) {
+        if !self.scheduler.is_edit(id) && self.can_wait(|f| f.tier.id == id) {
             Haste::None
         } else if self.scheduler.is_own_edit(id) || self.ends_a_wait(|f| f.tier.id == id) {
             Haste::Now
@@ -174,6 +179,10 @@ impl WorktreeEngine {
             return false;
         }
         let (scheduler, now) = (&self.scheduler, self.now);
+        // Another file of the edit still has to end (`ends_the_edit`).
+        if self.ended().any(|f| scheduler.is_edit(f.tier.id)) {
+            return !scheduler.edit_is_due(now);
+        }
         *(self.gather.goes_on).get_or_insert_with(|| scheduler.slots_go_on(now))
     }
 
@@ -206,16 +215,25 @@ impl WorktreeEngine {
 
     /// The same, asked of these runs only. The others count as ended.
     fn can_wait(&self, asked: impl Fn(&Flight) -> bool) -> bool {
-        self.ended().filter(|f| asked(f)).all(|f| {
+        let mut edit = false;
+        let wait = self.ended().filter(|f| asked(f)).all(|f| {
             let id = f.tier.id;
+            edit |= self.scheduler.is_edit(id);
             f.waits
                 && !f.routed
                 && !f.bar_all
                 && f.barred.is_empty()
                 && f.by_run.is_empty()
                 && self.scheduler.in_slot(id)
-                && !self.scheduler.is_edit(id)
-        }) && !self.ends_a_wait(asked)
+                && !self.scheduler.is_own_edit(id)
+        });
+        wait && !(edit && self.ends_the_edit()) && !self.ends_a_wait(asked)
+    }
+
+    /// An edit has its answer with the last file that it reached.
+    fn ends_the_edit(&self) -> bool {
+        let ids: Vec<_> = self.ended().map(|f| f.tier.id).collect();
+        !self.scheduler.edit_goes_on(self.now, &ids)
     }
 
     /// One of these runs has the last file that somebody waits for. The others

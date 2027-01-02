@@ -49,7 +49,7 @@ pub(super) fn reader(verdict: &str) -> Repo {
 }
 
 pub(super) fn moving(r: &Repo) -> Relay {
-    Relay::new(r, |s: &Seen| s.checkpoint == 2 && s.pass >= FROM)
+    Relay::new(r, |s: &Seen| (s.checkpoint == 2 || s.own) && s.pass >= FROM)
 }
 
 /// One wait for what `data.txt` selects, with `meanwhile` after its last proof.

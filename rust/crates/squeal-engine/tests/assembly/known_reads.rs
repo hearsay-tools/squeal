@@ -3,6 +3,8 @@
 use super::contract::children;
 use super::lanes::{FAIL, PASS, Watched};
 use super::*;
+#[path = "known_reads/ended.rs"]
+mod ended;
 #[path = "known_reads/temporary.rs"]
 mod temporary;
 

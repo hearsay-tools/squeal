@@ -5,7 +5,7 @@ use super::busy::{now, ready};
 use super::cut_aside::{Seen, did, start_files};
 use super::*;
 use squeal_engine::outcomes::{Check, Known, Provenance, State};
-use squeal_scheduler::Kind;
+use squeal_scheduler::{Grant, Kind};
 use squeal_store::repos::TestFileRef;
 
 /// An edit of `y.mjs` reaches more tests than a first part has room for.
@@ -82,6 +82,42 @@ fn an_edit_has_its_own_part_beside_a_run_that_ended_before_it() {
     assert_eq!(wholes("leaf")[0], 0);
     assert_eq!(wholes("slow"), [1]);
     e.shutdown().unwrap();
+}
+
+/// 032-1377. Nothing else goes on, and somebody asks for the edit's own test by name.
+/// It is the first part, and runs before the rest is listed as if nobody had asked.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_named_test_of_a_first_part_does_not_wait_for_the_rest() {
+    for named in [true, false] {
+        let (t, mut e, mut seen) = ended(&format!("ended-named-{named}"));
+        seen.until(&mut e, |seen, e| {
+            let c = e.control();
+            seen.runs("slow") > 0 && c.ready && !c.running
+        });
+        seen.forget();
+        if named {
+            e.set_asked(true);
+            e.raise(&["leaf.test.mjs".into()]);
+        }
+        seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+        seen.until(&mut e, |seen, _| !seen.parts.is_empty());
+        // As often, the machine's pool has not answered yet when it is asked.
+        let unanswered = Grant {
+            wait: true,
+            ..Grant::local(0)
+        };
+        for _ in 0..3 {
+            let at = now();
+            e.step_with(at, 1_000 + at as i64, |_| Some(unanswered), |_| {})
+                .unwrap();
+        }
+        seen.until(&mut e, |seen, _| seen.parts.last() == Some(&false));
+        assert_eq!(seen.parts, [true, false], "{named}");
+        let (wholes, _) = seen.of("leaf").next().expect("the rest was listed first");
+        assert_eq!(wholes, 0, "{named}");
+        e.shutdown().unwrap();
+    }
 }
 
 /// The run read `slow-input.mjs`, and the edit changes it: its result is old. Also

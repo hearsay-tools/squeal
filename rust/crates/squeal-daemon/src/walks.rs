@@ -4,7 +4,9 @@
 //!
 //! One file for each `WalkScope`, replaced as a whole, with a digest at its
 //! end. So nobody reads the list of one walk with the print of another.
+mod encode;
 use crate::scratch::Scratch;
+use encode::encode;
 use squeal_engine::assembly::{WalkPrint, WalkScope, WalkStore};
 use squeal_keys::{
     digest::{hex, sha256},
@@ -15,11 +17,11 @@ use squeal_wire::runner::{Closure, FileImports};
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, DirBuilder, OpenOptions},
-    hash::Hash,
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::SystemTime,
 };
 
 /// Another number whenever what the runner says of a walk decides more than
@@ -135,6 +137,20 @@ impl WalkStore for Walks {
             let old = self.load(scope)?;
             let new = walks.iter().filter(|(s, ..)| s == scope);
             let new = new.map(|(_, print, walk)| (print, walk));
+            let mut newest = HashMap::new();
+            for row in &old {
+                newest.entry(&row.walk.test_file).or_insert(row);
+            }
+            let is_there = |(print, walk): (&WalkPrint, &Closure)| {
+                let row = newest.get(&walk.test_file);
+                row.is_some_and(|row| row.print == *print && is_same(&row.walk, walk))
+            };
+            if new.clone().all(is_there) {
+                // Another worktree was first. The file is in use, so it stays.
+                let file = fs::File::open(self.path(scope))?;
+                file.set_modified(SystemTime::now())?;
+                continue;
+            }
             let mut kept: HashMap<&TestFileRef, Vec<&WalkPrint>> = HashMap::new();
             let mut rows = vec![];
             for (print, walk) in new.chain(old.iter().map(|r| (&r.print, &r.walk))) {
@@ -150,100 +166,14 @@ impl WalkStore for Walks {
     }
 }
 
-/// Equal values, once each.
-struct Table<T>(HashMap<T, u64>, Vec<u8>);
-
-impl<T: Hash + Eq> Default for Table<T> {
-    fn default() -> Self {
-        Self(HashMap::new(), vec![])
-    }
-}
-
-impl<T: Hash + Eq> Table<T> {
-    fn id(&mut self, value: T, write: impl FnOnce(&mut Vec<u8>)) -> u64 {
-        let next = self.0.len() as u64;
-        *self.0.entry(value).or_insert_with(|| {
-            write(&mut self.1);
-            next
-        })
-    }
-}
-
-fn number(out: &mut Vec<u8>, mut n: u64) {
-    while n > 0x7f {
-        out.push(n as u8 | 0x80);
-        n >>= 7;
-    }
-    out.push(n as u8);
-}
-fn numbers(out: &mut Vec<u8>, list: &[u64]) {
-    number(out, list.len() as u64);
-    list.iter().for_each(|&n| number(out, n));
-}
-
-fn encode(rows: &[(&WalkPrint, &Closure)]) -> Vec<u8> {
-    let (mut texts, mut modules) = (Table::default(), Table::default());
-    let mut body = vec![];
-    let mut count = 0;
-    for (print, walk) in rows {
-        let mut text = |t: &str| {
-            texts.id(t.to_owned(), |out| {
-                number(out, t.len() as u64);
-                out.extend_from_slice(t.as_bytes());
-            })
-        };
-        // The engine offers no other.
-        let (Some(imports), Some(packages)) = (&walk.imports, &walk.packages) else {
-            continue;
-        };
-        let names = |list: &[PackageImport]| -> Option<Vec<(String, bool, String)>> {
-            let one =
-                |p: &PackageImport| Some((p.from.clone(), p.manifest, p.name.as_str()?.into()));
-            list.iter().map(one).collect()
-        };
-        let (Some(led), Some(runner)) = (names(&packages.imports), names(&packages.runner)) else {
-            continue;
-        };
-        count += 1;
-        body.extend_from_slice(*print);
-        let file = &walk.test_file;
-        let mut own = vec![text(&file.project), text(&file.path)];
-        numbers(&mut body, &own);
-        own.clear();
-        own.extend(walk.paths.iter().map(|p| text(p)));
-        numbers(&mut body, &own);
-        own.clear();
-        for i in imports {
-            let fixed = [text(&i.path), text(&i.sha1)];
-            let led: Vec<_> = i.static_paths.iter().map(|p| text(p)).collect();
-            let later: Vec<_> = i.dynamic.iter().map(|p| text(p)).collect();
-            let mut module = vec![];
-            numbers(&mut module, &fixed);
-            numbers(&mut module, &led);
-            numbers(&mut module, &later);
-            own.push(modules.id(module.clone(), |out| out.extend_from_slice(&module)));
-        }
-        numbers(&mut body, &own);
-        for list in [led, runner] {
-            number(&mut body, list.len() as u64);
-            for (from, manifest, name) in list {
-                numbers(&mut body, &[text(&from), text(&name), u64::from(manifest)]);
-            }
-        }
-        own.clear();
-        own.extend(packages.builtins.iter().map(|b| text(b)));
-        numbers(&mut body, &own);
-    }
-    let mut out = FORMAT.to_vec();
-    for table in [&texts.0.len(), &modules.0.len(), &count] {
-        number(&mut out, *table as u64);
-    }
-    out.extend(texts.1);
-    out.extend(modules.1);
-    out.extend(body);
-    let end = sha256(&[&out]);
-    out.extend_from_slice(&end);
-    out
+/// All that `encode` writes of it, in the same order.
+fn is_same(a: &Closure, b: &Closure) -> bool {
+    let (Some(led), Some(other)) = (&a.packages, &b.packages) else {
+        return false;
+    };
+    (&a.paths, &a.imports) == (&b.paths, &b.imports)
+        && (&led.imports, &led.runner) == (&other.imports, &other.runner)
+        && led.builtins == other.builtins
 }
 
 /// Reads what `encode` wrote. The digest was right, so a `None` is a fault here.
@@ -413,6 +343,93 @@ mod tests {
             .write(&[([1; 32], [4; 32], walk("a.ts", &["4.ts"]))])
             .unwrap();
         assert_eq!(prints(&store), [4, 6, 5, 3]);
+    }
+
+    /// A third of them name the same module, some of them from one copy.
+    fn many() -> Vec<(WalkPrint, Closure)> {
+        let shared = Arc::new(FileImports {
+            path: "x.ts".into(),
+            sha1: "cd".into(),
+            static_paths: vec!["y.ts".into(), "a1.ts".into()],
+            dynamic: vec![],
+        });
+        let one = |n: u8| {
+            let (file, next) = (format!("a{n}.ts"), format!("a{}.ts", n % 7));
+            let mut walk = walk(&file, &[&file, "x.ts", "é.ts", &next]);
+            let imports = walk.imports.as_mut().unwrap();
+            match n % 3 {
+                0 => imports.push(shared.clone()),
+                1 => imports.insert(0, Arc::new(decode_one(&shared))),
+                _ => walk.paths.push(shared.path.clone()),
+            }
+            ([n; 32], walk)
+        };
+        (0..40).map(one).collect()
+    }
+    fn decode_one(of: &FileImports) -> FileImports {
+        FileImports {
+            path: of.path.clone(),
+            sha1: of.sha1.clone(),
+            static_paths: of.static_paths.iter().map(|p| Arc::from(&**p)).collect(),
+            dynamic: vec![],
+        }
+    }
+
+    /// Recorded before the lists were followed by their place in memory: what
+    /// another version of this format stored is read and compared as it was.
+    #[test]
+    fn the_same_walks_are_the_same_bytes() {
+        let all = many();
+        let rows: Vec<_> = all.iter().map(|(print, walk)| (print, walk)).collect();
+        let bytes = encode(&rows);
+        assert_eq!(
+            (bytes.len(), hex(&sha256(&[&bytes]))),
+            (
+                3148,
+                "b900ce91464a3d23b369ff01da39e019106aa94d4eb0d22b452491046785d209".into()
+            )
+        );
+        let back = decode(&bytes).unwrap();
+        let rows: Vec<_> = back.iter().map(|r| (&r.print, &r.walk)).collect();
+        assert!(encode(&rows) == bytes);
+    }
+
+    /// Three worktrees with one commit have the same walks. The first one that
+    /// stores them has written what the others would.
+    #[test]
+    fn walks_that_are_there_already_are_not_written_again() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let store = walks(dir.path());
+        let one = |print: u8, path: &str| ([1; 32], [print; 32], walk("a.ts", &[path]));
+        let path = store.path(&[1; 32]);
+        // A new file takes the place of the old one with each write.
+        let written = |new: &[_]| {
+            let before = fs::File::open(&path).unwrap();
+            store.write(new).unwrap();
+            before.metadata().unwrap().ino() != fs::metadata(&path).unwrap().ino()
+        };
+        store.write(&[one(1, "x.ts")]).unwrap();
+        let old = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let file = fs::File::open(&path).unwrap();
+        file.set_modified(old).unwrap();
+        assert!(!written(&[one(1, "x.ts")]));
+        // It is in use, so it is not the next one to go.
+        assert!(fs::metadata(&path).unwrap().modified().unwrap() > old);
+        // Another list, another state, and one of before that is the newest again.
+        assert!(written(&[one(1, "y.ts")]));
+        assert!(written(&[one(2, "x.ts")]));
+        assert!(written(&[one(1, "y.ts")]));
+        let found = read(&store, 1, "a.ts").into_iter().map(|(print, _)| print);
+        assert_eq!(found.collect::<Vec<_>>(), [1, 2]);
+        // One of two is new.
+        let b = ([1; 32], [7; 32], walk("b.ts", &["x.ts"]));
+        assert!(written(&[one(1, "y.ts"), b]));
+        assert_eq!(read(&store, 1, "b.ts").len(), 1);
+        // The same one in another scope is not there yet.
+        let (_, print, a) = one(1, "y.ts");
+        store.write(&[([2; 32], print, a)]).unwrap();
+        assert_eq!(read(&store, 2, "a.ts").len(), 1);
     }
 
     /// Whole and under the right scope, but by the rules of an older one.

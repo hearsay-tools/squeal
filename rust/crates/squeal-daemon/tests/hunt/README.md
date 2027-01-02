@@ -34,6 +34,13 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   and its batches share a runner process (032-1407). It adds the step `batches`, and the counts say how many
   processes ran such tests and how many of them ran more than one batch. Use it for a change to what runs
   the files of a named check.
+- `lists`: `true` has the engines share import lists and remember those that they made (032-1082, 032-1413), and
+  rest before they are asked to end. **Without it no hunt says anything of such a list.** Use it, with `shadow`,
+  for a change to what a worktree takes over, or to what a new daemon believes. It compares nothing while an engine
+  still confirms the lists that it took over. It adds the step `rest`: both engines come to rest, and go on later.
+  With 64b0ac0021, where a list of a runner that had not heard of `vx.mjs` was believed after a restart, 3 of 12
+  seeds found it (`only=edit,shadow,restart`, 40 steps), so take 12 or more. No step changes an ignored tsconfig,
+  and an engine that leaves lists unconfirmed for good cannot be tested with it.
 - `parallel`: how many seeds run at the same time.
 - `beside`: `true` has a program write in ignored folders before, during and after an `edit`, `build`,
   `new-source`, `new-file` or `deleted-file`: the file that one test reads there, always with the same bytes,

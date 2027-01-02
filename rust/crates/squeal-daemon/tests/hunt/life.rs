@@ -1,5 +1,5 @@
 //! One engine with its journal over one worktree, driven as the daemon does.
-use super::machine::Machine;
+use super::{lists, machine::Machine};
 use crate::{
     hunt_engine::journal::Repo,
     journal::{self, Journal},
@@ -60,6 +60,7 @@ impl Life {
                 results::dormant::lookup(tx, &id, files)
             })
         });
+        lists::share(repo, j.engine_mut());
         self.j = Some(j);
         self.start = Instant::now();
         self.skew = 0;
@@ -157,7 +158,14 @@ impl Life {
             }
             let all = e.status().files;
             if all.len() == files && all.iter().all(|f| f.current) {
-                return true;
+                if e.unconfirmed() == 0 {
+                    return true;
+                }
+                // The runner needs its time for these, and the engine can wait
+                // for a quiet time before it asks.
+                thread::sleep(Duration::from_millis(50));
+                self.skew += 10_000;
+                continue;
             }
             still += 1;
             if still > 40 {

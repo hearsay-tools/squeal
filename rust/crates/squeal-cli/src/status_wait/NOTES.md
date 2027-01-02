@@ -29,7 +29,13 @@ inventory waits for publication and confirms inputs against disk rather than
 relisting unchanged tests. Changed inputs still require reconciliation.
 A wake hint is not a selection. `Refresh` reconciles edits; `Status` observes subsequent work. The
 checkpoint before and after the status read, the revision and the store's state
-marker guard against a verdict across publications. `selection` uses exact
+marker guard against a verdict across publications. These counts and the marker
+are of the whole worktree, so beside many tests each result of another file moves
+them. `own_proof.rs` (032-1395) then proves the named test files alone: the daemon
+compares the tree with the disk and says key and verdict of each, and the store's
+rows, holds and revision are read once more. It asks only if nothing else is in
+the way, not twice about the same rows, and for 500 ms in all. Sources and folders have no such proof: their set would need one too.
+`selection` uses exact
 project/path pairs, and `walks` reads the frozen closures and compressed walks
 when the daemon cannot name a source's readers unambiguously. The daemon names
 paths. A file of several projects is left out for one of them only if that one's

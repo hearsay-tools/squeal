@@ -96,7 +96,8 @@ export class Graph {
     );
     if (structural) {
       this.resolver.clear();
-      this.table.reset(paths.filter((p) => p.kind !== "add").map((p) => this.abs(p.path)));
+      // An added one too: the delete before it walked the gone file, and the table holds that.
+      this.table.reset(paths.map((p) => this.abs(p.path)));
       this.build(this.testFiles.map((f) => this.rel(f)));
       return;
     }

@@ -48,11 +48,7 @@ impl Driver {
         if j.refresh_shared()? || !settled(j.engine(), &call.names) {
             return Ok(Some(true));
         }
-        let view = j.engine().named_view();
-        let named = view
-            .files()
-            .filter(|f| call.names.iter().any(|n| f.path == n));
-        let detail = projection::project(view.control().files, 0, || named, std::iter::empty);
+        let detail = projection::named(&j.engine().named_view(), &call.names);
         // To every other reader the list still goes on.
         let observation = self.counters.observe(j.engine().control(), pool.now());
         let _ = call.reply.try_send(Ok(Response::Projected(Snapshot {

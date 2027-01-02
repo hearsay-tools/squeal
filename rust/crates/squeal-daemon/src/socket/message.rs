@@ -245,6 +245,15 @@ impl Request {
                 root,
                 registration,
                 names,
+                waits,
+            } => (
+                REFRESH,
+                array![utf8(root)?, registration, names.as_slice(), *waits],
+            ),
+            Self::Last {
+                root,
+                registration,
+                names,
             } => (REFRESH, array![utf8(root)?, registration, names.as_slice()]),
             Self::Run {
                 root,
@@ -383,16 +392,22 @@ impl Request {
                     registration: registration(reg)?,
                     files: tag == FILES,
                 },
+                (REFRESH, [root, reg, names @ Value::Array(_), waits]) => Self::Look {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    names: args(names)?.iter().map(name).collect::<Result<_, _>>()?,
+                    waits: flag(waits)?,
+                },
+                (REFRESH, [root, reg, names]) => Self::Last {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    names: args(names)?.iter().map(name).collect::<Result<_, _>>()?,
+                },
                 (REFRESH, [root, reg, files, rest]) => Self::Refresh {
                     root: path(root)?,
                     registration: registration(reg)?,
                     files: flag(files)?,
                     rest: flag(rest)?,
-                },
-                (REFRESH, [root, reg, names]) => Self::Look {
-                    root: path(root)?,
-                    registration: registration(reg)?,
-                    names: args(names)?.iter().map(name).collect::<Result<_, _>>()?,
                 },
                 (
                     CHECKPOINT,

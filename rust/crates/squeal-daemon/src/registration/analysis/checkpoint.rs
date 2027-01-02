@@ -1,6 +1,6 @@
 //! One inventory cut per poll. Only the owner sees all file keys; never project
 //! the full history, split a request at 1024 pairs, or treat a request as a pass.
-use super::*;
+use super::{selected::Selected, *};
 use crate::registration::{
     Handle, Pool,
     handle::{Command, Counters, Response},
@@ -126,27 +126,13 @@ impl Analysis {
     fn select(&self, e: &WorktreeEngine, query: &Checkpoint) -> io::Result<Counts> {
         let view = e.standing_view(query.rest);
         let names = &query.files;
-        let own: HashSet<_> = if names.is_empty() {
-            HashSet::new()
-        } else {
-            view.files()
-                .filter_map(|row| names.contains(row.path).then_some(row.path))
-                .collect()
-        };
-        let wanted = |name: &str| names.contains(name) && !own.contains(name);
-        // A question about listed tests alone needs no list.
-        let entries = (own.len() < names.len()).then(|| self.walks.entries(wanted));
+        let selected = Selected::new(&view, &self.walks, names);
         let mut counts = Counts::default();
         for row in view.file_details() {
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
-            let whole = || names.iter().any(|name| view.starts_with(f.project, name));
-            if !names.is_empty() && !names.contains(f.path) && !whole() {
-                let Some(entries) = &entries else { continue };
-                let reads = self.walks.reads(&file, f.key, entries);
-                if !reads.ok_or(io::ErrorKind::WouldBlock)? {
-                    continue;
-                }
+            if !names.is_empty() && !selected.has(&f)? {
+                continue;
             }
             if query.selection {
                 counts.tests.push(f.path.to_owned());
