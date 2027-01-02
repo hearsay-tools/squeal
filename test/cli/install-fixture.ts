@@ -37,11 +37,10 @@ export const INSTALL_SH = join(REPO_ROOT, "install.sh");
  * `STUB_FAIL` fails every call that starts with it (`codex plugin`). `pi
  * install <dir>` and `pi remove <dir>` edit Pi's user settings as Pi 1.0.4
  * does: a local source relative to the agent directory, an install of a listed
- * source changes nothing, a remove of an unlisted one fails. `opencode plugin
- * <spec> -g` appends the spec to OpenCode's global config as 1.18.35 does
- * (research/wave-0-checks.md 3): `opencode.json`, or `opencode.jsonc` when
- * only that exists; the same spec again changes nothing, another `file:` spec
- * is appended, `--force` or not.
+ * source changes nothing, a remove of an unlisted one fails. `opencode`
+ * matches OpenCode 2.x: `plugin add` takes only npm and Git package
+ * specifiers, so `plugin file:<dir> -g` fails as the real CLI does
+ * (research/wave-0-checks.md 3); install.sh writes the config entry itself.
  */
 const STUB = `#!${process.execPath}
 const fs = require("node:fs");
@@ -75,16 +74,11 @@ if (tool === "pi") {
 }
 if (tool === "opencode") {
   const spec = args[1] ?? "";
-  if (args[0] !== "plugin" || !args.includes("-g") || !spec.startsWith("file:")) fail("stub: unknown command " + cmd);
-  const dir = p.join(env.XDG_CONFIG_HOME || p.join(env.HOME, ".config"), "opencode");
-  const jsonc = p.join(dir, "opencode.jsonc");
-  const config = !fs.existsSync(p.join(dir, "opencode.json")) && fs.existsSync(jsonc) ? jsonc : p.join(dir, "opencode.json");
-  const file = readJson(config, { $schema: "https://opencode.ai/config.json" });
-  const plugins = file.plugin ?? [];
-  if (!fs.existsSync(p.join(spec.slice(5), "package.json"))) fail("no package at " + spec);
-  if (!plugins.includes(spec)) writeJson(config, { ...file, plugin: [...plugins, spec] });
-  console.log("Installed " + spec);
-  process.exit(0);
+  if (args[0] !== "plugin" || args[1] !== "add" || spec.startsWith("file:")) {
+    if (args[0] === "plugin" && spec.startsWith("file:")) fail("Plugin target must be an npm registry package or Git package specifier");
+    fail("stub: unknown command " + cmd);
+  }
+  fail("stub: plugin add is not reached: the fixture publishes no npm or Git package");
 }
 const home = tool === "claude" ? p.join(env.CLAUDE_CONFIG_DIR, "plugins") : env.CODEX_HOME;
 const known = p.join(home, tool === "claude" ? "known_marketplaces.json" : "stub-marketplaces.json");

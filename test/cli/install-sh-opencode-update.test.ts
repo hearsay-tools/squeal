@@ -132,8 +132,9 @@ describe("install.sh updating Squeal in OpenCode", { timeout: 60_000 }, () => {
     const r = install(m, "--opencode");
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(m.calls()).toEqual([`opencode plugin file:${openCodeLinkOf(m)} -g`]);
+    expect(m.calls()).toEqual([]);
     expect(r.stdout).not.toContain("squeal setup");
+    expect(openCodePluginsOf(m)).toEqual([`file:${openCodeLinkOf(m)}`]);
     expect(readFileSync(ownedOf(m), "utf8")).toBe(`opencode ${openCodeDirOf(m)}\nopencode\n`);
   });
 

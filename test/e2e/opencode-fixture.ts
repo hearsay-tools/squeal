@@ -31,9 +31,9 @@ import { daemonPids, registeredSessions, until } from "./support.js";
 /*
  * Spec 008 Testing, end to end: `plugins/opencode` as it ships (its tracked
  * files, `copyPlugin`), unpacked as `install.sh` lays it out (D1), a versioned
- * directory and a `current` link to it, and installed with the real
- * `opencode plugin file:<...>/current -g` into each run's isolated config
- * (`runOpenCode`'s `install`), so OpenCode loads it from its global config; a
+ * directory and a `current` link to it, and listed `file:<...>/current` in
+ * each run's isolated config (`runOpenCode`'s `install`), so OpenCode loads
+ * it from its global config; a
  * fixture repository with its own Vitest; and the daemon the bridge spawns
  * from the copy's CLI. No `SQUEAL_CLI` anywhere: OpenCode gets a private
  * `XDG_RUNTIME_DIR` only. The worktree's tracked bundles are what runs, so

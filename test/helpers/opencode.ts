@@ -70,8 +70,8 @@ export interface OpenCodeRunOptions {
   /** Plugin files under test, linked into the run's `OPENCODE_CONFIG_DIR/plugins/`. */
   plugins?: string[];
   /**
-   * Plugin packages installed with `opencode plugin file:<dir> -g` into the run's isolated config
-   * before OpenCode starts, so they load from OpenCode's global config as a user's install does.
+   * Plugin packages listed `file:<dir>` in the run's isolated config before OpenCode starts, so
+   * they load from OpenCode's global config as a user's install does.
    */
   install?: string[];
   /** Files written into the project before OpenCode starts, by relative path. */
@@ -194,7 +194,7 @@ export async function runOpenCode(options: OpenCodeRunOptions): Promise<OpenCode
     const cwd = join(dir, "proj");
     const env = isolate(dir, options, provider.url);
     if (earlier === undefined) {
-      for (const plugin of options.install ?? []) await pluginInstall(binary, plugin, cwd, env);
+      for (const plugin of options.install ?? []) await pluginInstall(plugin, env);
       for (const [path, text] of Object.entries(options.files ?? {})) {
         mkdirSync(dirname(join(cwd, path)), { recursive: true });
         writeFileSync(join(cwd, path), text);
@@ -446,29 +446,15 @@ function withEvidence(error: unknown, evidence: string): Error {
 }
 
 /**
- * `opencode plugin file:<dir> -g` in the run's environment, from the project before the test's
- * files are written: it writes the run's global `opencode.json` and links `dir` from the run's
- * cache (wave-0 check 3).
+ * `file:<dir>` in the run's `OPENCODE_CONFIG_DIR/opencode.json` plugin list, as install.sh's
+ * `opencode_add` writes it: OpenCode's CLI takes only npm and Git package specifiers, so the
+ * config entry is written directly (wave-0 check 3).
  */
-async function pluginInstall(
-  binary: string,
-  dir: string,
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-): Promise<void> {
-  const child = spawnGroup(binary, ["plugin", `file:${dir}`, "-g"], {
-    cwd,
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const out = collect(child);
-  const timer = setTimeout(() => killGroup(child, "SIGKILL"), 60_000);
-  const exitCode = await out.exited.finally(() => clearTimeout(timer));
-  killGroup(child, "SIGKILL");
-  if (exitCode !== 0)
-    throw new Error(
-      `opencode plugin file:${dir} -g exited ${exitCode}\n${out.stderr()}\n${out.stdout()}`,
-    );
+async function pluginInstall(dir: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const file = join(env.OPENCODE_CONFIG_DIR!, "opencode.json");
+  const doc = JSON.parse(readFileSync(file, "utf8")) as { plugin?: unknown[] };
+  (doc.plugin ??= []).push(`file:${dir}`);
+  writeFileSync(file, JSON.stringify(doc, null, 2));
 }
 
 /**
