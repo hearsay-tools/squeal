@@ -61,9 +61,10 @@ export const LEFT_FOLDERS: readonly Case[] = [
       script: [
         'const fs = require("node:fs"); const now = Date.now();',
         "const dirs = [`scratch/run-${now}`, `scratch/p-${process.pid}-${now}`, `scratch/new/${now}`];",
+        // The name that is too long comes before the call that ends the judgement.
+        'fs.mkdirSync(dirs[0]); try { fs.mkdirSync(dirs[0] + "/1700000000000" + "x".repeat(300)); } catch {}',
         'for (const dir of dirs) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(dir + "/f", "1"); fs.readFileSync(dir + "/f"); }',
         'fs.mkdirSync("scratch/1700000000000");',
-        'try { fs.mkdirSync(dirs[0] + "/1700000000000" + "x".repeat(300)); } catch {}',
         'process.stdout.write(dirs.join("\\n") + "\\n");',
       ].join("\n"),
       temporary: true,
