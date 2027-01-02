@@ -1,0 +1,138 @@
+name: Review setup starts 1415
+on:
+  push:
+    branches: ['probe/review-1415-4d0b86d3']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [4a7f7277472ad3a247bc9d7e3dc605f697e65e0d, a36bcfa8fdd72c2bd956f241cf02819e2f6b7cd8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile
+      - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+      - name: Real edits and starts
+        run: |
+          export TMPDIR=$(mktemp -d)
+          python3 -u - first after quiet writer second import env service config pair each eachwriter <<'PY'
+          import json, tempfile, os, time, subprocess as sp, sqlite3, traceback, sys
+          from pathlib import Path
+          R=Path.cwd()
+          cli=str(R/'rust/target/debug/squeal')
+          clock=time.monotonic
+          sleep=time.sleep
+          class Fixture:
+           def __init__(self,name,tests=2,variant='globalSetup',tier=8):
+            self.name=name;self.t=clock()
+            print('CASE',name, flush=True)
+            self.home=Path(tempfile.mkdtemp()); self.root=self.home/'repo'; self.root.mkdir(); self.log=self.home/'counts'; self.log.write_text('')
+            self.env=dict(PATH=os.environ['PATH'],HOME=str(self.home),TMPDIR=str(self.home),XDG_RUNTIME_DIR=str(self.home))
+            self.put('.gitignore','node_modules/\n'); self.put('package.json','{"type":"module"}')
+            self.put('squeal.config.json',json.dumps({'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'runner':{'tierSize':tier}}))
+            self.config="export default {test:{cache:false,include:['*.test.mjs'],"+variant+":[ './global.mjs' ]}};"
+            self.put('vitest.config.mjs',self.config)
+            self.put('health.mjs','export default true;');self.put('service.json','true');self.put('.env','VITE_READY=1\n'); self.put('tracked.txt','zero');self.put('made.mjs','export default 0;'); self.put('middle.mjs',"import made from './made.mjs';export default made;")
+            for n in range(tests): self.put('t%02d.test.mjs'%n,"import {it} from 'vitest';import x from './middle.mjs';it('test%d',()=>{if(x<0)throw Error('wrong value')});"%n)
+            self.put('global.mjs',self.setup('true'))
+            (self.root/'node_modules').mkdir();(self.root/'node_modules/vitest').symlink_to((R/'node_modules/vitest').resolve())
+            self.variant=variant
+           def setup(self,expr,extra='',delay=0,kind='globalSetup'):
+            body="const ok="+expr+";fs.appendFileSync('../counts',JSON.stringify([Date.now(),ok,process.pid])+'\\n'); if(!ok){"+extra+"await new Promise(r=>setTimeout(r,"+str(delay)+"));throw Error('service is down');}"
+            return "import fs from 'node:fs';import ready from './health.mjs';"+('export default async()=>{'+body+'};' if kind=='globalSetup' else body)
+           def git(self,*args):sp.run(['git','-c','user.name=T','-c','user.email=t@example.org',*args],cwd=self.root,env=self.env,check=True)
+           def start(self):
+            self.git('init','-q'); self.git('add','.');self.git('commit','-qm','seed');self.call('start')
+           def put(self,p,s):
+            tmp=self.home/'swap';tmp.write_text(s);tmp.replace(self.root/p)
+           def say(self,*x):print(self.name,round(clock()-self.t,2),int(time.time()*1000),*x,flush=True)
+           def call(self,*args,data=None):
+            t=clock();p=sp.run([cli,*args],input=data,cwd=self.root,env=self.env,capture_output=True,text=True,timeout=30)
+            self.say(' '.join(args),'exit',p.returncode,'ms',round(1000*(clock()-t)),p.stdout.strip(),p.stderr.strip());return p.stdout
+           def hook(self,n,e):
+            self.call('hook','claude-code',n,data=json.dumps(dict(session_id='s',source='startup',cwd=str(self.root),hook_event_name=e,tool_calls=[{'tool_name':'Edit'}])))
+           def post(self):self.hook('post-tool-batch','PostToolBatch')
+           def counts(self):return self.log.read_text().splitlines()
+           def await_count(self,n,limit=8):
+            t=clock()
+            while len(self.counts())<n and clock()-t<limit:sleep(.025)
+            self.say('await',n,self.counts());return len(self.counts())>=n
+           def snapshot(self,label):
+            self.say(label,'starts',len(self.counts()),self.counts());self.call('status')
+            db=sqlite3.connect('file:'+str(self.root/'.git/squeal/store.sqlite')+'?mode=ro',uri=True)
+            for table,sel in [('transitions','t.id,c.project,c.test_path,c.kind,t.to_outcome'),('known_states','c.project,c.test_path,c.kind,t.outcome'),('results','c.project,c.test_path,c.kind,t.outcome,substr(t.key,1,7)')]:
+             self.say(label,table,db.execute(f'SELECT {sel} FROM {table} t JOIN checks c ON t.check_id=c.id').fetchall())
+            db.close()
+           def wait(self,file='t00.test.mjs'):self.call('status','--wait','6500',file)
+           def stop(self):self.call('stop')
+          def run(case):
+           f=Fixture(case,12 if case=='quiet' else 2,'setupFiles' if case.startswith('each') else 'globalSetup',1 if case=='quiet' else 8)
+           try:
+            if case=='quiet':
+             f.put('global.mjs',f.setup("JSON.parse(fs.readFileSync('service.json','utf8'))")); f.start(); f.call('run','--all','--wait','18000');f.call('stop');f.put('service.json','false'); f.call('start'); sleep(2)
+             f.put('made.mjs','export default 1;');f.await_count(2);sleep(2);f.snapshot('broken');f.wait('t11.test.mjs');f.snapshot('asked');f.put('service.json','true');sleep(1); f.wait('t11.test.mjs');sleep(1); f.snapshot('fixed');return
+            if case in ('writer','eachwriter'):
+             f.put('global.mjs',f.setup('false',"fs.writeFileSync('made.mjs','export default '+Date.now()+';');",kind=f.variant));f.start();f.await_count(1);sleep(5);f.snapshot('5s');sleep(15 if case=='writer' else 3);f.snapshot('end');f.put('global.mjs',f.setup('true',kind=f.variant));sleep(5);f.snapshot('repaired');return
+            if case=='pair':
+             f.put('vitest.config.mjs',"export default {test:{projects:[{test:{name:'left',include:['t00.test.mjs'],globalSetup:['./global.mjs']}},{test:{name:'right',include:['t01.test.mjs'],globalSetup:['./right.mjs']}}]}};")
+             f.put('global.mjs',f.setup('false',"fs.appendFileSync('tracked.txt','L');",350));f.put('right.mjs',f.setup('0',"fs.appendFileSync('tracked.txt','R');",350));f.start();sleep(8);f.snapshot('both');f.put('global.mjs',f.setup('true'));sleep(4);f.snapshot('left');f.put('right.mjs',f.setup('1'));sleep(4);f.snapshot('bothfixed');return
+            if case=='each':
+             f.put('global.mjs',f.setup('false',kind=f.variant));f.start();sleep(5);f.snapshot('failed');f.put('global.mjs',f.setup('true',kind=f.variant));sleep(4);f.snapshot('fixed');return
+            expr,repair={'import':('ready',('health.mjs','export default true; // fixed')),'env':("fs.readFileSync('.env','utf8').trim()==='VITE_READY=1'",('.env','VITE_READY=1\n')),'service':("JSON.parse(fs.readFileSync('service.json','utf8'))",('service.json','true')),'config':('false',('vitest.config.mjs',f.config.replace('global.mjs','fixed.mjs')))}.get(case,('false',('global.mjs',f.setup('true')+'// repaired')))
+            f.put('fixed.mjs',f.setup('true'))
+            if case in ('first','after'):
+             f.start();f.call('run','--all','--wait','16000');f.snapshot('initial');f.hook('session-start','SessionStart');f.hook('user-prompt-submit','UserPromptSubmit');f.post();n=len(f.counts());f.say('break');f.put('global.mjs',f.setup('false','',1700));f.await_count(n+1)
+             if case=='after':sleep(3);f.snapshot('failed');f.post();f.post()
+            else:
+             f.put('health.mjs','export default false;'); f.put('.env','VITE_READY=0\n'); f.put('service.json','false');f.put('global.mjs',f.setup(expr,'',1700)); f.start();f.await_count(1);f.say('edit tracked.txt');f.put('tracked.txt','change');f.await_count(2,5)
+            f.say('REPAIR',repair[0]);f.put(*repair);sleep(6);f.snapshot('afterRepair');
+            if case in ('first','after'):f.post();f.post()
+            f.wait();sleep(1);f.snapshot('afterWait')
+           finally:f.stop()
+          for case in sys.argv[1:]:
+           try:run(case)
+           except Exception:traceback.print_exc()
+          PY
+      - name: Focused scheduler, engine and CLI
+        if: matrix.sha == 'a36bcfa8fdd72c2bd956f241cf02819e2f6b7cd8'
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-scheduler --test setup --test quiet_demand
+          cargo test --locked -p squeal-engine --test outcomes setup
+          cargo test --locked -p squeal-engine --test assembly -- --ignored broken_setup --test-threads=2
+          cargo test --locked -p squeal-cli --test cli -- --ignored run::rests::setup run::rests::offline --test-threads=2
+          git status --short
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a36bcfa8fdd72c2bd956f241cf02819e2f6b7cd8
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - if: always()
+        run: pnpm run typecheck
+      - if: always()
+        run: pnpm run build && git status --short && git diff --exit-code
