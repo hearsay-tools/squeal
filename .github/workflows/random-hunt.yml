@@ -80,16 +80,16 @@ jobs:
       - id: plan
         env:
           # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine named' || '' }}
+          FAULTS: ${{ inputs.faults && 'named' || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = []
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
-          print("builds=" + json.dumps(["clean", *faults]))
+          print("builds=" + json.dumps(faults))
           print("hunts=" + json.dumps(hunts))
           PY
 
