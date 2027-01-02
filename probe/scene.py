@@ -143,7 +143,7 @@ def one(which, runner, case):
         return sp.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=90)
     def put(name, text):
         (r / name).parent.mkdir(parents=True, exist_ok=True); (r / name).write_text(text)
-    cfg = {'baseline': {'onStart': 'lookup-then-run-missing'}, 'coverage': {'enabled': bool(s.get('coverage'))}}
+    cfg = {'baseline': {'onStart': 'lookup-only' if (s.get('later') or '').startswith('ci') else 'lookup-then-run-missing'}, 'coverage': {'enabled': bool(s.get('coverage'))}}
     (r / 'node_modules').mkdir(); put('out/old', 'old'); put('.gitignore', 'node_modules\nout/\ntmp\n' + s.get('ignore', '')); put('package.json', '{}')
     put('src.cjs', 'module.exports=true;')
     if s.get('setup'): (r / s['setup']).mkdir(parents=True, exist_ok=True)
@@ -218,14 +218,14 @@ def one(which, runner, case):
                 at = folder / 'r2'; assert run(['git', 'clone', '-q', str(r), str(at)], folder).returncode == 0
                 (at / 'node_modules').symlink_to(r / 'node_modules'); home2 = folder / 'h2'; home2.mkdir(); env['HOME'] = str(home2)
                 if s['later'] != 'ci': (at / 'out').mkdir(); (at / 'out/old').write_text('old')
-                c = run(sq + ['import', str(folder / 'x.json.gz')], at); out.append(f'import={c.returncode}:' + ' '.join((c.stdout + c.stderr).split())[:70])
-                run(sq + ['start'], at)
+                run(sq + ['start'], at); time.sleep(5); out.append(f'before={ran() - had}')
+                c = run(sq + ['import', str(folder / 'x.json.gz')], at); time.sleep(2); out.append(f'import={c.returncode}:' + ' '.join((c.stdout + c.stderr).split())[:30])
                 if s['later'] == 'cirm': out.append('first=%s/%s' % status(at)[:2]); had = ran(); shutil.rmtree(at / 'out'); time.sleep(1)
             else:
                 at = folder / 'r2'; assert run(['git', 'worktree', 'add', '-q', str(at), 'HEAD']).returncode == 0
                 (at / 'node_modules').symlink_to(r / 'node_modules')
                 if s['later'] == 'treeout': (at / 'out').mkdir(); (at / 'out/old').write_text('old')
-                run(sq + ['start'], at)
+                if not s['later'].startswith('ci'): run(sq + ['start'], at)
             code, res, _ = status(at); out.append(f'later={code}/{res}' + f' ranagain={ran() - had}' + (f' calls={len((folder / "calls").read_text())//2}' if (folder / 'calls').exists() else ''))
             if at != r: run(sq + ['stop'], at)
     finally:
