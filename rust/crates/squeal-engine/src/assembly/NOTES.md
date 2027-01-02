@@ -627,7 +627,10 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - the walk is not stored for others. The next daemon takes it over again and
     confirms it again.
   - the worktree does not rest.
-- **A confirmation is remembered** (`shared_walks/marks.rs`, 032-1413). The next
+- **Switched off** (`BELIEVED` in `shared_walks/marks.rs`): a mark cannot tell each
+  file that could lead an import elsewhere. So no mark is made or believed, and
+  each start confirms its walks. With marks, a confirmation is remembered
+  (032-1413). The next
   daemon takes the walk over and asks nobody. A mark is one digest of all that
   the confirmation rests on. So a change of any of it, also while no daemon ran,
   gives another mark, and the walk is confirmed again:
