@@ -143,11 +143,22 @@ jobs:
             sed -i 's/, &runs, &p.said/, \&p.said/' $M/mod.rs; red "ANY NODE" $E --lib -- shared_walks
             sed -i 's/files.iter().take(many)/files.iter().take(0)/' $M/confirm.rs; red "NO SAMPLE" $E --test assembly -- $I shared_walks::sampled
             sed -i 's/unwrap_or(many).saturating_sub(made)/unwrap_or(many)/' $M/confirm.rs; red "EACH START DRAWS" $E --test assembly -- $I shared_walks::sampled
-            sed -i '363s/unconfirmed.want_all();//' $M/confirm.rs; red "ONE THAT DIFFERS ALONE" $E --test assembly -- $I shared_walks::sampled
-            sed -i 's/MANY.. => self.walks.unconfirmed.want_all(),/MANY.. => (),/; 158s/.*//' $M/confirm.rs; red "NOBODY WAITS" $E --test assembly -- $I shared_walks::sampled
-            sed -i '187s/.*//' $M/confirm.rs; sed -i '/want_walks(/d' crates/squeal-engine/src/assembly/run/launch.rs; red "A RUN WANTS NOTHING" $E --test assembly -- $I shared_walks::
+            sed -i '376s/unconfirmed.want_all();//' $M/confirm.rs; red "ONE THAT DIFFERS ALONE" $E --test assembly -- $I shared_walks::sampled
+            sed -i 's/MANY.. => self.walks.unconfirmed.want_all(),/MANY.. => (),/; 167s/.*//' $M/confirm.rs; red "NOBODY WAITS" $E --test assembly -- $I shared_walks::sampled
+            sed -i '196s/.*//' $M/confirm.rs; sed -i '/want_walks(/d' crates/squeal-engine/src/assembly/run/launch.rs; red "A RUN WANTS NOTHING" $E --test assembly -- $I shared_walks::
             sed -i 's/let led_to = files.iter().filter(|file| !stood(\*\*file));/let led_to = files.iter().filter(|file| stood(**file));/' $M/mod.rs; red "AN EDIT WANTS NOTHING" $E --test assembly -- $I shared_walks::sampled
             sed -i 's/let led_to = files.iter().filter(|file| !stood(\*\*file));/let _ = stood; let led_to = files.iter();/' $M/mod.rs; red "AGAIN COUNTS" $E --test assembly -- $I shared_walks::sampled
+            C="-p squeal-cli -- --ignored --test-threads=1 a_daemon_that_starts_again"
+            git restore --source=d2db69ada8 --worktree -- crates/squeal-engine/src; red "BEFORE THE REPAIR" $C
+            sed -i 's/.filter(|p| !p.doubted);/.filter(|_| true);/' $M/marks.rs; red "MARKS IN DOUBT" $C
+            sed -i 's/unconfirmed.files.extend(unconfirmed.known.drain());//' $M/confirm.rs; red "MARKS AFTER A DIFFERENCE" $E --test assembly -- $I shared_walks::marks
+            sed -i 's/} else if known.contains(&state) {/} else if known.contains(\&state) \&\& false {/' $M/mod.rs; red "A LIST IN ITS PLACE" $E --test assembly -- $I shared_walks::marks
+            sed -i 's/, &files, &packages\];/, \&files];/' $M/mod.rs; red "ANY PACKAGE" $E --lib -- shared_walks
+            sed -i 's/self.stood.remove(&walk.test_file);//' $M/mod.rs; red "TAKEN BACK" $E --test assembly -- $I shared_walks::sampled
+            sed -i 's/sha256(&\[FORMAT, &self.here.worktree, /sha256(\&[FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
+            sed -i 's/Some(\[of(&list), of(&file)\])/Some([of(\&file), of(\&file)])/' $M/marks.rs; red "ANY LIST" $E --lib -- shared_walks
+            sed -i 's/.filter(|_| now.here == before.here)//' $M/mod.rs; red "CHANGED SINCE" $E --lib -- shared_walks
+            sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
           else
             sed -i 's/let parts: \[&\[u8\]; 6\] = \[FORMAT, &self.here.worktree, /let parts: [\&[u8]; 6] = [FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
             sed -i 's/, packages, scope, print, &list\];/, FORMAT, scope, print, \&list];/' $M/marks.rs; red "ANY PACKAGE" $E --lib -- shared_walks
