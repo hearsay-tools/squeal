@@ -10,7 +10,7 @@ use crate::{
     serving::{AGAIN, FULL, when_free},
 };
 use squeal_daemon::{
-    consumers::{Key, Look},
+    consumers::Look,
     invocation::{
         Admission, Entry, Prepared, Provider,
         native::{self, Target},
@@ -76,7 +76,7 @@ pub(super) struct Client<'a> {
     /// settings, when this start is the one that says so.
     pub differs: Option<String>,
     /// What this call says as the only one, until its output is written.
-    pub told: Option<(Scratch, Key, Told)>,
+    pub told: Option<Told>,
     pub tried: Tried,
     /// What stood when this start began, whatever its tries met since.
     pub since: Option<Look>,
@@ -158,15 +158,18 @@ impl Session {
         let end = request.by().min(Instant::now() + CONNECT);
         Self::connect_at(scratch, &request.call().at.root, end)
     }
-    fn mismatch(scratch: &Scratch, request: &Admission<'_>, e: &std::io::Error) -> Option<String> {
+    fn mismatch(
+        scratch: &Scratch,
+        request: &Admission<'_>,
+        e: &std::io::Error,
+    ) -> Option<(String, Told)> {
         let other = socket::OtherVersion::of(e)?;
         if !hung::speaks(request.call().event) {
             return None;
         }
         let key = plan::key(request.call()).ok()?;
-        waiter_lock::tell_other(scratch, &key, &other.0.incarnation)
-            .ok()?
-            .then(|| other.to_string())
+        let mark = waiter_lock::tell_other(scratch, &key, &other.0.incarnation).ok()??;
+        Some((other.to_string(), mark))
     }
     /// `connect` for a call that can say that the daemon hangs.
     fn heard(
@@ -174,6 +177,7 @@ impl Session {
         request: &Admission<'_>,
         hung: &mut Option<launch::Hung>,
         other: &mut Option<String>,
+        told: &mut Option<Told>,
     ) -> Result<Self> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
@@ -182,7 +186,7 @@ impl Session {
         let owner = launch::ensure_live_or_hung(&scratch, end, None, look)
             .map_err(|e| {
                 *hung = launch::Hung::of(&e).cloned();
-                *other = Self::mismatch(&scratch, request, &e);
+                (*other, *told) = Self::mismatch(&scratch, request, &e).unzip();
                 MISS
             })?
             .map_err(|_| MISS)?;
@@ -200,6 +204,7 @@ impl Session {
         scratch: Scratch,
         request: &Admission<'_>,
         other: &mut Option<String>,
+        told: &mut Option<Told>,
         hung: &mut Option<launch::Hung>,
         preparing: &mut bool,
         known: &mut bool,
@@ -209,10 +214,10 @@ impl Session {
         let mut refused = |e| {
             *hung = launch::Hung::of(&e).cloned();
             *known = hung.is_some() || socket::OtherVersion::of(&e).is_some();
-            *other = if socket::OtherVersion::of(&e).is_some() {
-                Self::mismatch(&scratch, request, &e)
+            (*other, *told) = if socket::OtherVersion::of(&e).is_some() {
+                Self::mismatch(&scratch, request, &e).unzip()
             } else {
-                launch::told(&e)
+                (launch::told(&e), None)
             };
             MISS
         };
@@ -529,17 +534,6 @@ impl Client<'_> {
         Err(why)
     }
 
-    /// What this call marked as told, if it says it.
-    fn owes(&self) -> Option<Told> {
-        if self.differs.is_some() {
-            return Some(Told::Differs);
-        }
-        Some(match self.other.as_deref()? {
-            FULL => Told::Full,
-            _ => Told::Other,
-        })
-    }
-
     /// Before the first question to the daemon, or as soon as there is a store.
     fn look(&mut self, scratch: &Scratch, request: &Admission<'_>) {
         if self.since.is_none() {
@@ -553,6 +547,7 @@ impl Client<'_> {
             layout,
             &request,
             &mut self.other,
+            &mut self.told,
             &mut self.hung,
             &mut self.preparing,
             &mut self.known,
@@ -602,7 +597,13 @@ impl Client<'_> {
             }
             _ => {
                 let session = if hung::speaks(call.event) {
-                    Session::heard(layout, &request, &mut self.hung, &mut self.other)?
+                    Session::heard(
+                        layout,
+                        &request,
+                        &mut self.hung,
+                        &mut self.other,
+                        &mut self.told,
+                    )?
                 } else {
                     Session::connect(layout, &request)?
                 };
@@ -691,14 +692,15 @@ impl Provider for Client<'_> {
                 && let Some(name) = differs(&layout, &call.at.root, request.by() - HANDOFF)
             {
                 match waiter_lock::tell_differs(&layout, &plan::key(call)?) {
-                    Ok(false) => self.known = true,
-                    _ => self.differs = Some(name),
+                    Ok(None) => self.known = true,
+                    told => (self.told, self.differs) = (told.ok().flatten(), Some(name)),
                 }
             }
             if matches!(answer, Err(Fault(FULL)))
                 && hung::speaks(call.event)
-                && waiter_lock::tell_full(&layout, &plan::key(call)?).unwrap_or(false)
+                && let Ok(Some(mark)) = waiter_lock::tell_full(&layout, &plan::key(call)?)
             {
+                self.told = Some(mark);
                 self.other = Some(FULL.into());
             }
             return answer;
@@ -753,10 +755,6 @@ impl Provider for Client<'_> {
                 "SQUEAL · Preparing the old store once; no test has been checked yet.".into()
             });
         }
-        if !answered && let Some(what) = self.owes() {
-            let layout = self.roots.borrow_mut().lookup(call.at).ok();
-            self.told = layout.and_then(|at| Some((at, plan::key(call).ok()?, what)));
-        }
         if !answered
             && !matches!(call.event, Event::Start { .. })
             && let Some(why) = self.other.take()
@@ -782,8 +780,8 @@ impl Provider for Client<'_> {
         Some(line.into())
     }
     fn unheard(&mut self) {
-        if let Some((layout, key, what)) = self.told.take() {
-            let _ = waiter_lock::untell(&layout, &key, what);
+        if let Some(mark) = self.told.take() {
+            let _ = mark.take_back();
         }
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

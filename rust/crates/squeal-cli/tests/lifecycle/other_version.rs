@@ -7,8 +7,8 @@ use super::{
     *,
 };
 use std::{
-    io::Read,
-    os::unix::net::UnixStream,
+    io::{Read, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
     thread,
 };
@@ -32,9 +32,18 @@ fn asked(stream: &mut UnixStream) -> Option<u8> {
 /// Serves this root and a sibling until `command` ends, and gives the tags it
 /// answered. An unregister lets go of this root only.
 fn beside(r: &Repo, phase: &str, command: &mut Command) -> (Output, Duration, Vec<u8>) {
+    let ((out, took), tags) = meanwhile(r, 'a', phase, || {
+        let began = Instant::now();
+        (command.output().unwrap(), began.elapsed())
+    });
+    (out, took, tags)
+}
+
+/// The same for the daemon `letter`, until `act` ends.
+fn meanwhile<T>(r: &Repo, letter: char, phase: &str, act: impl FnOnce() -> T) -> (T, Vec<u8>) {
     r.run(&["stop", "--until-start"], 0);
     fs::remove_file(r.mark()).unwrap();
-    let mut owner = Owner::bound(r, 'a');
+    let mut owner = Owner::bound(r, letter);
     let id = r.layout().unwrap().clone_id().to_owned();
     let over = AtomicBool::new(false);
     let mut lock = Some(root_lock(r));
@@ -80,11 +89,9 @@ fn beside(r: &Repo, phase: &str, command: &mut Command) -> (Output, Duration, Ve
             owner.leaves();
             tags
         });
-        let began = Instant::now();
-        let out = command.output().unwrap();
-        let took = began.elapsed();
+        let done = act();
         over.store(true, Relaxed);
-        (out, took, serves.join().unwrap())
+        (done, serves.join().unwrap())
     })
 }
 
@@ -144,21 +151,23 @@ fn a_start_waits_for_one_that_is_leaving() {
     assert!(start.wait().unwrap().success());
 }
 
-/// What a hook of `event` prints.
-fn hook(r: &Repo, event: &str, name: &str) -> String {
+/// A hook of `event`, before it runs.
+fn hook_of(r: &Repo, event: &str, name: &str) -> Command {
     let input = squeal_json::to_string(&squeal_json::object! {
         "hook_event_name" => event, "source" => "startup", "session_id" => "s",
         "tool_calls" => squeal_json::array![], "cwd" => r.root.to_str().unwrap()
     });
     let path = r.temp.path().join("input");
     fs::write(&path, input).unwrap();
-    let (out, took, _) = beside(
-        r,
-        "ready",
-        r.cli()
-            .args(["hook", "claude-code", name])
-            .stdin(fs::File::open(path).unwrap()),
-    );
+    let mut hook = r.cli();
+    hook.args(["hook", "claude-code", name])
+        .stdin(fs::File::open(path).unwrap());
+    hook
+}
+
+/// What a hook of `event` prints.
+fn hook(r: &Repo, event: &str, name: &str) -> String {
+    let (out, took, _) = beside(r, "ready", &mut hook_of(r, event, name));
     assert!(out.status.success(), "{out:?}");
     assert!(took < Duration::from_secs(2), "{took:?}");
     String::from_utf8(out.stdout).unwrap()
@@ -175,6 +184,56 @@ fn a_session_start_or_the_first_tool_call_says_it() {
     let tool = || hook(&repo, "PostToolBatch", "post-tool-batch");
     assert!(tool().contains(&sentence()));
     assert_eq!(tool(), "");
+}
+
+/// 032-1441: a start that cannot print its line gives its mark back late. The
+/// line about a newer daemon, printed since, stays said.
+#[test]
+fn an_unheard_line_takes_back_only_its_own_mark() {
+    let r = Repo::new();
+    let tool = |letter| {
+        let mut hook = hook_of(&r, "PostToolBatch", "post-tool-batch");
+        let (out, _) = meanwhile(&r, letter, "ready", || hook.output().unwrap());
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let marked = || {
+        let layout = r.layout().unwrap();
+        let folder = fs::read_dir(layout.socket().unwrap().parent().unwrap()).unwrap();
+        let mut files = folder.map(|entry| entry.unwrap().path());
+        let mark = files.find(|path| path.extension().is_some_and(|x| x == "other"));
+        mark.and_then(|path| fs::read(path).ok())
+    };
+    // Full, so that the start stands at its output with the mark of `a`.
+    let (reader, mut writer) = UnixStream::pair().unwrap();
+    writer.set_nonblocking(true).unwrap();
+    while writer.write(&[b' '; 4096]).is_ok() {}
+    writer.set_nonblocking(false).unwrap();
+    let mut start = hook_of(&r, "SessionStart", "session-start");
+    start.stdout(OwnedFd::from(writer));
+    let (mut held, _) = meanwhile(&r, 'a', "ready", || {
+        let held = start.spawn().unwrap();
+        let by = Instant::now() + Duration::from_secs(5);
+        while marked() != Some(vec![0xaa; 16]) {
+            assert!(Instant::now() < by, "no mark of the start");
+            thread::sleep(Duration::from_millis(1));
+        }
+        held
+    });
+    drop(start);
+    assert!(tool('b').contains(&sentence()));
+    assert!(
+        held.try_wait().unwrap().is_none(),
+        "the start stands no more"
+    );
+    drop(reader);
+    held.wait().unwrap();
+    assert_eq!([tool('b'), tool('b')], [""; 2]);
+    // With nothing newer, one that could not print it leaves it to the next.
+    let mut unheard = hook_of(&r, "PostToolBatch", "post-tool-batch");
+    unheard.stdout(fs::File::open("/dev/null").unwrap());
+    meanwhile(&r, 'c', "ready", || unheard.status().unwrap());
+    assert!(tool('c').contains(&sentence()));
+    assert_eq!(tool('c'), "");
 }
 
 /// Its own version is the only thing it is asked in, and only to end it.

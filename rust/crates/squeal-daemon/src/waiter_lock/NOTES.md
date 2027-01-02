@@ -152,12 +152,14 @@ the other marks. `.unheard` is described in `launch/NOTES.md`.
 
 `.other`, `.full` and `.differs` are marks of the same kind for what else a
 consumer hears once. Each is made before the line is printed, for the calls that
-run at once. If the write fails, the call removes its mark again (`untell`), so
-the next call says it. An install registers its session with such an output. A
-hook killed between the mark and the write has used it up.
-`untell` removes the mark by its name and does not look whose it is. If another
-call of the same session has marked a newer daemon while the first one still
-stood on its closed output, that mark goes too, and the sentence comes twice.
+run at once. If the write fails, the call takes its mark back
+(`Told::take_back`), so the next call says it. An install registers its session
+with such an output. A hook killed between the mark and the write has used it
+up.
+A call takes back only what it wrote (032-1441). It can stand at its output for
+seconds, and another call of the session can mark a newer daemon meanwhile. So
+it compares the value under the file's lock and empties the file it wrote,
+never the one that has the name now. An empty mark is none.
 
 ## Lifecycle (109 and offline end)
 
