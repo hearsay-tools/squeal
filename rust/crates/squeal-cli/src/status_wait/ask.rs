@@ -232,7 +232,9 @@ fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
     let named = selected
         .files
         .iter()
-        .filter(|f| f.named && !f.left() && f.live != Some(phases::Phase::Due));
+        .filter(|f| f.named && !f.left())
+        // One of them waits for its group, the other has its result.
+        .filter(|f| !matches!(f.live, Some(phases::Phase::Due | phases::Phase::Confirms)));
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
 }
 

@@ -9,6 +9,7 @@
 use super::*;
 use squeal_wire::runner::Pending;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The session answers one question at a time, so an edit waits for these.
 const PART: usize = 8;
@@ -17,6 +18,9 @@ const PART: usize = 8;
 const ROUND: Duration = Duration::from_secs(1);
 /// So many of them are named in the log.
 const NAMED: usize = 5;
+
+/// Of all worktrees of the daemon.
+static TAKEN: AtomicU64 = AtomicU64::new(0);
 
 struct Call {
     file: TestFileRef,
@@ -29,6 +33,9 @@ struct Call {
 pub(in crate::assembly) struct Unconfirmed {
     /// Test files whose walk here is one of another worktree.
     files: HashSet<TestFileRef>,
+    /// Another number with each one that comes to `files`, also after a new start
+    /// of the engine.
+    taken: u64,
     /// Not of `files`: an earlier daemon has made the walk here, and only what is
     /// compared says that it is the same still.
     known: HashSet<TestFileRef>,
@@ -66,6 +73,7 @@ impl Unconfirmed {
     pub fn take(&mut self, file: &TestFileRef) {
         self.began.get_or_insert_with(Instant::now);
         if self.files.insert(file.clone()) {
+            self.taken = TAKEN.fetch_add(1, Ordering::Relaxed) + 1;
             self.queue.push_back(file.clone());
         }
         self.known.remove(file);
@@ -112,6 +120,11 @@ impl WorktreeEngine {
     }
     pub fn unconfirmed(&self) -> usize {
         self.walks.unconfirmed.files.len()
+    }
+    /// Moves with each file that gets unconfirmed, so a reader of two moments
+    /// can tell whether one came in between.
+    pub fn walks_taken(&self) -> u64 {
+        self.walks.unconfirmed.taken
     }
 
     /// The first run that has ended and needs a walk still. One that has all

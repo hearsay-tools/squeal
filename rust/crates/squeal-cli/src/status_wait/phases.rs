@@ -7,7 +7,10 @@ use super::{n, s};
 use squeal_json::Value;
 use squeal_states::model::KeyRow;
 use squeal_store::repos::TestFileRef;
-use std::{collections::HashMap, io};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -20,6 +23,9 @@ pub(super) enum Phase {
     /// Commit selection is in flight or a queued pause has arrived.
     /// Hold for the group, but do not promote or retry the file.
     Due,
+    /// It has a result, found by an import list that its runner has not
+    /// confirmed since the daemon started (032-1425). Only for such a file.
+    Confirms,
 }
 
 pub(super) struct EditMove {
@@ -39,6 +45,7 @@ pub(super) struct Phases {
     revision: i64,
     pub moves: Vec<(TestFileRef, EditMove)>,
     files: HashMap<(String, String), (String, Phase)>,
+    unconfirmed: HashSet<(String, String)>,
 }
 
 impl Phases {
@@ -48,6 +55,12 @@ impl Phases {
         let (key, phase) = self.files.get(&(f.project.clone(), f.path.clone()))?;
         (row.revision == self.revision && row.key.as_deref() == Some(key.as_str()))
             .then_some(*phase)
+    }
+    /// At whatever key: it has no confirmed one.
+    pub fn confirms(&self, row: &KeyRow) -> bool {
+        let f = &row.test_file;
+        let file = || (f.project.clone(), f.path.clone());
+        !self.unconfirmed.is_empty() && self.unconfirmed.contains(&file())
     }
 }
 
@@ -63,6 +76,7 @@ pub(super) fn collect(
         revision,
         moves: vec![],
         files: HashMap::new(),
+        unconfirmed: HashSet::new(),
     };
     let mut seen = 0u32;
     let mut fence = None;
@@ -86,6 +100,10 @@ pub(super) fn collect(
             return Err(changed());
         }
         for row in rows {
+            if row["unconfirmed"].as_bool() == Some(true) {
+                let file = (s(&row["project"]).into(), s(&row["path"]).into());
+                phases.unconfirmed.insert(file);
+            }
             let phase = match s(&row["phase"]) {
                 _ if row["momentPending"].as_bool() == Some(true) => Some(Phase::Due),
                 _ if row["awaitsMoment"].as_bool() == Some(true) => Some(Phase::Awaits),

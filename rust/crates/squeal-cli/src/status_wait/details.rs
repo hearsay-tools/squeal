@@ -24,6 +24,9 @@ pub(super) fn asked(a: &Answer, cmd: &str, cwd: &Path, lines: &mut Vec<String>) 
     }
     entries
 }
+/// Of a file that has a result, and is pending all the same (032-1425).
+const CONFIRMS: &str =
+    "it has a result, and Squeal still reads what the file imports in this worktree";
 const NOT_RUN: &str = r#"not run here (whenLost "not-run")"#;
 const STALE: &str = "its saved result is of other inputs, and what changed since then was not kept";
 
@@ -138,6 +141,7 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             match f.live {
                 Some(phases::Phase::Queued) => "queued",
                 Some(phases::Phase::Running) => "running",
+                Some(phases::Phase::Confirms) => CONFIRMS,
                 _ => f.row.pending.map_or("pending", |p| p.as_str()),
             },
         );

@@ -62,6 +62,9 @@ pub(super) struct Selection {
     /// `None`: an edit came after the look, or this daemon has not compared the
     /// files since its start or gets no events, so there can be one.
     pub ready: Option<bool>,
+    /// So many test files of the worktree have an import list that the daemon still
+    /// confirms: any of them can turn out to read a named source (032-1425).
+    pub unconfirmed: i64,
     /// Named tests no runner listed. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
@@ -91,6 +94,7 @@ impl Selection {
             readers_pending: false,
             unanswered: vec![],
             ready: None,
+            unconfirmed: 0,
             not_run: vec![],
             marker: None,
             wide: Default::default(),
@@ -100,6 +104,25 @@ impl Selection {
             listed: 0,
             failed: false,
         }
+    }
+    /// While lists are open, a path that none of them holds is no path that no test
+    /// file reads.
+    pub fn still_confirms(&mut self, files: i64) {
+        self.unconfirmed = files;
+        if files == 0 {
+            return;
+        }
+        for p in self.paths.iter_mut().filter(|p| p["kind"] == "unmatched") {
+            let path = s(&p["path"]).to_owned();
+            self.unmatched.retain(|u| *u != path);
+            insert(p, "kind", "pending-discovery");
+            self.unanswered.push(path);
+            self.readers_pending = true;
+        }
+    }
+    /// Whether another test file can read one of the named sources.
+    pub fn may_lack_readers(&self) -> bool {
+        self.unconfirmed > 0 && self.paths.iter().any(|p| p["kind"] == "source")
     }
     /// The paths that select nothing, but for those that `not_run` explains.
     pub fn unexplained(&self) -> Vec<&str> {
@@ -148,6 +171,12 @@ impl Selection {
     pub fn overlay(&mut self, phases: &phases::Phases, wait: bool) {
         for f in &mut self.files {
             let live = phases.of(&f.row);
+            if f.state == Validity::Current && !f.told && phases.confirms(&f.row) {
+                f.live = Some(phases::Phase::Confirms);
+                f.state = Validity::Pending;
+                f.verdict = None;
+                continue;
+            }
             if f.state == Validity::Current {
                 // A told failure stays the verdict while the file runs again.
                 f.live = live.filter(|p| f.told && *p == phases::Phase::Running);
@@ -501,6 +530,7 @@ impl Store {
             readers_pending: !unanswered.is_empty(),
             unanswered,
             ready: None,
+            unconfirmed: 0,
             not_run,
             // The daemon's listing does not hold a failed runner's files.
             listed: rows.len() as i64 - failed.files,
