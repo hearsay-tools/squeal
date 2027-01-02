@@ -421,6 +421,7 @@ fn random_steps() {
     };
     let all = STEPS.iter().chain(extra::STEPS);
     let all = all.chain(groups::asked().then_some(groups::STEP));
+    let all = all.chain(lists::asked().then_some(lists::STEP));
     let steps: Vec<&Step> = all.filter(named).collect();
     assert!(!steps.is_empty(), "no step is named {only}");
     let seed = number("HUNT_SEED", 1) as u64;
