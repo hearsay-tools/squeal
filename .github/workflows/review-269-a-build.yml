@@ -1,0 +1,52 @@
+name: Review 269 a build
+on:
+  push:
+    branches: ["probe/review-269-a-build"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  build:
+    name: ${{ matrix.os }} ${{ matrix.arm.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        arm:
+          - { name: base, sha: 1d12f53e0c415cae38bbedbb648e54ade37375d2, v: 0.2.0-beta.268, old: 0.2.0-beta.267 }
+          - { name: head, sha: 1b24ba4f09f25216b9cbd382683503026ec7760a, v: 0.2.0-beta.269, old: "" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.arm.sha }}", persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          test "$(git rev-parse HEAD)" = '${{ matrix.arm.sha }}'
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install)
+          one() {
+            node -e 'const fs=require("fs");for(const f of ["package.json","plugins/claude-code/package.json","plugins/claude-code/.claude-plugin/plugin.json"])fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace(/"version": "[^"]+"/,`"version": "${process.argv[1]}"`))' "$2"
+            pnpm run build:plugin >/dev/null
+            (cd rust && cargo build --release --locked -p squeal-cli --bin squeal)
+            a=$RUNNER_TEMP/out/$1; mkdir -p $a/plugins; cp rust/target/release/squeal $a/; cp -R plugins/claude-code $a/plugins/
+            $a/squeal --version
+          }
+          one ${{ matrix.arm.name }} ${{ matrix.arm.v }}
+          if [ -n '${{ matrix.arm.old }}' ]; then one older '${{ matrix.arm.old }}'; fi
+          git status --short | head -50
+          tar -C $RUNNER_TEMP/out -czf $RUNNER_TEMP/arm.tgz .
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ runner.os }}-${{ matrix.arm.name }}", path: "${{ runner.temp }}/arm.tgz", retention-days: 5 }
