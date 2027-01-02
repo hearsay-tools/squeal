@@ -302,6 +302,47 @@ fn the_end_ends_a_rest(folder: &str) {
     bed.e.shutdown().unwrap();
 }
 
+/// The looks at a hidden folder are no work. What the daemon counts its quiet time
+/// by stands still, so the runners close while the program goes on. They come back
+/// for the test once it has ended. (Of a name right in the folder comes an event,
+/// and each event ends the quiet, as of any folder that a test lists.)
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn the_runners_close_while_a_folder_is_hidden() {
+    let mut bed = Bed::new(false, false);
+    let writer = Writer::below(&bed.t, "own.tmp");
+    bed.until("the folder is hidden", 20, Bed::hides);
+    bed.until("no run", 20, |b| {
+        let s = b.e.status();
+        s.ready && !s.running
+    });
+    let marks = |b: &Bed| {
+        let view = b.e.status_view();
+        let c = view.control();
+        (c.revision, view.withdrawals(), c.events)
+    };
+    // What the runner says after its last run comes within a moment.
+    let since = Instant::now();
+    bed.until("a moment", 9, |_| since.elapsed().as_secs() >= 3);
+    let before = marks(&bed);
+    // Longer than the time between two looks.
+    bed.until("some looks", 20, |_| since.elapsed().as_secs() >= 8);
+    assert_eq!(marks(&bed), before);
+    while !bed.e.quiet().unwrap() {
+        bed.step();
+        assert!(since.elapsed().as_secs() < 20, "it is never quiet");
+    }
+    let since = Instant::now();
+    bed.until("more looks", 20, |b| {
+        assert!(b.e.status_view().control().quiet);
+        since.elapsed().as_secs() >= 5
+    });
+    assert!(bed.hides() && bed.e.status().hosts.is_empty());
+    drop(writer);
+    bed.until("its turn", 15, |b| b.now("a.test.mjs") == PASS);
+    bed.e.shutdown().unwrap();
+}
+
 /// A name in an ignored folder is news if a test looked for the folder before it
 /// was there, and lists it now (032-1385). While `data` is hidden nothing below it
 /// is listed. Whenever the name comes, before, as or after `data` can be listed
@@ -345,9 +386,19 @@ fn what_comes_below(after: Option<u128>) {
     }
     fs::write(deep.join("bad"), "").unwrap();
     bed.spoilt = true;
-    bed.until("its failure", 10, |b| b.now("a.test.mjs") == FAIL);
+    // It can come as the third refused run ends. The test rests then, and only
+    // the time of that rest ends it. But the name was seen, as it is no pass.
+    let rests = |b: &Bed| {
+        let files = b.e.status().files;
+        let a = files.iter().find(|f| f.file.path == "a.test.mjs").unwrap();
+        b.e.status().ready && !b.hides() && !a.current && a.phase == Some(Phase::Unknown)
+    };
+    bed.until("its failure, or a rest", 10, |b| {
+        b.now("a.test.mjs") == FAIL || rests(b)
+    });
     bed.e.shutdown().unwrap();
 }
+
 /// Each look for an edit finds the folder moved. Else its test would go on to
 /// run beside the edits, and one that cut it would let it wait for 20 s after the
 /// last of them.
