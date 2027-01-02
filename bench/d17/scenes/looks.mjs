@@ -1,6 +1,9 @@
 // What a look at all files costs: ten edits that 20 tests read, a prompt and a turn end without news, the first ones
-// after a rest, after a branch switch and after a new file. In a large tree: 24,000 more files in 4,000 folders. (032-1422)
+// after a rest, after a branch switch and after a new file. In a large tree: 15,000 more files in 5,000 small folders. (032-1422)
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { now, sleep } from "../../runners/side.mjs";
+import { anonymous } from "../meter.mjs";
 
 const READERS = 20;
 export const fill = (s, folders, each) => {
@@ -24,6 +27,33 @@ export async function quiet(s, most = 120_000) {
     last = used;
   }
 }
+/** Anonymous MiB of the daemon and its store. */
+export function memory(s) {
+  let bytes = 0;
+  for (const pid of s.kit.meter.pids()) {
+    try {
+      const line = `${readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ")} `;
+      if (/ (daemon|store|store-process|--serve-live(-inherited)?) /.test(line)) bytes += anonymous(readFileSync(`/proc/${pid}/status`, "utf8"));
+    } catch {} // it ended meanwhile
+  }
+  return bytes / 2 ** 20;
+}
+/** What the never-merge build of the compare switch wrote: one word for each look. */
+export function looked(s) {
+  const all = new Map();
+  for (const line of text(join(s.cwd, ".git/looks-1422.log")).split("\n").filter(Boolean)) {
+    const kind = line.startsWith("DIFFERS") ? line : line.split(" ")[0];
+    all.set(kind, (all.get(kind) ?? 0) + 1);
+  }
+  if (all.size) s.note(`looks: ${[...all].map(([k, n]) => `${k} ${n}`).join(", ")}`);
+}
+const text = (path) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
 const both = async (s, when) => {
   await timed(s, `prompt ${when}, ms`, () => s.agent.prompt());
   await sleep(300);
@@ -33,7 +63,7 @@ const both = async (s, when) => {
 export default {
   files: 600,
   write(s) {
-    fill(s, 4000, 6);
+    fill(s, 5000, 3);
     s.put("src/wide.js", "export const wide = 0;\n");
     for (let i = 0; i < READERS; i++)
       s.put(
@@ -66,6 +96,7 @@ export default {
       await sleep(300);
     }
     s.row("15 prompts and turn ends: processor seconds", s.kit.meter.seconds() - before);
+    s.row("memory of the daemon and its store, MiB", memory(s));
     for (let n = 0; n < 2; n++) {
       await agent.rest(45_000);
       await both(s, "after a rest");
@@ -87,5 +118,16 @@ export default {
       await sleep(500);
       await both(s, "after a new file");
     }
+    await quiet(s, 20_000);
+    // Nothing of the last answer can stand in any of these looks.
+    const worst = s.kit.meter.seconds();
+    for (let n = 0; n < 40; n++) {
+      s.put(`data/a${n % 40}/b${n}/late${n}.txt`, "x\n");
+      await sleep(150);
+      await timed(s, "prompt, each after a new file, ms", () => agent.prompt());
+      await sleep(150);
+    }
+    s.row("40 prompts, each after a new file: processor seconds", s.kit.meter.seconds() - worst);
+    looked(s);
   },
 };

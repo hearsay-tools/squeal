@@ -25,7 +25,7 @@ export class Kit {
     this.second = join(work, "two");
     mkdirSync(this.first, { recursive: true });
     this.meter = new Meter(process.env.D17_CGROUP, `${lane}-${arm}-${process.pid}`);
-    this.side = new MeteredSide(arm === "beta" ? "beta" : "stable", install, work, this.meter);
+    this.side = new MeteredSide(arm === "stable" ? "stable" : "beta", install, work, this.meter);
     this.total = total;
     this.out = out;
     this.label = `${arm} ${lane}`;

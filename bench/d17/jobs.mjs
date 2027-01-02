@@ -13,17 +13,17 @@ export const JOBS = [
   { lane: "pytest", files: 100 },
   { lane: "lint", files: 100 },
   { lane: "writes", files: 200 },
-  { lane: "used", files: 2950, pairs: 1 },
+  { lane: "used", files: 2950 },
   { lane: "docker-jest", files: 100 },
   { lane: "docker-node-test", files: 100 },
   { lane: "docker-pytest", files: 100 },
 ];
 
 /** The versions of a run of one scene. Stable comes first, the version under test last. */
-export const armsOf = ({ stable, base, beta }) => [
+export const armsOf = ({ stable, base, beta, scene }) => [
   { arm: "stable", tag: stable },
   ...(base ? [{ arm: "base", tag: base }] : []),
-  { arm: "repair", tag: beta },
+  { arm: scene ? "repair" : "beta", tag: beta },
 ];
 
 /** `lanes` is `all` or names with commas; `files` and `pairs` of the run replace the ones of each job. */
@@ -39,6 +39,6 @@ export function jobsOf({ lanes = "all", files, pairs = 3, scene }) {
 if (process.argv[1] === import.meta.filename) {
   const run = JSON.parse(readFileSync(process.argv[2], "utf8"));
   if (process.argv[3] !== "arms") console.log(JSON.stringify(jobsOf(run)));
-  else if (run.scene) for (const { arm, tag } of armsOf(run)) console.log(arm, tag);
+  else if (run.scene || run.base) for (const { arm, tag } of armsOf(run)) console.log(arm, tag);
   else console.log(`stable ${run.stable}\nbeta ${run.beta}`);
 }

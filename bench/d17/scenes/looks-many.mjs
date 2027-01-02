@@ -1,6 +1,6 @@
 // A prompt, a turn end and an edit beside 30 worktrees with a session each. 6,000 more files in 1,000 folders. (032-1422)
 import { sleep } from "../../runners/side.mjs";
-import { fill, quiet, timed } from "./looks.mjs";
+import { fill, looked, memory, quiet, timed } from "./looks.mjs";
 
 export default {
   files: 60,
@@ -13,6 +13,7 @@ export default {
     const idle = s.kit.meter.seconds();
     await sleep(60_000);
     s.row("a minute of rest: processor seconds", s.kit.meter.seconds() - idle);
+    s.row("memory of the daemon and its store, MiB", memory(s));
     const used = s.kit.meter.seconds();
     for (let n = 0; n < 10; n++) {
       await timed(s, "prompt without news, ms", () => agent.prompt());
@@ -28,5 +29,6 @@ export default {
       s.row("edit until its result", (s.results(since).get(s.test(3)) ?? null) / 1000 || null);
       await sleep(1500);
     }
+    looked(s);
   },
 };

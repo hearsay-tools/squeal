@@ -117,15 +117,42 @@ await kit.measure(async () => {
   kit.cell("start of the long-used store until the first edit's result", seconds(again));
   await edit(first, "its repair", false, TEST);
   await sleep(20_000);
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < 0; n++) {
     const named = n % 4 < 2;
     const broken = n % 2 === 0;
     const what = `${broken ? "break" : "fix"} until its result, wait for ${named ? "the test" : "the source file"}`;
     await edit(first, what, broken, named ? TEST : MODULE); // many test files read every source file
     await sleep(4000);
   }
+  await sleep(30_000);
+  const used = meter.seconds();
   await hooks();
-  await sleep(20_000);
+  kit.cell("processor seconds of the hook rounds", meter.seconds() - used);
+  const both = async (when) => {
+    await side.prompt(first);
+    kit.cell(`hook prompt, ${when}, ms`, side.took);
+    await sleep(300);
+    await side.stop(first);
+    kit.cell(`hook Stop, ${when}, ms`, side.took);
+  };
+  for (let n = 0; n < 3; n++) {
+    await sleep(45_000);
+    await both("after a rest");
+  }
+  const branch = kit.git(first, "rev-parse", "HEAD").toString().trim();
+  for (let n = 0; n < 3; n++) {
+    await sleep(20_000);
+    kit.git(first, "checkout", "-q", "-b", `side${n}`);
+    put(first, `docs/side${n}/a.md`, `${n}\n`);
+    kit.git(first, "add", "-A");
+    kit.git(first, "commit", "-qm", "side");
+    await both("after a commit on a new branch");
+    await sleep(20_000);
+    kit.git(first, "checkout", "-q", branch);
+    await both("after a switch back");
+  }
+  kit.cell("memory now, MiB", meter.look().bytes / 2 ** 20);
+  return;
   await kit.rest();
   const joined = now();
   await side.start(second);
