@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "paired/setup_file.rs"]
+mod setup_file;
+
 fn test(name: &str) -> String {
     format!(
         r#"import {{it}} from 'vitest';
