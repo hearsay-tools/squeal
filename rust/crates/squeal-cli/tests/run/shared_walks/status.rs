@@ -387,9 +387,15 @@ fn without_a_plugin_the_next_runner_can_find_another_list_too() {
 fn hook(r: &Repo, session: &str, name: &str, event: &str) -> String {
     use std::{io::Write, process::Stdio};
     let root = r.root.to_str().unwrap();
-    let input = object! {"session_id"=>session,"cwd"=>root,"hook_event_name"=>event,
-    "transcript_path"=>format!("{root}/../t.jsonl"),"source"=>"startup","tool_name"=>"Bash",
-    "tool_use_id"=>"u1","tool_input"=>object!{"command"=>"npx vitest run t0.test.mjs"}};
+    let tool = object! {"command"=>"npx vitest run t0.test.mjs"};
+    let input = object! {
+        "session_id" => session,
+        "hook_event_name" => event,
+        "cwd" => root,
+        "source" => "startup",
+        "tool_name" => "Bash",
+        "tool_input" => tool
+    };
     let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
     cmd.args(["hook", "claude-code", name]);
     cmd.env("CLAUDE_PROJECT_DIR", root);
