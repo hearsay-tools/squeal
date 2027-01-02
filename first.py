@@ -4,6 +4,7 @@ class Slow(Scene):
   if a[0]=='start':
    self.t=now();self.label='firstlook_marker'
    (r/'x.test.mjs').write_text("import test from 'node:test';test('fail',()=>{throw Error('firstlook_marker')});")
+   cfg=r/'squeal.config.json';cfg.write_text(json.dumps({**json.loads(cfg.read_text()),'baseline':dict(onStart='lookup-then-run-missing')}))
    git=self.d/'git';self.trigger=self.d/'git.hold'
    git.write_text('''#!/bin/sh
 case " $* " in *" ls-files "*)
@@ -48,7 +49,10 @@ def first(v,delay):
    c.execute('begin immediate');k,t=c.execute("select key,value from meta where key like 'turn:%' and key like ?",('%'+wt+'%',)).fetchone();row=json.loads(t);print('BEFORE',v,ms(now()),row);assert row[s+'\nmain']['turn']=='in-turn'
    row[s+'\nmain']=dict(turn='idle',testFiles=[],newTestFiles=True,keys={});c.execute('update meta set value=? where key=?',(json.dumps(row),k))
   print('FOREIGN END',v,delay,ms(now()),turn(a,r,s), 'still held',not (a.d/'git.open').exists())
-  rc=p.wait(28);ended=ms(now());err=p.stderr.read();out=p.stdout.read();after=a.hook(r,s,'post-tool-batch');print('FIRST',v,delay,rc,ended,'once' if a.label in err and not out and a.label not in after else 'MISS', 'polls',list(map(ms,q.polls)), 'answers',list(map(ms,q.answers)), 'closed',list(map(ms,q.closed)),err[:220],out[:140],after[:140]);q.done.set();q.server.close()
+  try:rc=p.wait(19)
+  except sp.TimeoutExpired:
+   print('UNREADY',v,delay,'polls',list(map(ms,q.polls)),'answers',list(map(ms,q.answers)),'closed',list(map(ms,q.closed)),turn(a,r,s));print(call([exe[v],'status','--full'],r,a.env,check=False).stdout[:900]);rc=p.wait(44)
+  ended=ms(now());err=p.stderr.read();out=p.stdout.read();after=a.hook(r,s,'post-tool-batch');print('FIRST',v,delay,rc,ended,'once' if a.label in err and not out and a.label not in after else 'MISS', 'polls',list(map(ms,q.polls)), 'answers',list(map(ms,q.answers)), 'closed',list(map(ms,q.closed)),err[:220],out[:140],after[:140]);q.done.set();q.server.close()
  finally:
   print('START output',a.start.communicate(timeout=31)[0][:280]);
   if p and p.poll() is None:a.hook(r,s,'user-prompt-submit');p.wait(4)
