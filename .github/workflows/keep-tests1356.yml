@@ -1,0 +1,34 @@
+name: Probe engine tests 1356
+'on':
+  push:
+    branches:
+    - probe/keep-tests-1356
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+jobs:
+  workspace:
+    name: Lint and workspace tests
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+    - uses: actions/checkout@v4
+    - run: rustup toolchain install
+    - uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          rust/target
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - run: cargo fmt --check
+    - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+    - run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
