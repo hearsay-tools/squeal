@@ -119,7 +119,7 @@ jobs:
         run: bash scripts/ci-comparison.sh start
       - run: rustup toolchain install && cargo build --locked -p squeal-cli
         working-directory: rust
-      - run: pnpm exec vitest run test/cli/install-sh-rust.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/installer.json
+      - run: SQUEAL_BIN=$PWD/rust/target/debug/squeal pnpm exec vitest run test/cli/install-sh-rust.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/installer.json
       - name: All of them ran
         if: always()
         run: |

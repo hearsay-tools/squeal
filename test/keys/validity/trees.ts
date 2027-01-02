@@ -29,13 +29,22 @@ const BUNDLER = "esbuild";
 const git = (root: string, args: readonly string[]) =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
 
-/** The newest `squeal--v*` tag that is an ancestor of `HEAD`; throws naming the fetch when none is. */
+/** The nearest stable `squeal--v*` tag that is an ancestor of `HEAD`; throws naming the fetch when none is. */
 export function lastRelease(root = ROOT): string {
   try {
-    return git(root, ["describe", "--tags", "--abbrev=0", "--match", "squeal--v*", "HEAD"]);
+    return git(root, [
+      "describe",
+      "--tags",
+      "--abbrev=0",
+      "--match",
+      "squeal--v*",
+      "--exclude",
+      "squeal--v*-*",
+      "HEAD",
+    ]);
   } catch {
     throw new Error(
-      "no squeal--v* tag is an ancestor of HEAD: run `git fetch --tags` (a shallow clone needs its history too)",
+      "no stable squeal--v* tag is an ancestor of HEAD: run `git fetch --tags` (a shallow clone needs its history too)",
     );
   }
 }

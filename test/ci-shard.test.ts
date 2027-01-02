@@ -73,6 +73,7 @@ const mayRead = (text: string) =>
 const IMPORTS = /\b(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g;
 /** Files the walk finds that read no history, each with the reason. */
 const NO_HISTORY = new Map([
+  ["test/keys/validity/trees.test.ts", "calls `lastRelease` only on a temporary Git repository"],
   [
     "test/e2e/run-triggers.test.ts",
     "calls `pluginAt(e)` with no ref: it copies the checkout's plugin",

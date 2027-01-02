@@ -260,3 +260,25 @@ fn the_limit_is_exact_for_one_step_and_for_all_together() {
         assert_eq!(history.since(1, 4).unwrap().len(), 3);
     }
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn declarations_cover_project_and_withdrawal_stamps_even_without_growth() {
+    use crate::inventory::replay::digest;
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    for key in [
+        "dev.inventory.project.app.ui",
+        "dev.inventory.withdrawn.peer",
+        "dev.inventory.withdrawn.own",
+    ] {
+        tx.execute("INSERT INTO meta VALUES (?, '1')", [key])
+            .unwrap();
+        let before = digest(&tx, "own").unwrap();
+        tx.execute("UPDATE meta SET value='2' WHERE key=?", [key])
+            .unwrap();
+        let after = digest(&tx, "own").unwrap();
+        assert!(before != after, "unchanged digest for {key}");
+        assert_eq!(before.shared == after.shared, key.ends_with(".own"));
+    }
+}

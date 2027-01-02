@@ -27,7 +27,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { drainWriters, lateStore, loseDaemon } from "./install-ts-writers.js";
 
-const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
+// The crash cuts need this checkout's debug build. Never adopt a leftover in rust/target.
+const native = process.env.SQUEAL_BIN ? resolve(process.env.SQUEAL_BIN) : "";
 const version = "0.2.0-beta.104";
 const futureVersion = "0.2.0-beta.999";
 const tag = `squeal--v${version}`;
@@ -331,7 +332,7 @@ for (const way of ["install.sh", "squeal update"]) {
       });
     expect(readlinkSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe("versions/0.2.0-beta.2");
   };
-  const both = it.skipIf(way === "squeal update" && !existsSync(native));
+  const both = it.skipIf(way === "squeal update" && !native);
 
   both(`keeps every byte of the Codex plugin across ${way}`, { timeout: 30000 }, () => {
     const files = fixture();
@@ -379,7 +380,7 @@ for (const way of ["install.sh", "squeal update"]) {
 
 // 032-987: any commit in the marketplace makes Codex install its plugin again.
 for (const way of ["install.sh", "squeal update"]) {
-  describe.skipIf(!existsSync(native))(`a Codex plugin that Codex changed, ${way}`, () => {
+  describe.skipIf(!native)(`a Codex plugin that Codex changed, ${way}`, () => {
     function installed() {
       const files = fixture();
       const { home, env, assets, pack, run } = files;
@@ -466,7 +467,7 @@ for (const way of ["install.sh", "squeal update"]) {
 // (spec 002 D9), so the native program is put there and the plugin stays as
 // it was shipped. These tests run the real adapter as Codex does.
 for (const way of ["install.sh", "squeal update"]) {
-  describe.skipIf(!existsSync(native))(`Codex's own plugin files, ${way}`, () => {
+  describe.skipIf(!native)(`Codex's own plugin files, ${way}`, () => {
     const released = "0.1.812";
     function world() {
       const files = fixture();
@@ -1182,7 +1183,7 @@ it("keeps Antigravity's PreToolUse matcher on native install", () => {
   ]);
 });
 
-it.skipIf(!existsSync(native))(
+it.skipIf(!native)(
   "runs the native data launcher named by Antigravity SessionStart and restores it on rollback",
   { timeout: 90000 },
   () => {
@@ -1233,7 +1234,7 @@ it.skipIf(!existsSync(native))(
   },
 );
 
-it.skipIf(!existsSync(native))(
+it.skipIf(!native)(
   "lists a detached native daemon from a renamed executable before confirming cutover",
   { timeout: 30000 },
   () => {
@@ -1308,7 +1309,7 @@ async function expectDrain(
   });
 }
 
-it.skipIf(!existsSync(native)).each([".", "./work tree"])(
+it.skipIf(!native).each([".", "./work tree"])(
   "drains a foreground native daemon with relative root %s via a PATH alias",
   { timeout: 30000 },
   async (arg) => {
@@ -1320,7 +1321,7 @@ it.skipIf(!existsSync(native)).each([".", "./work tree"])(
   },
 );
 
-it.skipIf(!existsSync(native)).each(["relative", "absolute"])(
+it.skipIf(!native).each(["relative", "absolute"])(
   "lists and drains the canonical worktree for %s symlink/.. daemon root",
   { timeout: 30000 },
   async (form) => {
@@ -1523,7 +1524,7 @@ function linkedLaunch(runtime: Runtime = "valid") {
   return { ...files, env, main, other, register, withDaemon };
 }
 
-it.skipIf(!existsSync(native)).each(["unregistered sibling", "stale gitdir"])(
+it.skipIf(!native).each(["unregistered sibling", "stale gitdir"])(
   "refuses a linked worktree retarget (%s) before signalling or publishing",
   { timeout: 30000 },
   async (change) => {
@@ -1546,7 +1547,7 @@ it.skipIf(!existsSync(native)).each(["unregistered sibling", "stale gitdir"])(
   },
 );
 
-it.skipIf(!existsSync(native)).each([
+it.skipIf(!native).each([
   ["valid", "wrong target"],
   ["valid", "missing gitdir space"],
   ["valid", "redirected commondir"],
@@ -1582,7 +1583,7 @@ it.skipIf(!existsSync(native)).each([
   },
 );
 
-it.skipIf(!existsSync(native)).each([
+it.skipIf(!native).each([
   ["both", "valid"],
   ["linked only", "valid"],
   ["linked only", "missing"],
@@ -1613,7 +1614,7 @@ it.skipIf(!existsSync(native)).each([
   },
 );
 
-it.skipIf(!existsSync(native)).each(["before discovery", "after confirmation"])(
+it.skipIf(!native).each(["before discovery", "after confirmation"])(
   "refuses a native daemon root retargeted %s without signalling or publishing",
   { timeout: 30000 },
   async (when) => {
@@ -1752,7 +1753,7 @@ it.each(["main", "linked"])(
 );
 
 it
-  .skipIf(process.platform !== "linux" || !existsSync(native))
+  .skipIf(process.platform !== "linux" || !native)
   .each(["repointed alias", "same-name alias", "deleted executable", "missing relative root"])(
   "refuses cutover without signalling a live native writer: %s",
   { timeout: 30000 },
@@ -1784,7 +1785,7 @@ it
   },
 );
 
-it.skipIf(!existsSync(native))(
+it.skipIf(!native)(
   "refuses cutover if a confirmed daemon is missing from the second scan but still alive",
   { timeout: 30000 },
   async () => {
@@ -1813,7 +1814,7 @@ exec /bin/ps "$@"
   },
 );
 
-it.skipIf(!existsSync(native)).each(["link/../squeal-beta", "squeal-beta"])(
+it.skipIf(!native).each(["link/../squeal-beta", "squeal-beta"])(
   "drains a native daemon launched through symlink/.. in argv or PATH: %s",
   { timeout: 30000 },
   async (command) => {
@@ -1829,7 +1830,7 @@ it.skipIf(!existsSync(native)).each(["link/../squeal-beta", "squeal-beta"])(
   },
 );
 
-it.skipIf(!existsSync(native)).each(["squeal-beta", "./bin/squeal-beta", "squeal-link", "squeal"])(
+it.skipIf(!native).each(["squeal-beta", "./bin/squeal-beta", "squeal-link", "squeal"])(
   "drains a native daemon launched directly as %s",
   { timeout: 30000 },
   async (command) => {
@@ -1846,7 +1847,7 @@ it.skipIf(!existsSync(native)).each(["squeal-beta", "./bin/squeal-beta", "squeal
   },
 );
 
-it.skipIf(process.platform !== "linux" || !existsSync(native))(
+it.skipIf(process.platform !== "linux" || !native)(
   "uninstall drains a HOME-less daemon launched by a PATH alias to the installed binary",
   { timeout: 90000 },
   async () => {

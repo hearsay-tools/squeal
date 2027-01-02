@@ -281,7 +281,9 @@ pub fn coverage_status_lines(code: Option<&CodeStatus>, command: &JsString) -> V
         }
         .into(),
     ];
-    if let Some((files, test_files)) = c.waiting_for_imports {
+    if let Some((files, test_files)) = c.waiting_for_imports
+        && test_files > 0.0
+    {
         parts.push(
             format!(
                 "{} {} for the imports of {}",

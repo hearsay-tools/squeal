@@ -274,6 +274,36 @@ fn the_declared_effect_is_checked_before_commit() {
     });
 }
 
+#[cfg(debug_assertions)]
+#[test]
+fn a_replacement_may_revise_only_its_own_withdrawal_without_growth() {
+    peers(1, |_, writers, _, _| {
+        let writer = writers.writer(StoreKind::Main);
+        let put = |root: &'static str| {
+            Job::new(root, Priority::Ledger, |tx| {
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta VALUES('dev.inventory.withdrawn.own','1')",
+                    [],
+                )
+            })
+        };
+        for lie in [
+            put("peer").declared(|| Effect::Verified),
+            put("own").declared(|| Effect::NoObservations),
+            put("own").declared(|| Effect::Files {
+                dirty: vec![],
+                inventory: None,
+            }),
+        ] {
+            let error = Request::new(lie).wait(&writer).unwrap_err();
+            assert!(error.to_string().contains("writer job panicked"), "{error}");
+        }
+        Request::new(put("own").declared(|| Effect::Verified))
+            .wait(&writer)
+            .unwrap();
+    });
+}
+
 #[test]
 fn remote_status_writes_preserve_the_verified_root_but_unknown_metadata_does_not() {
     peers(1, |_, writers, _, _| {

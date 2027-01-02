@@ -143,7 +143,7 @@ impl Worker<'_> {
                 #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
                 let inputs = epoch
                     .as_ref()
-                    .map(|_| crate::inventory::replay::digest(&tx))
+                    .map(|_| crate::inventory::replay::digest(&tx, &job.root))
                     .transpose()?;
                 #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
                 let markers = proof::before(&tx, epoch.as_deref())?;
@@ -164,8 +164,19 @@ impl Worker<'_> {
                             | Effect::Shared { step: Some(_), .. }
                     )
                 {
+                    let after = crate::inventory::replay::digest(&tx, &job.root)?;
+                    let replaces_inventory = matches!(
+                        effect,
+                        Effect::Verified
+                            | Effect::Files {
+                                inventory: Some(_),
+                                ..
+                            }
+                    );
                     assert!(
-                        inputs == crate::inventory::replay::digest(&tx)?,
+                        inputs.shared == after.shared
+                            && (replaces_inventory
+                                || inputs.own_withdrawal == after.own_withdrawal),
                         "writer job changed shared observations without a growth step"
                     );
                 }
@@ -626,3 +637,6 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
         assert!(matches!(worker.run(write), Completion::Committed(0)));
     }
 }
+
+#[cfg(test)]
+mod publication;

@@ -234,27 +234,46 @@ impl ReplayStats {
     }
 }
 
+#[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+#[derive(PartialEq)]
+pub(crate) struct Inputs {
+    pub shared: Vec<[u8; 32]>,
+    // A replacement inventory catching up with a peer can revise its own
+    // withdrawal without adding a shared observation (journal::shared::publish).
+    pub own_withdrawal: Option<[u8; 32]>,
+}
+
 /// Check the declared effect in test builds, never in release measurements.
 /// Hash values separately: the query need not sort their contents or even
 /// return rows in the same order. No paths or values in assertion output.
 #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
-pub(crate) fn digest(tx: &Transaction<'_>) -> Result<Vec<[u8; 32]>> {
+pub(crate) fn digest(tx: &Transaction<'_>, root: &str) -> Result<Inputs> {
     use sha2::{Digest, Sha256};
     let mut rows = tx.prepare(&format!(
-        "{} OR key='dev.inventory.growth'",
+        "{} OR key='dev.inventory.growth' OR key GLOB 'dev.inventory.project.*'
+            OR key GLOB 'dev.inventory.withdrawn.*'",
         super::shared::UNION
     ))?;
-    let mut sums = rows
-        .query_map([], |row| {
-            let mut hash = Sha256::new();
-            for column in 0..2 {
-                let bytes = row.get_ref(column)?.as_bytes()?;
-                hash.update(bytes.len().to_le_bytes());
-                hash.update(bytes);
-            }
-            Ok(hash.finalize().into())
-        })?
-        .collect::<Result<Vec<_>>>()?;
-    sums.sort_unstable();
-    Ok(sums)
+    let own = format!("dev.inventory.withdrawn.{root}");
+    let mut inputs = Inputs {
+        shared: vec![],
+        own_withdrawal: None,
+    };
+    let mut rows = rows.query([])?;
+    while let Some(row) = rows.next()? {
+        let mut hash = Sha256::new();
+        for column in 0..2 {
+            let bytes = row.get_ref(column)?.as_bytes()?;
+            hash.update(bytes.len().to_le_bytes());
+            hash.update(bytes);
+        }
+        let sum = hash.finalize().into();
+        if row.get_ref(0)?.as_bytes()? == own.as_bytes() {
+            inputs.own_withdrawal = Some(sum);
+        } else {
+            inputs.shared.push(sum);
+        }
+    }
+    inputs.shared.sort_unstable();
+    Ok(inputs)
 }
