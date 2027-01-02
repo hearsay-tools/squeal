@@ -1,0 +1,49 @@
+name: Probe 270 merged waits
+on: {push: {branches: ['probe/270-waits']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.part }} ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [once]
+        part: ['status_wait::', 'run::rests:: run::shared_walks daemon::first_look', 'repeat']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        shell: bash
+        run: |
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE CARGO_PROFILE_DEV_DEBUG=0
+          nproc; grep -m1 'model name' /proc/cpuinfo; git checkout -q --detach dc9967dbb62fe6bdc0ca66b60716fb21620a9b8f; git rev-parse HEAD
+          cd rust; export SQUEAL_BIN=$PWD/target/debug/squeal; f="--locked -p squeal-cli --features squeal-daemon/dev-harness"
+          cargo build $f && cargo test $f --test cli --no-run || exit 1
+          if [ '${{ matrix.part }}' = repeat ]; then
+            red=0; for i in $(seq 40); do cargo test $f --test cli -- a_wait_for_another_test_does_not_hold --include-ignored > "$RUNNER_TEMP/said" 2>&1 || { red=$((red+1)); grep -aE "panicked" -A2 "$RUNNER_TEMP/said" | cut -c1-300; }; grep "test result" "$RUNNER_TEMP/said"; done
+            echo "MANY another_test red $red of 40"
+          else
+            cargo test $f --test cli -- ${{ matrix.part }} --include-ignored --test-threads=3
+          fi
