@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           for a in 268:53260599632 270:53291725811; do
-            d=$RUNNER_TEMP/versions/${a%%:*}; mkdir -p $d $RUNNER_TEMP/in/${a%%:*}
+            d=$RUNNER_TEMP/betas/${a%%:*}; mkdir -p $d $RUNNER_TEMP/in/${a%%:*}
             gh run download ${a##*:} -n squeal-linux-x64 -D $RUNNER_TEMP/in/${a%%:*}
             tar xzf "$(find $RUNNER_TEMP/in/${a%%:*} -name squeal-linux-x64.tar.gz)" -C $d
             $d/bin/squeal --version
@@ -46,7 +46,7 @@ jobs:
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
           r=${{ matrix.round }}
           case $r in 2|4) export ORDER="270 268 268 270 270 268 268 270";; *) export ORDER="268 270 270 268 268 270 270 268";; esac
-          export VERSIONS=$RUNNER_TEMP/versions STORES=$RUNNER_TEMP/stores PERF=; mkdir $STORES
+          export VERSIONS=$RUNNER_TEMP/betas STORES=$RUNNER_TEMP/stores PERF=; mkdir $STORES
           node probe706/start.mjs both $RUNNER_TEMP/now $O/both-$r.json > $O/both-$r.txt 2>&1 || rc=1
           echo "=== READ order $ORDER"; python3 probe706/rows.py $O/both-$r.json; grep -v '^note' $O/both-$r.txt | cut -c1-3000 | tail -20
           exit $rc
