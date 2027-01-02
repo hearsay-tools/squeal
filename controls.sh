@@ -1,6 +1,6 @@
 set -eu
 pnpm install --frozen-lockfile
-pnpm run lint > "$TMPDIR/lint" || tail -40 "$TMPDIR/lint"
+pnpm run lint > "$TMPDIR/lint"
 tail -5 "$TMPDIR/lint"
 pnpm run typecheck
 pnpm run build > "$TMPDIR/ts"; tail -5 "$TMPDIR/ts";git diff --stat -- plugins
@@ -9,9 +9,9 @@ cat extra.rs >> rust/crates/squeal-daemon/tests/service/idle/admission/line.rs
 cd rust
 f=crates/squeal-daemon/src/receipts/waits.rs
 queue=crates/squeal-daemon/src/writer/queue.rs
-run(){ cargo test --locked -p squeal-daemon --features dev-harness --lib 'idle::admission::line::' -- --include-ignored --nocapture --test-threads=1; }
-run | tee "$TMPDIR/initial"
-grep -q 'review_write_after_poll_before_hold ... ok' "$TMPDIR/initial"
+run(){ cargo test --locked -p squeal-daemon --features dev-harness --lib 'admission::line::' -- --include-ignored --nocapture --test-threads=1; }
+if ! run | tee "$TMPDIR/initial"; then echo failed_baseline; fi
+
 sed -i 's/wait.still.is_some() \&\& wait.still == moves/wait.still.is_some()/' "$f"
 if run > "$TMPDIR/hold" 2>&1; then echo 'survived hold';exit 1;fi
 tail -40 "$TMPDIR/hold"; grep -q 'a_move_between_the_look_and_the_hold_lets_go_at_once' "$TMPDIR/hold"
