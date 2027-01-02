@@ -1,0 +1,110 @@
+{
+  "nodeTest[]": {
+    "stable": [
+      "argv",
+      "container",
+      "cwd",
+      "env",
+      "exclude",
+      "include",
+      "name",
+      "node",
+      "prepare",
+      "slow"
+    ],
+    "beta": [
+      "argv",
+      "container",
+      "cwd",
+      "env",
+      "exclude",
+      "include",
+      "name",
+      "node",
+      "prepare",
+      "slow"
+    ],
+    "stableOnly": [],
+    "betaOnly": []
+  },
+  "pytest[]": {
+    "stable": [
+      "args",
+      "batchSize",
+      "container",
+      "cwd",
+      "env",
+      "exclude",
+      "include",
+      "name",
+      "python",
+      "slots",
+      "slow"
+    ],
+    "beta": [
+      "args",
+      "batchSize",
+      "container",
+      "cwd",
+      "env",
+      "exclude",
+      "include",
+      "name",
+      "python",
+      "slots",
+      "slow"
+    ],
+    "stableOnly": [],
+    "betaOnly": []
+  },
+  "jest[]": {
+    "stable": [
+      "args",
+      "batchSize",
+      "config",
+      "container",
+      "cwd",
+      "env",
+      "exclude",
+      "include",
+      "name",
+      "project",
+      "slow",
+      "warmMemoryLimitMb"
+    ],
+    "beta": [
+      "args",
+      "batchSize",
+      "config",
+      "container",
+      "cwd",
+      "env",
+      "exclude",
+      "include",
+      "name",
+      "project",
+      "slow",
+      "warmMemoryLimitMb"
+    ],
+    "stableOnly": [],
+    "betaOnly": []
+  },
+  "personal": {
+    "stable": [
+      "capacity.backgroundShare",
+      "capacity.groupSlotScope",
+      "capacity.hostSlots",
+      "capacity.projects",
+      "runner.hostIdleMinutes"
+    ],
+    "beta": [
+      "capacity.backgroundShare",
+      "capacity.groupSlotScope",
+      "capacity.hostSlots",
+      "capacity.projects",
+      "runner.hostIdleMinutes"
+    ],
+    "stableOnly": [],
+    "betaOnly": []
+  }
+}

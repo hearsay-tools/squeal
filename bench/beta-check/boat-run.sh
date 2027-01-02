@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the check of a fresh clone on a boat.dev sandbox of its own: `check.py run --local`. See README.md.
 #
-# Usage: bench/beta-check/boat-run.sh [--snapshot <name>] <package dir> <commit> <sha256 of the archive> <new out dir> [stable version]
+# Usage: bench/beta-check/boat-run.sh [--snapshot <name> [--trees 3|4|6|10]] <package dir> <commit> <sha256 of the archive> <new out dir> [stable version]
 #
 # The sandbox gets the Linux x64 package, the scripts of this folder and nothing else. It is deleted at the end,
 # also after a failure or a signal. Several of these commands can run side by side.
@@ -15,6 +15,11 @@ if [ "${1:-}" = --snapshot ]; then
   [[ ${2:-} =~ ^[a-zA-Z0-9-]+$ ]] || exit 3
   FROM=(--from "$2")
   shift 2
+  TREES=3
+  if [ "${1:-}" = --trees ]; then
+    [[ ${2:-} =~ ^(3|4|6|10)$ ]] || exit 3
+    TREES=$2; shift 2
+  fi
 fi
 if (($# < 4 || $# > 5)); then
   sed -n '4p' "$0" >&2
@@ -74,7 +79,7 @@ if [ ${#FROM[@]} = 0 ]; then
 fi
 
 CREATED=1
-ID=$(timeout 300 boat new "${FROM[@]}" --type large --no-env --no-snapshots --no-monitoring --ttl 3600 --name "$NAME" --label "run=$NAME" --json | tail -n 1 |
+ID=$(timeout 300 boat new "${FROM[@]}" --type large --no-env --no-snapshots --no-monitoring --ttl 4800 --name "$NAME" --label "run=$NAME" --json | tail -n 1 |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])') || exit 3
 echo "$NAME started"
 arrived() { boat ssh "$ID" -- 'sha256sum <bc.tar' 2>/dev/null | grep -q "$SENT"; }
@@ -85,14 +90,14 @@ for _ in 1 2 3 4 5; do
 done
 arrived || { echo "the upload did not arrive" >&2; exit 3; }
 # The folder guards a repeated start whose first answer was lost.
-START="tar xf bc.tar && mkdir started && (setsid bash bc/harness/boat-sandbox.sh $COMMIT $DIGEST $STABLE ${FROM:+store} >bc/run.log 2>&1 </dev/null &)"
+START="tar xf bc.tar && mkdir started && (setsid bash bc/harness/boat-sandbox.sh $COMMIT $DIGEST $STABLE ${FROM:+store $TREES} >bc/run.log 2>&1 </dev/null &)"
 for _ in 1 2 3 4 5; do
   boat ssh "$ID" -- "[ -e started ] || { $START; }" >/dev/null 2>&1 && break
   sleep 5
 done
 
 CODE=""
-END=$(($(date +%s) + 3000))
+END=$(($(date +%s) + 4200))
 while [ "$(date +%s)" -lt "$END" ]; do
   CODE=$(boat ssh "$ID" -- 'cat bc/FINISHED' 2>/dev/null) && [[ $CODE =~ ^[0-9]+$ ]] && break
   CODE=""
@@ -108,7 +113,7 @@ if [ -d "$OUT/w" ]; then
   rmdir "$OUT/w"
 fi
 if [ -z "$CODE" ]; then
-  echo "no end of the check within 50 minutes, or the sandbox was lost" >&2
+  echo "no end of the check within 70 minutes, or the sandbox was lost" >&2
   exit 2
 fi
 grep VERDICT "$OUT/run.log" || tail -n 5 "$OUT/run.log"

@@ -3,6 +3,8 @@ import shutil, signal, sys
 sys.dont_write_bytecode = True   # no __pycache__ in the checkout
 from scenario import *
 import prepare
+from load import quick
+from pair import many
 from alone import alone
 
 def sampler():
@@ -147,7 +149,11 @@ def trial():
         return
     with step(f'stable {STABLE} installed, then upgraded to the package') as note:
         note.append(prepare.installs())
-    if not passed(f'stable {STABLE} installed, then upgraded to the package') or not begin():
+    if not passed(f'stable {STABLE} installed, then upgraded to the package'):
+        return
+    if opt.local and opt.store and not opt.setup_only and not many(mine):
+        return
+    if not begin():
         return
     if opt.setup_only:
         return
@@ -186,6 +192,7 @@ def again():
     if passed(name):
         since = int(time.time() * 1000)
         scenario('again A failure', A, True, stable='again'); scenario('again A fix', A, False, stable='again'); no_unsaved('again A', A, since)
+        quick()
 
 def measure_stable():
     """Recorded only: the same edits, batches and hooks in A on the stable, to compare with 'A failure' and 'A fix'."""
@@ -302,7 +309,7 @@ def finish(clean):
     verdict, code, bad = judge(clean)
     log('---- summary')
     for r in results:
-        log(f"{r['result']:8}{'' if r['required'] else '(not required) '}{r['step']} {r['seconds']}s")
+        log(f"{r['result']:8} {'' if r['required'] else '(not required) '}{r['step']} {r['seconds']}s")
     brief = lambda rows: [{k: r[k] for k in ('step', 'result', 'detail')} for r in rows]
     x = dict(verdict=verdict, exit=code, cleanup='clean' if clean else 'NOT PROVEN', at=clock(), minutes=round((now() - began) / 60, 1),
              **{k: release.get(k) for k in ('tag', 'version', 'commit', 'archive', 'stable', 'local')},

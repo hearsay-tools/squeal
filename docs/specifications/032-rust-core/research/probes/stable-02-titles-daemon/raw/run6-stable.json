@@ -1,0 +1,23 @@
+{
+  "side": "stable",
+  "cancel": {
+    "pids": {
+      "parent": 2935,
+      "child": 2942
+    },
+    "before": {
+      "parent": true,
+      "child": true
+    },
+    "ended": {
+      "code": 3,
+      "signal": null
+    },
+    "after": {
+      "parent": false,
+      "child": false
+    },
+    "stdout": "",
+    "stderr": "squeal code: node:test: 1 test file to run (tests 1)\nsqueal code: node:test: 1 test file to run here, up to 1 at once; no stored duration, so the time is unknown\nsqueal code: node:test entry \"node\": prepare: /opt/hostedtoolcache/node/26.13.0/x64/bin/node prepare.cjs\nsqueal code: the gate's process ended on SIGINT without a whole report, so stdout stays empty\n"
+  }
+}

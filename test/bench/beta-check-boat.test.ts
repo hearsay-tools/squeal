@@ -95,13 +95,15 @@ it("fails a passed check when the load check beside it is red or has no verdict"
   expect(await start({ CHECK: "0" }).ended).toBe(0);
 });
 
-it("starts from the snapshot and checks with its store, without a snapshot of its own", async () => {
-  const run = start({ CHECK: "0" }, "--snapshot", "a-store");
+it.each([3, 4, 6, 10])("starts %i trees without a new snapshot", async (trees) => {
+  const options = trees === 3 ? [] : ["--trees", String(trees)];
+  const run = start({ CHECK: "0" }, "--snapshot", "a-store", ...options);
   expect(await run.ended).toBe(0);
   expect(existsSync(join(run.top, "load"))).toBe(false);
   const calls = readFileSync(join(run.top, "calls"), "utf8");
   expect(calls).toMatch(/^new --from a-store .*--no-env --no-snapshots/);
   expect(calls).toMatch(/boat-sandbox\.sh a{40} [0-9a-f]{64} [0-9.]+ store /);
+  expect(calls).toContain(`store ${trees} >bc/run.log`);
   expect(run.alive()).toBe(false);
 });
 

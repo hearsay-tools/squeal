@@ -1,0 +1,28 @@
+{
+  "side": "beta",
+  "version": {
+    "code": 0,
+    "signal": null,
+    "stdout": "0.2.0-beta.255\n",
+    "stderr": ""
+  },
+  "smoke": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/idle\n\nRevision: 0 · 56471f21 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nConfig problem: squeal.config.json: unknown key \"nodeTest[0].slots\"; project \"node\" is skipped; the defaults apply in their place (`squeal setup --check` names each)\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 3,
+      "signal": null,
+      "stdout": "No verdict: run failed for $FIXTURE/idle: the vitest runner could not list its test files: vitest/node does not resolve from $FIXTURE/idle (Cannot find module 'vitest/node'); Squeal runs only the project's own Vitest\n",
+      "stderr": ""
+    },
+    "ran": []
+  },
+  "idle": null,
+  "order": null,
+  "gate": null,
+  "error": "Error: smoke did not prove a running Squeal with an executed passing test"
+}
