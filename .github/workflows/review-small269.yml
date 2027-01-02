@@ -21,6 +21,11 @@ jobs:
         with: {fetch-depth: 8}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
+        if: matrix.part == 'cli'
+        with: {node-version: '22.19.0'}
+      - if: matrix.part == 'cli'
+        run: echo "NODE22=$(which node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: |
           mkdir -m700 "$RUNNER_TEMP/r"
@@ -54,30 +59,14 @@ jobs:
         working-directory: rust
         run: |
           p=crates/squeal-engine/src/listing/scratch
-          run() { cargo test --locked -p squeal-engine --lib "$@" -- --nocapture --test-threads=1; }
-          echo starting paired checks
           cat "$TMPDIR/probes/timing" >> "$p/tests.rs"
-          export CARGO_PROFILE_TEST_OPT_LEVEL=0
-          measure() { cargo --config 'profile.test.package.squeal-engine.opt-level=3' test --locked -p squeal-engine --lib review269_time -- --nocapture; }
-          echo MERGED
-          measure
-          sed -i '/if self.left == least {/{n;s/return Ok(());/break;/;}' "$p/launch.rs"
-          git diff -- "$p/launch.rs"
-          if run a_directory_too_costly_to_read_at_launch_proves_nothing > "$TMPDIR/cut" 2>&1; then exit 1; fi
-          cat "$TMPDIR/cut"
-          grep 'test result: FAILED. 0 passed; 1 failed' "$TMPDIR/cut"
+          measure() { cargo test --release --locked -p squeal-engine --lib review269_time -- --nocapture; }
           echo BASE
           git show HEAD^^2^:rust/"$p/launch.rs" > "$p/launch.rs"
-          if run a_directory_too_costly_to_read_at_launch_proves_nothing > "$TMPDIR/base" 2>&1; then exit 1; fi
-          cat "$TMPDIR/base"
-          grep 'test result: FAILED. 0 passed; 1 failed' "$TMPDIR/base"
           measure
-      - if: always() && matrix.part == 'engine'
-        name: real Vitest
-        working-directory: rust
-        run: |
-          git restore crates/squeal-engine/src/listing/scratch/{launch,tests}.rs
-          git diff --exit-code
+          echo MERGED
+          git restore "$p/launch.rs"
+          measure
       - if: matrix.part == 'cli'
         name: imports and real daemon
         working-directory: rust
@@ -86,17 +75,9 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/plugins" "$CARGO_TARGET_DIR/plugins"
           cd crates/squeal-cli/tests/status_wait
           sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' mod.rs relay.rs pruned.rs
-          cat "$TMPDIR/probes/import" >> imported.rs
+          sed -i '/let hello = log.record("greeting", upstream(up_read))?;/a\    let hello = if log.older.load(Ordering::Acquire) {let old=String::from_utf8_lossy(\&hello[4..]);let alt=old.replace("0.1.812","0.1.811");assert_ne!(alt,old);println!("VERSION greeting changed to 0.1.811");framed(\&alt)} else {hello};' relay/transport.rs
+          cat "$TMPDIR/probes/versions" >> imported.rs
           cd ../../../..
-          cargo test --locked -p squeal-cli --test cli -- beside_a_daemon_counts_without_a_run review269_ --include-ignored --nocapture --test-threads=1
-      - if: always() && matrix.part == 'cli'
-        name: without request
-        working-directory: rust
-        run: |
-          f=crates/squeal-cli/src/transfer/daemon.rs
-          git show HEAD^2^:rust/"$f" > "$f"
-          if cargo test --locked -p squeal-cli --test cli -- an_import_beside_a_daemon_counts_without_a_run review269_pause --nocapture --test-threads=1 > "$TMPDIR/before" 2>&1; then exit 1; fi
-          cut -c1-800 "$TMPDIR/before"
-          grep 'test result: FAILED. 1 passed; 1 failed' "$TMPDIR/before"
-      - if: always() && matrix.part != 'gates'
+          cargo test --locked -p squeal-cli --test cli review269_ -- --nocapture --test-threads=1
+      - if: always()
         run: du -sh "$CARGO_TARGET_DIR"

@@ -1,0 +1,20 @@
+#[test]
+fn review269_mixed_node() {
+    let (from,file)=donor("");let r=clone(&from.root);
+    fs::create_dir(r.home.join("bin")).unwrap();
+    std::os::unix::fs::symlink(std::env::var_os("NODE22").unwrap(),r.home.join("bin/node")).unwrap();
+    let mut child=r.start();r.has_none("before");
+    let text=r.run(&["import",file.to_str().unwrap()],0);println!("NODE {text}");
+    assert!(text.contains("22.19.0") && text.contains("26.13.0"));
+    std::thread::sleep(Duration::from_millis(300));r.has_none("Node differs");
+    let (state,origin)=r.state();println!("NODE {state} origin={origin:?} runs={}",r.count(RUNS));
+    assert!(origin.is_empty());assert_eq!(r.count(RUNS),1);r.stop();child.wait().unwrap();
+}
+#[test]
+fn review269_other_version() {
+    let (from,file)=donor("");let r=clone(&from.root);let mut child=r.start();r.has_none("before");
+    let relay=relay::Relay::older(&r);
+    let start=Instant::now();let out=r.cmd(env!("CARGO_BIN_EXE_squeal")).env("XDG_RUNTIME_DIR",relay.runtime()).arg("import").arg(&file).output().unwrap();
+    relay.drain();println!("VERSION {:?} {out:?} requests={}",start.elapsed(),relay.calls().len());assert!(out.status.success());assert!(relay.calls().is_empty());
+    assert_eq!(r.count("select count(*) from imports"),1);r.stop();child.wait().unwrap();
+}
