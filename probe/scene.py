@@ -192,7 +192,7 @@ def one(which, runner, case):
         if s.get('machine') == 'all': machine()
         if later.startswith('ci'):
             put('.gitignore', (r / '.gitignore').read_text() + 'squeal-parts\n*.json.gz\n'); run(['git', 'add', '.']); run(['git', '-c', 'user.email=t@example.com', '-c', 'user.name=p', 'commit', '-qm', 'ci'])
-            env['CI'] = 'true'; c = run(sq + ['ci', 'record', '--', *hand]); e = run(sq + ['ci', 'export', '--parts', 'squeal-parts', '--out', str(folder / 'x.json.gz')]); env.pop('CI')
+            time.sleep(4); env['CI'] = 'true'; c = run(sq + ['ci', 'record', '--', *hand]); e = run(sq + ['ci', 'export', '--parts', 'squeal-parts', '--out', str(folder / 'x.json.gz')]); env.pop('CI')
             code, res = c.returncode, 'ci'; out.append(f'record={c.returncode} export={e.returncode}' + ('' if e.returncode == 0 else ' ' + (e.stdout + e.stderr)[-200:]))
         else:
             run(sq + ['start']); code, res, dirs = status(); out.append(f'status={code}/{res} folders={dirs} runs={ran()}')
