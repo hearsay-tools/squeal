@@ -10,6 +10,8 @@ publish.workspace = true
 squeal-hosts = { path = "../squeal-hosts" }
 # Descriptor-relative stat, readlink and no-follow opens under the supplied worktree.
 rustix = { version = "1", features = ["fs"] }
+# `quick`: maps of names that a look asks thousands of times.
+foldhash = "0.2"
 # Shared blob, install, listing and check key encodings (032 D4).
 squeal-keys = { path = "../squeal-keys" }
 # Revision trigger and existing worktree record types, no writer.

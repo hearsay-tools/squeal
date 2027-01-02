@@ -1460,6 +1460,7 @@ dependencies = [
 name = "squeal-engine"
 version = "0.0.0"
 dependencies = [
+ "foldhash",
  "rustix",
  "squeal-hosts",
  "squeal-json",
