@@ -125,8 +125,8 @@ impl Scratch {
 
     fn verify_marker(&self) -> io::Result<()> {
         let path = self.common.join(DIRECTORY).join(MARKER);
-        private_file(&path)?;
-        check(text(&path, 512)? == self.identity, &path)
+        let marker = text(&path, 512, |m| private(m, 0o600))?;
+        check(marker == self.identity, &path)
     }
 
     // Stat, never open/close, database files here: closing an unrelated fd
@@ -277,21 +277,26 @@ fn private_file(path: &Path) -> io::Result<Metadata> {
 }
 
 /// Git replaces a file by rename. A look just then can still find the inode
-/// that lost its name, with no link (032-1440). So look at the name again. The
-/// caller judges what stands there, also the last one.
-fn named(path: &Path) -> io::Result<Metadata> {
+/// that lost its name, with no link (032-1440). So look at the name again. Every
+/// rule judges the one look that is taken, also the last one.
+fn proven(
+    path: &Path,
+    safe: impl Fn(&Metadata) -> bool,
+    mut look: impl FnMut(&Path) -> io::Result<Metadata>,
+) -> io::Result<()> {
+    let mut stat = look(path)?;
     for _ in 0..9 {
-        let stat = fs::symlink_metadata(path)?;
         if stat.nlink() != 0 {
-            return Ok(stat);
+            break;
         }
         std::thread::yield_now();
+        stat = look(path)?;
     }
-    fs::symlink_metadata(path)
+    check(regular(&stat) && safe(&stat), path)
 }
 
-fn text(path: &Path, limit: u64) -> io::Result<String> {
-    check(regular(&named(path)?), path)?;
+fn text(path: &Path, limit: u64, safe: impl Fn(&Metadata) -> bool) -> io::Result<String> {
+    proven(path, safe, |path| fs::symlink_metadata(path))?;
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -352,6 +357,58 @@ fn a_file_that_git_replaces_at_that_moment_is_no_unsafe_layout() {
         assert!(bad.is_none(), "look {looks}: {bad:?}");
         assert!(looks > 100, "{looks}");
     });
+}
+
+#[test]
+fn what_stands_there_after_a_look_without_a_link_meets_every_rule() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("HEAD");
+    // Pin the inode, so that no look depends on timing.
+    let held = create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let gone = held.metadata().unwrap();
+    assert_eq!(gone.nlink(), 0);
+    // The first two looks find no link, then what is at the path.
+    let after = || {
+        let mut looks = 0;
+        proven(
+            &path,
+            |m| Namespace::Live.safe_mode(m),
+            |path| {
+                looks += 1;
+                match looks {
+                    1 | 2 => Ok(gone.clone()),
+                    _ => fs::symlink_metadata(path),
+                }
+            },
+        )
+    };
+    let refused = |now: io::Result<()>| now.unwrap_err().kind() == io::ErrorKind::InvalidData;
+    assert_eq!(after().unwrap_err().kind(), io::ErrorKind::NotFound);
+    let file = create(&path).unwrap();
+    after().unwrap();
+    file.set_permissions(fs::Permissions::from_mode(0o602))
+        .unwrap();
+    assert!(refused(after()));
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .unwrap();
+    fs::hard_link(&path, tmp.path().join("second")).unwrap();
+    assert!(refused(after()));
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("second"), &path).unwrap();
+    assert!(refused(after()));
+
+    let mut looks = 0;
+    let never = proven(
+        &path,
+        |_| true,
+        |_| {
+            looks += 1;
+            Ok(gone.clone())
+        },
+    );
+    assert!(refused(never) && looks == 10, "{looks}");
 }
 
 #[test]
