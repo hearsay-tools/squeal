@@ -1,7 +1,7 @@
-name: Probe keep slow 1356
+name: Probe keep perf 1356
 on:
   push:
-    branches: ["probe/keep-slow-1356"]
+    branches: ["probe/keep-perf-1356"]
 permissions:
   contents: read
   actions: read
@@ -25,6 +25,8 @@ jobs:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
           CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_RELEASE_STRIP: "none"
+          CARGO_PROFILE_RELEASE_DEBUG: "line-tables-only"
         run: |
           set -euo pipefail
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
@@ -51,13 +53,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scene: one, order: "stable line look" }
-          - { scene: one, order: "line look stable" }
-          - { scene: one, order: "look stable line" }
-          - { scene: one, order: "stable look line" }
-          - { scene: slow, order: "stable look" }
-          - { scene: slow, order: "look stable" }
-    env: { JUNK: "0", TREES: "1", SCENE: "${{ matrix.scene }}", IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "" }
+          - { scene: one, order: "line look" }
+    env: { JUNK: "0", TREES: "1", SCENE: "${{ matrix.scene }}", IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "only" }
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           lscpu | grep 'Model name'
+          sudo apt-get update -q && sudo apt-get install -yq linux-tools-common linux-tools-$(uname -r)
           gcc -O2 -static -Wall -o /home/runner/timed timed.c
           mv before/stable.tar.gz . && sha256sum *.tar.gz
           (cd project && pnpm install --frozen-lockfile)

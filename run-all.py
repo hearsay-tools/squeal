@@ -329,7 +329,7 @@ if os.environ['SCENE'] == 'slow':                 # a near test takes longer tha
     HOOKS.clear(); measure('turns', 200, begin=lambda: steady(10, 19, both, trees[:1])); measure('turns-after', 100); settled()
     measure('each', 150, begin=lambda: steady(10, 14, lambda k: SOURCE, trees[:1])); measure('each-after', 100)
 elif os.environ['SCENE'] == 'one':
-    measure('one', 310, begin=lambda: steady(10, 30, both, trees[:1])); measure('one-after', 120)
+    measure('one', 130, perf=True, begin=lambda: steady(10, 12, both, trees[:1])); reports('one')
 else:
     measure('five', 160, begin=lambda: steady(10, 15, both, trees)); measure('five-after', 90)
 say(run(trees[0], *sq, 'status', ok=False)[-700:])
