@@ -432,7 +432,28 @@ fn random_steps() {
         .flat_map(|s| std::iter::repeat_n(*s, s.weight))
         .collect();
     let count = number("HUNT_STEPS", 2 * steps.len());
-    for _ in 0..count {
+    for tick in 0..count {
+        if tick == 6 && h.machine.is_some() {
+            let home=h.machine.as_ref().unwrap().home.path().to_owned();
+            for (ix,msg) in ["Connection reset by peer", "Connection refused"].iter().enumerate() {
+                fs::write(home.join("cut"),format!("{msg}\n")).unwrap();
+                let at=ix;
+                h.trees[at].restart(&h.repo,&format!("out{ix}"),true);
+                h.known.restarted.insert(at);
+                world::put(&h.root(at),"src/m0.mjs",&format!("export default 3; // cut{ix}\n"));
+                h.trees[at].look();
+                let stop=Instant::now()+Duration::from_secs(8);
+                while !fs::read_to_string(home.join("got")).unwrap_or_default().contains(msg) && Instant::now()<stop {h.trees[at].turn()}
+                for _ in 0..60 {h.trees[at].turn()}
+                eprintln!("CUT {msg} observed {:?}",fs::read_to_string(home.join("got")));
+                fs::rename(home.join("cut"),home.join("past")).unwrap();
+                h.cold=None;
+                h.check(at,DIRECTLY,false);
+                h.trees[at].restart(&h.repo,&format!("back{ix}"),false);
+                h.trees[at].look();
+                eprintln!("BACK {msg} settled {}",h.settle(at));
+            }
+        }
         let step = match first.len() {
             0 => r.of(&bag),
             n => first.swap_remove(r.below(n)),
