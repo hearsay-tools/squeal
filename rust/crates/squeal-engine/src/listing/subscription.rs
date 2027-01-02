@@ -37,10 +37,20 @@ pub(crate) fn repeats(hints: &Hints, e: &io::Error) -> bool {
 impl Synced {
     /// 032-1394. What git ignores comes and goes in a folder that moves all the time.
     /// Another watch for each would end it each time, so the live one gets these rules.
-    /// False: it cannot take them.
-    pub(super) fn follow(&mut self, watch: &mut Watch, now: &BTreeSet<PathBuf>) -> bool {
-        if self.excluded == *now {
+    /// False: it cannot take them, or something else than a hidden folder has others.
+    pub(super) fn follow(
+        &mut self,
+        watch: &mut Watch,
+        now: &BTreeSet<PathBuf>,
+        hidden: impl Fn(&Path) -> bool,
+    ) -> bool {
+        // Each look comes here, often with thousands of names. Bytes are the cheapest.
+        let mut pairs = self.excluded.iter().zip(now);
+        if self.excluded.len() == now.len() && pairs.all(|(a, b)| a.as_os_str() == b.as_os_str()) {
             return true;
+        }
+        if !(self.excluded.symmetric_difference(now)).all(|name| hidden(name)) {
+            return false;
         }
         let more = now.difference(&self.excluded).map(|name| (name, true));
         let left = self.excluded.difference(now).map(|name| (name, false));
@@ -64,19 +74,17 @@ impl Synced {
             listed,
         }
     }
+    /// All but what git ignores, which `follow` compares.
     pub(super) fn matches(
         &self,
         listing: &Listing,
         ledger: &Ledger,
-        excluded: &BTreeSet<PathBuf>,
         rules: &Rules,
         listed: &BTreeSet<PathId>,
     ) -> bool {
         // Changing extras always replaces registration, even on a revert.
         Arc::ptr_eq(&self.registration, &listing.registration)
             && Arc::ptr_eq(&self.owner, ledger.owner())
-            && (self.excluded.symmetric_difference(excluded))
-                .all(|name| listing.is_hidden_in(ledger, name))
             && self.links == rules.links
             && self.folders == rules.folders
             && self.listed == *listed

@@ -647,15 +647,16 @@ impl Listing {
         let excluded = &names.opaque;
         let listed = self.listed(&observed.views);
         let same = hints.lost.is_none() && !watch.needs_rearm();
-        let synced_still = (synced.as_mut())
-            .filter(|s| same && s.matches(self, ledger, excluded, &rules, &listed));
+        let synced_still =
+            (synced.as_mut()).filter(|s| same && s.matches(self, ledger, &rules, &listed));
         walk.verify(threads, &root)?;
         inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
         if let Some(told) = told {
             told.verify(watch)?;
         }
-        if !synced_still.is_some_and(|s| s.follow(watch, excluded)) {
+        let hidden = |name: &Path| self.is_hidden_in(ledger, name);
+        if !synced_still.is_some_and(|s| s.follow(watch, excluded, hidden)) {
             let spec = self.spec(ledger, excluded, &rules, &listed)?;
             *synced = Some(Synced::new(self, ledger, excluded, &rules, listed));
             watch.update(spec)?;
