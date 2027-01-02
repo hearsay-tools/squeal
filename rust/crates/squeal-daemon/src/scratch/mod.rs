@@ -276,8 +276,22 @@ fn private_file(path: &Path) -> io::Result<Metadata> {
     Ok(stat)
 }
 
+/// Git replaces a file by rename. A look just then can still find the inode
+/// that lost its name, with no link (032-1440). So look at the name again. The
+/// caller judges what stands there, also the last one.
+fn named(path: &Path) -> io::Result<Metadata> {
+    for _ in 0..9 {
+        let stat = fs::symlink_metadata(path)?;
+        if stat.nlink() != 0 {
+            return Ok(stat);
+        }
+        std::thread::yield_now();
+    }
+    fs::symlink_metadata(path)
+}
+
 fn text(path: &Path, limit: u64) -> io::Result<String> {
-    check(regular(&fs::symlink_metadata(path)?), path)?;
+    check(regular(&named(path)?), path)?;
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
