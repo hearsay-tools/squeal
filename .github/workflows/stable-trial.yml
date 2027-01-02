@@ -1,0 +1,87 @@
+name: Head replaced
+on:
+  push:
+    branches: ["probe/head-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  unit:
+    name: scratch tests without and with the repair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: rustup toolchain install && cargo fmt --check
+        working-directory: rust
+      - name: With the repair, 60 times
+        working-directory: rust
+        run: |
+          cargo test --locked --features dev-harness -p squeal-daemon --lib --no-run
+          bad=0; for i in $(seq 60); do cargo test --locked --features dev-harness -p squeal-daemon --lib scratch:: > /tmp/o 2>&1 || { bad=$((bad+1)); cat /tmp/o; }; done
+          tail -3 /tmp/o; echo "60 runs with the repair, red: $bad"; [ $bad = 0 ]
+      - name: Without it the two new tests fail
+        if: always()
+        working-directory: rust
+        run: |
+          f=crates/squeal-daemon/src/scratch/mod.rs
+          sed -i 's/for _ in 0\.\.9 {/for _ in 0..0 {/' $f; git diff --stat; git diff --quiet && exit 1
+          cargo test --locked --features dev-harness -p squeal-daemon --lib --no-run || exit 1
+          for i in 1 2 3; do cargo test --locked --features dev-harness -p squeal-daemon --lib scratch:: || echo "red $i"; done
+  window:
+    name: how long a look finds no link, clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: How long
+        run: |
+          cat > /tmp/look.c <<'LOOK'
+          // Looks at a name beside a thread that replaces it by rename: how long can a look find no link?
+          #define _GNU_SOURCE
+          #include <fcntl.h>
+          #include <pthread.h>
+          #include <sched.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <sys/stat.h>
+          #include <time.h>
+          #include <unistd.h>
+          static char a[4096],b[4096]; static volatile int stop;
+          static double now(){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e3+t.tv_nsec/1e6;}
+          static void rep(const char*s){int f=open(b,O_CREAT|O_TRUNC|O_WRONLY,0600);if(write(f,s,strlen(s))<0)abort();close(f);if(rename(b,a))abort();}
+          static void*w(void*x){while(!stop){rep("ref: refs/heads/a\n");rep("ref: refs/heads/b\n");}return 0;}
+          int main(int c,char**v){double secs=atof(v[2]);snprintf(a,4096,"%s/HEAD",v[1]);snprintf(b,4096,"%s/HEAD.lock",v[1]);rep("ref: refs/heads/a\n");
+           pthread_t t;pthread_create(&t,0,w,0);double end=now()+secs*1e3;long looks=0,zero=0,windows=0,two=0,gone=0,empty=0,ten=0,over1=0,over10=0;double longest=0;
+           while(now()<end){struct stat s;looks++;if(lstat(a,&s)){gone++;continue;}
+            if(s.st_nlink>1)two++;
+            if(s.st_nlink==0){double from=now(),d;long n=0;ino_t i=s.st_ino;int same=1;windows++;
+             while(s.st_nlink==0){n++;zero++;sched_yield();if(lstat(a,&s)){gone++;break;}if(s.st_nlink==0&&s.st_ino!=i)same=0;}
+             d=now()-from;if(d>longest)longest=d;if(d>1)over1++;if(d>10)over10++;if(n>=10){ten++;if(ten<=8)printf("  %ld looks without a link, %.3f ms, same file %d\n",n,d,same);}}
+            int f=open(a,O_RDONLY|O_NOFOLLOW);if(f<0){gone++;continue;}char q[64];if(read(f,q,64)!=18)empty++;close(f);}
+           stop=1;pthread_join(t,0);
+           printf("looks %ld, times without a link %ld, ten or more in a row %ld, longest %.3f ms, over 1 ms %ld, over 10 ms %ld; two links %ld, gone %ld, not whole %ld\n",looks,windows,ten,longest,over1,over10,two,gone,empty);}
+          LOOK
+          gcc -O2 -pthread /tmp/look.c -o /tmp/look; df -T /tmp /dev/shm
+          mkdir -p /tmp/w1 /tmp/w2 /tmp/w3 /tmp/w4 /dev/shm/w
+          echo one pair; /tmp/look /tmp/w1 20
+          echo four pairs; for i in 1 2 3 4; do /tmp/look /tmp/w$i 20 & done; wait
+          echo in memory; /tmp/look /dev/shm/w 10
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - working-directory: rust
+        run: rustup toolchain install && cargo clippy --locked --features dev-harness -p squeal-daemon --all-targets -- -D warnings
