@@ -122,7 +122,7 @@ impl Header {
             "are"
         };
         // No count is a pass while import lists are open (032-1425).
-        let open = (self.unconfirmed > 0.).then(|| unconfirmed_text(self.unconfirmed, c));
+        let open = (self.unconfirmed > 0.).then(|| unconfirmed_text(self.unconfirmed, false, c));
         let files = match &open {
             Some(_) if verb == "is" => format!("{} has a result", plural(total, "test file")),
             Some(_) => format!("{} have a result", plural(total, "test file")),
