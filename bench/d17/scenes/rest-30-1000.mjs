@@ -111,6 +111,10 @@ export const scene = (worktrees, folders, more = {}) => ({
       await one.stop();
     }
     await timeline(s, look, "C turn ended", halves);
+    if (more.turn) {
+      for (const one of agents) await one.prompt();
+      await timeline(s, look, "D in a turn", 8);
+    }
     more.end?.(s);
   },
 });
