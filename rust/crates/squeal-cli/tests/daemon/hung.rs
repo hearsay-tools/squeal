@@ -100,7 +100,7 @@ impl Repo {
 #[test]
 fn a_stopped_daemon_is_told_once_per_session_and_so_is_its_return() {
     let repo = Repo::seeded();
-    for session in ["a", "b", "quiet"] {
+    for session in ["a", "b", "quiet", "deaf"] {
         let start = repo.says(session, "session-start", "SessionStart");
         assert!(start.contains("SQUEAL · registered"), "{start}");
     }
@@ -122,6 +122,7 @@ fn a_stopped_daemon_is_told_once_per_session_and_so_is_its_return() {
     // Nor do a call and a start whose output nobody reads.
     let unheard = |s, name, event| repo.hook_unheard("claude-code", s, name, event, &[]);
     unheard("b", "post-tool-use", "PostToolUse");
+    unheard("deaf", "post-tool-use", "PostToolUse");
     unheard("new", "session-start", "SessionStart");
     assert!(repo.batch("b").contains(&line));
     let new = repo.says("new", "session-start", "SessionStart");
@@ -132,6 +133,8 @@ fn a_stopped_daemon_is_told_once_per_session_and_so_is_its_return() {
     assert_eq!(back.matches(AGAIN).count(), 1, "{back}");
     assert!(!repo.batch("a").contains(AGAIN));
     assert!(!repo.batch("quiet").contains(AGAIN));
+    // Nor one that could not print that it hangs.
+    assert!(!repo.batch("deaf").contains(AGAIN));
 
     // Another hang of the same daemon is told again.
     signal(&pid, "STOP");
