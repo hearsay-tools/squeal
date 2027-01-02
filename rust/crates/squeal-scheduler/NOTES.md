@@ -174,9 +174,15 @@ the project are `Unknown` with `Rest::Setup`. No time ends that.
 - As in the stable (`failStartup`), a broken setup starts once for each
   revision, whatever the revision holds. Two checks run beside each other, so
   each of them can start it once. A new key and a request end the rest too.
-- Revisions during such a run get one start together, after it. Those during
-  that second start get none before the next one: the setup can write files,
-  and two broken ones would start each other.
+- `rests` is false for such a file: no run of its own was refused, and the
+  daemon leaves refused files out of a request. The reason can lie outside the
+  worktree, where no edit tells that it is gone, so each request gets a start.
+- `held_by_setup`: after a failed run the engine settles those of them that
+  have a result at their present key (`settle_held`). Else a forced run that did
+  not start would leave a pass in the store that no count agrees with.
+- Revisions during such a run get one start together, after it. So do those
+  during that start, up to `CATCH_UPS` in a row: the setup can write files, and
+  two broken ones would start each other.
 - `note_late_revision` is for a revision that the engine hears of after the
   run, all of it written before its end (`squeal-engine`, `run/setups.rs`).
 - A setup that works brings the project's other files back. Only a process that
