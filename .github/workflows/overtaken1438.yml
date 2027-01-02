@@ -1,0 +1,40 @@
+name: Probe overtaken 1438
+on:
+  push:
+    branches: ["probe/overtaken-1438"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: With the repair, then without it
+        run: |
+          set +e -u -o pipefail
+          export SQUEAL_NODE=$(command -v node); cd rust; rustup toolchain install
+          run() { cargo test --locked -q -p squeal-engine --test assembly -- "$@" --ignored --test-threads=2 2>&1 | tail -90; echo "== exit $?"; }
+          echo "== new, with"; run an_edit_has_its_own_part_after_it_ended
+          echo "== neighbours, with"; run discovery:: walks_again:: first_part:: overtaken:: kept_edits:: edit_first:: remote::routing::edit_cut remote::routing::first_part
+          cargo fmt --check && cargo clippy --locked -q -p squeal-engine --all-targets -- -D warnings; echo "== lint $?"
+          git checkout -q origin/cez/60735288-line269 -- crates/squeal-engine/src; git diff --stat HEAD
+          echo "== new, without"; run an_edit_has_its_own_part_after_it_ended
+          exit 0
