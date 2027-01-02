@@ -21,6 +21,7 @@ on:
       - "vitest.config.ts"
       - "tsconfig.json"
       - "scripts/check-rust-shards.mjs"
+      - "scripts/ci-comparison.sh"
       - ".github/workflows/rust-parity.yml"
   pull_request:
     paths:
@@ -36,6 +37,7 @@ on:
       - "vitest.config.ts"
       - "tsconfig.json"
       - "scripts/check-rust-shards.mjs"
+      - "scripts/ci-comparison.sh"
       - ".github/workflows/rust-parity.yml"
   workflow_dispatch:
 
@@ -87,6 +89,11 @@ jobs:
           cache: pnpm
       - &install
         run: pnpm install --frozen-lockfile
+      # 032-1170: a stamped stable release has no TypeScript engine in its plugins.
+      # Every job here compares with it or runs its Node runner host.
+      - &comparison
+        name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       - &cli
         name: Build the squeal binary
         working-directory: rust
@@ -155,6 +162,7 @@ jobs:
       - *pnpm
       - *floor
       - *install
+      - *comparison
       - *remember-floor
       - *dev
       - &uv
@@ -195,6 +203,7 @@ jobs:
       - *pnpm
       - *floor
       - *install
+      - *comparison
       - *cli
       - *remember-floor
       - *dev
@@ -241,6 +250,7 @@ jobs:
       - *pnpm
       - *floor
       - *install
+      - *comparison
       - *remember-floor
       - *dev
       - *uv
@@ -285,6 +295,7 @@ jobs:
       - *pnpm
       - *floor
       - *install
+      - *comparison
       - *cli
       - *remember-floor
       - *dev

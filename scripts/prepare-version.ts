@@ -1,7 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { versionBumpProblem } from "./check-version-bump.ts";
 
 // From a clean candidate with dependencies installed (the scratch build uses the offline store):
@@ -71,7 +80,8 @@ function prepare(root: string, baseRef: string, target: string, check: boolean):
   git("merge-base", "--is-ancestor", base, head);
   const before = version(git("show", `${base}:package.json`), "base package.json");
   const next = before.replace(/\d+$/, (patch) => String(BigInt(patch) + 1n));
-  if (target !== next) throw new Error(`expected next patch ${next} over ${before}`);
+  const cutover = before === "0.1.812" && target === "0.2.0";
+  if (!cutover && target !== next) throw new Error(`expected next patch ${next} over ${before}`);
   const current = version(git("show", `${head}:package.json`), "HEAD package.json");
   if (current !== target && (check || current !== before)) {
     throw new Error(
@@ -85,25 +95,43 @@ function prepare(root: string, baseRef: string, target: string, check: boolean):
   const originals = exportCandidate(root);
   verify(root, current);
   build(root, target);
-  const changes = generatedChanges(root, originals);
+  const changes = generatedChanges(root, originals, cutover);
   const dirty = git("status", "--porcelain", "--untracked-files=all", "-z");
   if (git("rev-parse", "HEAD") !== head) throw new Error("HEAD moved during preparation");
   if (check && changes.size) throw new Error(`build drift: ${[...changes.keys()].join(", ")}`);
+  writeChanges(changes, originals, dirty, check);
+  console.log(
+    `${check ? "verified" : "prepared"} ${target} over ${base} (${changes.size} files written)`,
+  );
+}
+
+function writeChanges(
+  changes: Map<string, Buffer | null>,
+  originals: Map<string, Buffer>,
+  dirty: string,
+  check: boolean,
+) {
   if (dirty) {
     const paths = new Set(dirty.split("\0").filter(Boolean));
     const same =
       paths.size === changes.size &&
-      [...changes].every(
-        ([path, bytes]) => paths.has(` M ${path}`) && readFileSync(path).equals(bytes),
+      [...changes].every(([path, bytes]) =>
+        bytes === null
+          ? paths.has(` D ${path}`)
+          : paths.has(`${originals.has(path) ? " M" : "??"} ${path}`) &&
+            readFileSync(path).equals(bytes),
       );
     if (check || !same)
       throw new Error(`dirty candidate, not overwriting:\n${[...paths].join("\n")}`);
     changes.clear(); // A second preparation before commit has nothing left to do.
   }
-  for (const [path, bytes] of changes) writeFileSync(path, bytes);
-  console.log(
-    `${check ? "verified" : "prepared"} ${target} over ${base} (${changes.size} files written)`,
-  );
+  for (const [path, bytes] of changes) {
+    if (bytes === null) unlinkSync(path);
+    else {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, bytes, { flag: originals.has(path) ? "w" : "wx" });
+    }
+  }
 }
 
 // Export the clean index, never untracked sources or the independently released fixed adapter.
@@ -144,18 +172,36 @@ function exportCandidate(root: string): Map<string, Buffer> {
   return originals;
 }
 
-function generatedChanges(root: string, originals: Map<string, Buffer>): Map<string, Buffer> {
+function matchesIfPresent(path: string, expected: Buffer) {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  return !info || (info.isFile() && readFileSync(path).equals(expected));
+}
+
+function generatedChanges(root: string, originals: Map<string, Buffer>, cutover: boolean) {
+  const changes = new Map<string, Buffer | null>();
+  const reshapable = (path: string) =>
+    cutover && /^plugins\/(claude-code|codex-runtime|pi|opencode|antigravity)\/dist\//.test(path);
   for (const entry of readdirSync(join(root, "plugins"), {
     recursive: true,
     withFileTypes: true,
   })) {
     if (entry.isDirectory()) continue;
     const path = relative(root, join(entry.parentPath, entry.name));
+    if (entry.isFile() && !originals.has(path) && reshapable(path)) {
+      if (!matchesIfPresent(path, readFileSync(join(root, path))))
+        throw new Error(`unexpected local file: ${path}`);
+      changes.set(path, readFileSync(join(root, path)));
+      continue;
+    }
     if (!entry.isFile() || !originals.has(path))
       throw new Error(`unexpected build output: ${path}`);
   }
-  const changes = new Map<string, Buffer>();
   for (const [path, original] of originals) {
+    if (reshapable(path) && !lstatSync(join(root, path), { throwIfNoEntry: false })) {
+      if (!matchesIfPresent(path, original)) throw new Error(`dirty candidate: ${path}`);
+      changes.set(path, null);
+      continue;
+    }
     const generated = readFileSync(join(root, path));
     if (!lstatSync(path).isFile()) throw new Error(`not a regular file: ${path}`);
     const actual = readFileSync(path);

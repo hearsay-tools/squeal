@@ -2,6 +2,8 @@
 //! path can only restore the exact wrapper we installed, never a later edit.
 mod history;
 mod pending;
+mod retained;
+mod rollback;
 mod seal;
 mod settings;
 use super::{
@@ -326,6 +328,7 @@ esac
         &self,
         bundle: Option<&Bundle>,
         mut plan: Plan,
+        rollback: Option<&rollback::Rollback>,
         stop: impl FnOnce() -> Result<super::stop::Guards>,
         gate: impl FnOnce() -> Result<()>,
     ) -> Result<Outcome> {
@@ -356,10 +359,19 @@ esac
         let owned = Node::read(&self.owned)?;
         let mut originals = history::originals(self, &before, &owned, &current, active != Missing)?;
         let mut changes = vec![];
+        self.record_switch(&active, bundle, rollback, &mut changes)?;
         let mut restored = BTreeSet::new();
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
+            if rollback.is_none()
+                && let Link(from) = &active
+            {
+                super::release::forward(from, &bundle.version)?;
+            }
             settings::plan(self, &mut plan, &originals)?;
+            if let (Some(_), Link(from)) = (rollback, &active) {
+                self.give_back(&mut plan, &originals, from)?;
+            }
             let versions = self.native.join("versions");
             fs::create_dir_all(&versions)?;
             if !versions.symlink_metadata()?.is_dir() {
@@ -448,7 +460,13 @@ esac
                 Link(Path::new("versions").join(&bundle.version)),
             )
         } else {
-            if matches!(originals.get(&self.launcher), None | Some((Missing, _))) {
+            if let Some(target) = rollback {
+                let launcher = target.launcher(self)?;
+                originals
+                    .get_mut(&self.launcher)
+                    .ok_or("missing launcher record")?
+                    .0 = launcher;
+            } else if matches!(originals.get(&self.launcher), None | Some((Missing, _))) {
                 return Err("no TypeScript launcher backup to restore".into());
             }
             for (path, (after, before)) in originals {
@@ -519,7 +537,7 @@ esac
         })?;
         journal.settle(true)?;
         Ok(Outcome::Activated {
-            approve_codex: !restored.is_empty(),
+            approve_codex: restored.iter().any(|path| !path.starts_with(&self.data)),
         })
     }
 }

@@ -41,21 +41,21 @@ For code, run `node scripts/landing-queue.ts` with the arguments below in the ca
 
 ## Release preparation
 
-After review, exact-commit CI, a clean build and the key check (process 6a), use a fresh scratch directory and the full release SHA. Disable replacement objects (`export GIT_NO_REPLACE_OBJECTS=1`).
+For stable 0.2 and later, after review, exact-commit CI, a clean build and the key check (process 6a), use fresh private scratch directories `$bundles` and `$out`. Disable replacement objects (`export GIT_NO_REPLACE_OBJECTS=1`). Require the successful `Rust release bundles` run `$run` **on main at the full release SHA** `$sha`, including signing, smoke checks and `Stable release assets`. Never substitute candidate or ad-hoc builds. Use the same Node and zlib build for preparation, verification and publication.
 
 ```sh
-pnpm exec tsx scripts/prepare-release.ts --commit "$sha" --out "$out"
-pnpm exec tsx scripts/prepare-release.ts --verify --commit "$sha" --out "$out"
+gh run download "$run" --name stable-release --dir "$bundles"
+pnpm exec tsx scripts/prepare-release.ts --commit "$sha" --bundles "$bundles" --out "$out"
+pnpm exec tsx scripts/prepare-release.ts --verify --commit "$sha" --bundles "$bundles" --out "$out"
 ```
 
-Use the same Node and zlib build for both runs. Record the tag and digests. Preparation publishes nothing. Take the release window below, recheck the selected main commit, tag identities and hub state, then follow process 6a for tags and hub validation. Verify the prepared bytes again before publishing:
+Record the tag and all eleven digests. Preparation publishes nothing. Take the release window below, recheck the selected main commit, tag identities and hub state. Follow process 6a to push only `squeal--v<version>` first. With the human's release instruction, publish the complete set from this tag:
 
 ```sh
-gh release create "$tag" --verify-tag --latest --title "squeal $version" --notes "$reviews" \
-  "$out/install.sh" "$out/squeal-codex-runtime.json.gz" "$out/squeal-codex-runtime.json"
+pnpm exec tsx scripts/publish-release.ts --publish --commit "$sha" --bundles "$bundles" --out "$out" --notes "$reviews"
 ```
 
-Verify the latest release, target SHA, both hub entries and the three published digests before announcing success. On interruption inspect each remote step. Continue only on matching state, upload only missing assets and never clobber. Report partial state explicitly. Keep the same owner until reconciliation or a recorded handoff.
+This rechecks the bytes and remote tag, creates a draft, uploads the eleven files and compares GitHub's uploaded digests before making it latest. Verify the latest release, target SHA, public downloads and all eleven digests before moving `v0`, publishing `v<version>` and updating both hub entries. Verify both entries before announcing success. On interruption inspect each remote step. Continue only on matching state, upload only missing assets and never clobber. Never publish an incomplete draft. Report partial state explicitly. Keep the same owner until reconciliation or a recorded handoff.
 
 ## Releases
 

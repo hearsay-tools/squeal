@@ -6,9 +6,9 @@ name: Rust
 on:
   push:
     branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", "install.sh", "test/cli/install-sh-rust.test.ts", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "test/contracts/**", "install.sh", "test/cli/install-sh-rust.test.ts", "scripts/ci-comparison.sh", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", "test/contracts/**", "install.sh", "test/cli/install-sh-rust.test.ts", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "test/contracts/**", "install.sh", "test/cli/install-sh-rust.test.ts", "scripts/ci-comparison.sh", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 permissions:
@@ -63,6 +63,22 @@ jobs:
             exit 1
           fi
       - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      # 032-1170: a stamped stable release has no TypeScript engine in its
+      # plugins, and this job no packages. The checks above are the stamp's own.
+      - uses: pnpm/action-setup@v6.1.0
+        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
+        with:
+          node-version-file: .node-version
+      - name: Prepare the TypeScript comparison packages
+        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
+        working-directory: .
+        # Without packages again: they would start the packer tests here.
+        run: |
+          pnpm install --frozen-lockfile
+          bash scripts/ci-comparison.sh start
+          rm -rf node_modules plugins/*/node_modules
       # On macOS the job below runs them.
       - name: Test the Rust workspace
         if: runner.os == 'Linux'
@@ -177,6 +193,8 @@ jobs:
       # The committed bundles of a branch can be older than its source.
       - name: Build the bundles
         run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       # The restored checkout CLI needs the native Darwin watcher. Keep the
       # root toolchain absent: node_modules/.bin/tsx enables packer tests.
       - name: Remove the root toolchain

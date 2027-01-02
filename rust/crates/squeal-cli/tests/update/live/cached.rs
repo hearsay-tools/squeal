@@ -160,9 +160,28 @@ fn historical_cache_launchers_round_trip_including_newly_discovered_versions() {
         );
     }
     ok(update(home).args(["--rollback", "--yes"]));
+    assert_eq!(
+        ok(isolated(home, home.join("bin/squeal")).arg("--version")),
+        "0.2.0\n"
+    );
+    let repeated = update(home).args(["--rollback", "--yes"]).output().unwrap();
+    assert!(!repeated.status.success(), "{repeated:?}");
+    assert!(String::from_utf8_lossy(&repeated.stderr).contains("no retained previous"));
+    // The originals must stay available for uninstall, not a second rollback.
+    let history = fs::read_to_string(home.join("native/previous.json")).unwrap();
+    let record = squeal_json::parse(&history).unwrap();
     for (path, script) in originals {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let original = record["originals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["path"].as_str() == home.join(path).to_str())
+            .unwrap();
         assert_eq!(
-            fs::read(home.join(path)).unwrap(),
+            STANDARD
+                .decode(original["original"]["file"].as_str().unwrap())
+                .unwrap(),
             script.as_bytes(),
             "{path}"
         );

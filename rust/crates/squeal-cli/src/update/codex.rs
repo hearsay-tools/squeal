@@ -5,7 +5,7 @@
 use super::{
     Result,
     bundle::digest,
-    harness::children,
+    harness::{children, forwarding},
     install::{
         Node::{self, File, Missing},
         Plan,
@@ -159,6 +159,9 @@ pub(super) fn plan(plan: &mut Plan, dir: &Path, binary: &Path) -> Result<bool> {
     let native = runtime(binary)?;
     // A session keeps the runtime it started with: every tree gets ours.
     for root in children(&data.join("versions"))? {
+        if forwarding(&root) {
+            continue;
+        }
         let path = root.join(RUNTIME);
         let shipped = json(&root.join("runtime.json"))
             .and_then(|m| Some(m["files"][RUNTIME]["sha256"].as_str()?.to_owned()));
@@ -193,6 +196,9 @@ pub(super) fn settled(file: &Path, binary: &Path) -> Result<bool> {
     };
     let native = runtime(binary)?;
     for root in children(&data.join("versions"))? {
+        if forwarding(&root) {
+            continue;
+        }
         let node = Node::read(&root.join(RUNTIME))?;
         if node != Missing && node != native {
             return Ok(false);

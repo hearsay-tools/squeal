@@ -69,7 +69,16 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let entry = Entry {
         name,
         options: &options,
-        process: squeal_daemon::harness_process(),
+        // The detached installer outlives the original hook, not the session.
+        // Do not register its short-lived PID as the host. As on systems
+        // without procfs, the session timeout applies until its next hook.
+        process: if name == "session-start"
+            && (io.env)("SQUEAL_BACKGROUND_REGISTRATION").as_deref() == Some("1")
+        {
+            None
+        } else {
+            squeal_daemon::harness_process()
+        },
         started_ms: started.as_millis() as i64,
         deadline: io.origin + budget,
         cancelled: &AtomicBool::new(false),

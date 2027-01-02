@@ -330,6 +330,7 @@ impl Paths {
     fn unmake(&self, dir: &Path, journal: &Journal) -> Result<()> {
         let parents = [
             self.native.join("versions"),
+            self.native.join("rollback/0.1.812"),
             self.data.join("pi"),
             self.data.join("opencode"),
         ];

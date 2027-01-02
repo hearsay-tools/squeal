@@ -231,8 +231,13 @@ fn the_installer_leaves_a_folder_whose_original_file_the_update_keeps() {
         }
         assert!(state() == before, "{changed:?}: something changed");
         // The way out that the text names, step by step.
+        // Open sessions keep a folder in which nothing was the user's.
         ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
         assert!(changed.iter().all(|h| mine(h)), "{changed:?}");
+        for (harness, was) in HARNESSES.iter().zip(&before.1) {
+            let same = files(home, harness) == *was;
+            assert_eq!(same, !changed.contains(harness), "{harness}");
+        }
         // A folder with any file in it is still somebody's.
         let out = install(home).output().unwrap();
         assert_eq!(out.status.code(), Some(1), "{changed:?}: {out:?}");

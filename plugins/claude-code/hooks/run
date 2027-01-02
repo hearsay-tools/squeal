@@ -43,6 +43,12 @@ fi
 # A marketplace refresh can install this runner after the native switch.
 # Map cached commands exactly as install.sh does, before starting Node.
 native=${SQUEAL_NATIVE_HOME:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/squeal/native}
+# SessionStart in a stable 0.2 plugin can also advance an older native
+# installation. Other hooks keep the shell fast path.
+if [ -f "${0%/*}/../dist/native.mjs" ]; then
+  for arg do :; done
+  case ${arg-} in */session-start.mjs) exec "$@" ;; esac
+fi
 for marker in current previous.json pending.json; do
   [ -e "$native/$marker" ] || [ -L "$native/$marker" ] || continue
   [ "$#" -gt 0 ] || exit 0
