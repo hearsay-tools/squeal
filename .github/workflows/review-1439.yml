@@ -13,6 +13,7 @@ jobs:
   startup:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         kind: [alternating, refresh, first]
     runs-on: ubuntu-24.04
@@ -51,13 +52,18 @@ jobs:
           git diff --exit-code
           cd rust
           cli() { cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- "$@" --test-threads=1 --nocapture; }
-          cli first_look::a_start_gives_up first_look::folders status_wait::remote::a_wake_that --include-ignored
+          cli first_look::a_start_gives_up
+          cli daemon::deadline::blocked_post_tool_batch run::shared_walks::status::a_daemon_that_does_not_answer --include-ignored || echo CHECK_HUNG
           git diff --exit-code
           look=crates/squeal-cli/src/status_wait/look.rs
           git show 792d97724e:rust/$look > "$look"
           git diff --stat
           if cli first_look::a_start_gives_up; then echo NO_RED; else echo EXPECT_RED; fi
           git restore "$look"
+          folder=crates/squeal-cli/tests/daemon/first_look/folders.rs
+          sed -i 's/in cases {/in cases.into_iter().skip(1).take(1) {/' "$folder"
+          sed -i '/let text = linked.start();/a\        println!("START {name} {text}");' "$folder"
+          if cli first_look::folders --ignored; then echo FOLDER_GREEN; else echo CHECK_FOLDER; fi
           sed -i 's/|| self.listed_moved()/|| false/' crates/squeal-engine/src/assembly/writer.rs
           git diff --stat
           if cli first_look::folders --ignored; then echo NO_FOLDER_RED; else echo EXPECT_FOLDER_RED; fi
@@ -65,14 +71,14 @@ jobs:
         if: matrix.kind == 'alternating'
         run: |
           git worktree add --detach "$RUNNER_TEMP/old" 792d97724e667801eadde74078552bab01eb7c9b
-          export CARGO_TARGET_DIR="$PWD/rust/target"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/old/rust/target"
           cd "$RUNNER_TEMP/old"
           pnpm install --frozen-lockfile
           pnpm run build
           git diff --exit-code
           cd rust
           cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
-          cp "$CARGO_TARGET_DIR/debug/squeal" "$RUNNER_TEMP/old-cli"
+          test -x "$CARGO_TARGET_DIR/debug/squeal"
       - name: Relay tests
         if: matrix.kind != 'first'
         run: |
@@ -97,6 +103,7 @@ jobs:
                       assert!(repo.cmd("git").args(["-c","user.name=T","-c","user.email=t@example.org","commit","-qm","pair"]).status().unwrap().success());
                   }
                   let r = dormant(repo, "remote");
+                  println!("BIN {:?}",std::env::var("REVIEW_BIN"));
                   let db=rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
                   db.busy_timeout(Duration::from_secs(2)).unwrap();
                   let now=Instant::now();
@@ -170,19 +177,19 @@ jobs:
           t=f.read_text().replace(a,b+a).replace('        if let Ok(Some(mut frame))', '        let mut wake=false;\n        if let Ok(Some(mut frame))').replace('            let answer = instead(index, log, asked);','            wake=frame[4]==15 && String::from_utf8_lossy(&frame).contains("wake");\n            let answer = instead(index, log, asked);').replace('        let _ = up.shutdown','        if wake {eprintln!("CLIENT EOF {:?}",started.elapsed());}\n        let _ = up.shutdown')
           f.write_text(t)
           PY
+          sed -i '/fn cmd(\&self, bin: \&str) -> Command {/a\        let choice=std::env::var("REVIEW_BIN").ok();let bin=if bin==env!("CARGO_BIN_EXE_squeal"){choice.as_deref().unwrap_or(bin)}else{bin};' tests/status_wait/mod.rs
           git diff --stat
-          cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run
-          testbin=$(find ../../target/debug/deps -name 'cli-*' -type f -executable | head -1)
+          run_scene() { cargo test --locked --features squeal-daemon/dev-harness --test cli -- review_late --nocapture --test-threads=1; }
           if [ "${{ matrix.kind }}" = alternating ]; then
-            cp ../../target/debug/squeal "$RUNNER_TEMP/new-cli"
+            sha256sum ../../target/debug/squeal "$RUNNER_TEMP/old/rust/target/debug/squeal"
             for ver in old new old new old new; do
               echo "VERSION $ver"
-              cp --remove-destination "$RUNNER_TEMP/$ver-cli" ../../target/debug/squeal
-              SCENE=delay-ack "$testbin" review_late --nocapture --test-threads=1
+              if [ "$ver" = old ]; then export REVIEW_BIN="$RUNNER_TEMP/old/rust/target/debug/squeal"; else unset REVIEW_BIN; fi
+              SCENE=delay-ack run_scene
             done
           else
             for scene in stale stale-fail pending; do
-              SCENE="$scene" "$testbin" review_late --nocapture --test-threads=1
+              SCENE="$scene" run_scene
             done
             sed -i 's/if std::mem::take(\&mut wake_asked)/if false \&\& std::mem::take(\&mut wake_asked)/' src/status_wait/mod.rs
             echo CONTROL_NO_EXTRA_REFRESH
