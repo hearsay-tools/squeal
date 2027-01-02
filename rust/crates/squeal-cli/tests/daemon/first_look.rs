@@ -226,6 +226,36 @@ fn a_start_with_nothing_changed_says_all_current_without_a_run() {
     }
 }
 
+/// The first look took longer than an answer of the daemon may, and ended within
+/// the time of the command. The question after it has time of its own (032-1439).
+#[test]
+fn a_start_gives_up_on_a_slow_first_look_only_at_the_end_of_its_time() {
+    let repo = project();
+    let gate = Gate::new(&repo);
+    assert_eq!(say(&mut gate.start(&repo, &repo.root), &[]).0, Some(0));
+    settle(&repo, 0);
+    answered(&repo);
+    stop(&repo);
+    gate.arm(CUTS[1]);
+    let began = Instant::now();
+    let start = spawn(gate.start(&repo, &repo.root));
+    gate.held();
+    thread::sleep(Duration::from_millis(1100));
+    gate.open();
+    let out = start.wait_with_output().unwrap();
+    let took = began.elapsed();
+    let text = String::from_utf8(out.stdout).unwrap();
+    println!("{took:?}: {text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let current = text.contains("all 1 test file current");
+    // On a slow computer the look can need all of it.
+    assert!(
+        current || took >= Duration::from_secs(2),
+        "{took:?}: {text}"
+    );
+    assert!(took < BOUND, "{took:?}");
+}
+
 /// What an install of version `n` leaves in a folder that worktrees share.
 fn install(at: &Path, n: u8) {
     let dep = at.join("dep");
