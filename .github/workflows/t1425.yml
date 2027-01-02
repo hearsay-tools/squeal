@@ -1,0 +1,55 @@
+name: Turns for 1439
+on:
+  push:
+    branches: ["probe/late-dormant-1439-turns"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  turns:
+    name: turns-${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - name: Build
+        run: |
+          uname -r; lscpu | grep "Model name"; mkdir -p ~/w
+          for x in line:0ea2f8a78161b7e0a99623c20820aba7a1e2ddde l1425:d4cb951a9a after:53cf6140788e3af5982b8e0fad83716af02d2cb4; do a=${x%%:*}
+            git worktree add -q --detach ~/w/$a ${x##*:}; cp -r rust/target ~/w/$a/rust/target 2>/dev/null || true
+            (cd ~/w/$a && pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null && cd rust && cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run 2>&1 | tail -2) || exit 1
+            rm -rf ~/w/$a/rust/target/debug/incremental; done
+      - name: Turns
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; mkdir -p /tmp/o; set +e
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          F=daemon::first_look::a_start_with_nothing_changed_says_all_current_without_a_run
+          A=daemon::remote::moved_node::the_first_question_gets_the_node_of_the_project
+          B=daemon::remote::moved_node::the_same_program_with_another_node_is_taken_over_when_a_host_starts
+          one() { arm=$1; f=/tmp/o/$arm-$2-$3; shift 3; cd ~/w/$arm/rust/crates/squeal-cli
+            T=$(ls -t ../../target/debug/deps/cli-* ../../target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1)
+            timeout 200 taskset -c $cpu $T --exact --test-threads=3 "$@" > $f 2>&1; }
+          end=$(($(date +%s)+780)); r=0
+          while [ $(date +%s) -lt $end ]; do r=$((r+1))
+            for arm in line l1425 after; do one $arm mix $r $F $A $B
+              for k in 1 2 3; do (one $arm three $r-$k $F) & done; wait; done; done
+          for arm in line l1425 after; do for p in "mix $F" "mix $A" "mix $B" "three $F"; do set -- $p
+            echo "COUNT $arm $1 ${2##*::} red $(cat /tmp/o/$arm-$1-* | grep -cE "^test $2 .*FAILED") ok $(cat /tmp/o/$arm-$1-* | grep -cE "^test $2 .*ok")"; done; done
+          for f in $(grep -l FAILED /tmp/o/after-*) $(grep -l FAILED /tmp/o/line-* | head -3); do echo "RED $f"; cat $f; done; exit 0
