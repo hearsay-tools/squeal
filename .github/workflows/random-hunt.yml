@@ -28,6 +28,10 @@ on:
         description: Put the tests p* into two named checks
         type: boolean
         default: false
+      lists:
+        description: Share import lists between the engines, and rest before a restart
+        type: boolean
+        default: false
       parallel:
         description: How many seeds at the same time
         type: string
@@ -52,6 +56,7 @@ env:
   SHADOW: ${{ inputs.shadow }}
   MACHINE: ${{ inputs.machine }}
   HUNT_GROUPS: ${{ inputs.groups && '1' || '' }}
+  HUNT_LISTS: ${{ inputs.lists && '1' || '' }}
 
 jobs:
   plan:
