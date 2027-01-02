@@ -137,6 +137,10 @@ jobs:
             done
             exit $rc
           fi
+          if [ "${{ inputs.cli }}" = scene ]; then
+            gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/probe706/scene.sh?ref=$GITHUB_SHA" > $RUNNER_TEMP/scene.sh
+            bash $RUNNER_TEMP/scene.sh; exit $?
+          fi
           if [ "${{ inputs.cli }}" = why ]; then
             python3 -I - crates/squeal-engine/src/assembly/shared_walks <<'PY'
           import sys
