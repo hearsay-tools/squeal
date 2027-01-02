@@ -17,6 +17,7 @@ use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 /// So long a folder holds somebody up before it is hidden: each look that it
@@ -38,6 +39,9 @@ const LONGEST_MS: u64 = 30_000;
 const LOOK_MS: u64 = 50;
 const LATER_MS: u64 = 500;
 const EAGER_MS: u64 = 60_000;
+/// The pause is no shorter than so many times the last look: a folder with 20,000
+/// names takes 8 ms.
+const SHARE: u64 = 20;
 
 #[derive(Default)]
 pub(super) struct Restless(BTreeMap<Directory, Folder>);
@@ -55,8 +59,9 @@ struct Folder {
     awaited: bool,
     /// It has to stand still for no less than this.
     least: u64,
-    /// When `stand_still` last looked at it, or that began.
+    /// When `stand_still` last looked at it, or that began, and how long it took.
     checked: u64,
+    took: Duration,
     /// When that began, or somebody asked.
     eager: u64,
     /// When it was last listed again.
@@ -92,6 +97,7 @@ impl Folder {
             awaited: false,
             least: 0,
             checked: now,
+            took: Duration::ZERO,
             eager: now,
             freed: None,
             probe: None,
@@ -112,6 +118,7 @@ impl Folder {
     fn look_at(&self) -> u64 {
         let eager = self.checked.saturating_sub(self.eager) < EAGER_MS;
         let pause = if eager { LOOK_MS } else { LATER_MS };
+        let pause = pause.max(self.took.as_millis() as u64 * SHARE);
         let next = self.checked.saturating_add(pause);
         // The look that lists it again can be later than it is due.
         if self.due() > self.checked {
@@ -329,7 +336,9 @@ impl Listing {
             if !folder.watched() || now < folder.look_at() {
                 continue;
             }
+            let began = Instant::now();
             let read = now_read(&root, bare(ledger, dir)?)?;
+            folder.took = began.elapsed();
             if folder.still(read.as_ref(), now) {
                 still.push(dir);
                 if !folder.hidden {

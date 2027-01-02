@@ -273,4 +273,7 @@ fn a_hidden_folder_is_looked_at_more_often_than_it_can_be_listed() {
     assert_eq!(folder.look_at(), 91_000 + LATER_MS);
     folder.asked(91_100);
     assert_eq!(folder.look_at(), 91_000 + LOOK_MS);
+    // One that takes long has fewer too.
+    folder.took = Duration::from_millis(8);
+    assert_eq!(folder.look_at(), 91_000 + 160);
 }
