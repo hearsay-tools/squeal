@@ -154,7 +154,8 @@ pub(super) fn imported(
 
 fn comparison(export: &Value, local: Option<&Value>) -> String {
     let Some(local) = local else {
-        return "none recorded for this worktree yet; squeal status --full compares them once its daemon keyed the files".into();
+        // Only beside a known environment can results get the keys of this worktree (032-1427).
+        return "none recorded for this worktree yet, so results of another one, as CI's, do not count here; run squeal start, and import again once squeal status shows the test files".into();
     };
     if export["hash"] == local["hash"] {
         return "equal to this worktree's".into();

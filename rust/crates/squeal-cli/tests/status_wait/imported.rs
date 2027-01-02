@@ -46,6 +46,15 @@ impl Repo {
         }
         assert_eq!(self.count(RUNS), 0, "{case}");
     }
+    /// 032-1427: nobody waits, edits or sends a hook, and no clock brings it in time.
+    fn shown(&self) {
+        let end = Instant::now() + Duration::from_secs(8);
+        while self.status(&[], 0)["testFileCounts"]["current"] != 1 {
+            assert!(Instant::now() < end, "{:?}", self.status(&[], 0));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(self.count(RUNS), 0);
+    }
 }
 
 /// A repository where nothing runs at a start, and an export of its results.
@@ -111,6 +120,7 @@ fn counts(runner: &str, on_start: &str, beside: bool) {
     if beside {
         r.has_none("before the import");
         import();
+        r.shown();
     }
     let (state, origin) = r.state();
     assert_eq!(state, "current");
