@@ -10,12 +10,13 @@ build(){
  if [[ $1 == compat ]]; then git restore --source="$old" -- package.json plugins/claude-code/dist;git archive "$old" plugins/claude-code/dist package.json | tar -C "$dir" -xf -; fi
  (cd rust; cargo build -q --locked -p squeal-cli); cp rust/target/debug/squeal "$dir"; echo "$1 $2"; "$dir/squeal" --version
 }
+if [[ $MODE == hold ]]; then bash first.sh; exit;fi
 if [[ $MODE == repeat ]]; then source repeat.sh; exit;fi
 if [[ $MODE == controls ]]; then bash -o pipefail controls.sh; exit;fi
 build head "$head"
 if [[ $MODE == mixed ]]; then
  mkdir "$TMPDIR/stable";git archive "$stable" plugins/claude-code/dist |tar -C "$TMPDIR/stable" -xf -
  build base "$base"; build old "$old"; build compat "$head"
-elif [[ $MODE == pair* || $MODE == turn* ]]; then build base "$base"
+elif [[ $MODE == pair* || $MODE == turn* || $MODE == first ]]; then build base "$base"
  mkdir "$TMPDIR/stable";git archive "$stable" plugins/claude-code/dist |tar -C "$TMPDIR/stable" -xf -
 fi
