@@ -84,7 +84,7 @@ and `ci.yml`.
 | Findings 1 and 2 | above |
 | The stamp 0.2.0 | `node scripts/prepare-version.ts origin/main 0.2.0`, commit, then the same with `--check`. It writes `package.json`, `install.sh`, seven manifests and the bundles. |
 | The Codex adapter | `plugins/codex/.codex-plugin/plugin.json` stays at 1.0.4, and its seed at 0.1.368. The merges do not change `plugins/codex`, so there is nothing to raise. |
-| Recorder 10 to 11, once | `src/runners/observe/runtime.ts:20` (0.1.812 has 7). The raise alone does not empty the record: it needs a job that runs once before the daemon is ready, and new versions of the node:test and pytest adapters in the same beta. See [032-1417](032-1417.md#emptying-the-record-once), with one open question about an older daemon beside it. It belongs in a beta before the candidate. |
+| Recorder 10 to 11, once | see "The recorder from 10 to 11": with the next beta after beta.270. |
 | The sentence on globs | `plugins/{claude-code,antigravity,codex-runtime,pi}/skills/squeal/references/policy.md:30`, `inputs`: "A glob also takes files that Git ignores, if it names their folder before its first `**` (`dist/**`, not `**/*.js`). Above 10,000 such files no result of these tests is saved." |
 | The flags of `squeal update` | `--yes`, `--check`, `--rollback`, `--prerelease`, `--version` and `--source` are missing: `reference/commands.json` has `"flags": []`, and `references/catalog.md` of the plugins follows. |
 | README, "Install" and "Setup, update, and uninstall" | `README.md` does not name the supported systems (Linux and macOS, x64 and arm64), the Rust program, or the way back to 0.1.812. The READMEs of the plugins do not either. |
@@ -92,3 +92,70 @@ and `ci.yml`.
 | Spec 011, C15, "Focused checks" | not written. The text describes a run of the named checks alone. In Rust `--check` runs the whole file and reads the named checks from its stored result: exit 1 when one of them failed, otherwise 3 (`squeal-cli/src/status_wait/NOTES.md`, "D15 differences and bounds"). |
 | The key-format test | on `cez/60735288-stable-small`, see finding 6 |
 | The name `0.2.0-beta.104` | `install.sh:290`, `:437` and `:3291`, `src/harness/antigravity/build.ts:76`. Rules for one old beta, without effect at 0.2.0. Can stay. |
+
+## The recorder from 10 to 11
+
+A plan, not built. Read in the code; the costs are not measured.
+
+**Why now.** Row 032-1424 makes the source of a folder copy an input as a whole. Before it, a test
+that copies a fixture folder and cleans up keeps its pass after a change in that folder, in beta.268
+and mostly in 0.1.812. The key-format test refuses the repair without the raise, and is right: only
+new keys drop the passes that are already saved. They also drop those of [032-1380](032-1380.md).
+
+**What moves.**
+
+| Version | Now | Then | Where |
+|---|---|---|---|
+| `RECORDER_VERSION` | 10 | 11 | `src/runners/observe/runtime.ts:20`. In the keys of Vitest and Jest with `observe.runtimeInputs` on, which is the default. |
+| `NODE_TEST_ADAPTER_VERSION` | 14 | 15 | `src/runners/node-test/version.ts:46`. Its keys do not hold the recorder's version. |
+| `VITEST_ADAPTER_VERSION` | 4 | 5 | `src/runners/vitest/version.ts:12`. For projects with the option off: `squeal ci record` still records there (found at the raise to 8). |
+| The same numbers for CI | | | `rust/crates/squeal-ci/src/versions.rs`: `VITEST`, `OBSERVED_VITEST`, `NODE_TEST`, `RECORDER` |
+| `PYTEST_ADAPTER_VERSION`, `JEST_ADAPTER_VERSION` | 4, 1 | stay | pytest has a recorder of its own. They move only if the record is emptied. |
+
+**What a user pays.** Each test file runs once more per clone, not per worktree. With
+`baseline.onStart: "lookup-only"`, the default, nothing starts by itself: a file runs when an edit
+reaches it or somebody asks, and until then a status calls it unknown. With
+`"lookup-then-run-missing"` all of them run in the background after the first start. A user of 0.1.812
+pays nothing extra for Vitest and node:test, as 0.2 has new keys for these anyway. A failure that was
+told stays known.
+
+**CI.** A project pins Squeal's action by commit. Results that an older beta exports no longer match:
+`versions::current` refuses them, for import, `select` and `--carry`. Nothing wrong comes in, but
+nothing is saved either until the pin moves. The shortest gap has this order:
+
+1. Before the beta: a pull request in the project that moves the pin, ready but not merged, since it
+   needs the commit of the beta's tag. Squawk pins beta.250 at five places of its `ci.yml`.
+2. The beta is published, its commit goes into the pull request, and the human merges. The run of the
+   merge queue already uses the new pin and publishes the first results with the new keys.
+3. When `refs/squeal/<sha>` of that merge is there: update the computers. A worktree that starts from
+   that main, or merges it, takes CI's results at its next start and runs almost nothing.
+
+In between, computers still on the older beta keep what they have and only miss CI's results for the
+newest commits of main. That is one run of the queue. The other way round, computers first, each of
+them runs all its tests itself. A worktree that stays on an older main has no CI results until it
+merges main, in either order.
+
+**Reading the results of both versions for a while: not safe.** An old pass does not say that an
+input is missing, and that is the fault. For a copied folder the row holds only the folder's name, as
+for a test that just asks whether it exists. For 032-1380 it shows nothing at all. So each old pass
+taken over can be one of the wrong ones. Old failures are not lost either way.
+
+**The job that empties the record of reads: advised against.** It is not needed for the raise. It would take out names that
+no test reads any more (a third of the record is files that are gone). But:
+
+- The record is how an edit of a file that a test only reads finds that test. Once it is empty, and
+  with "lookup-only", such an edit starts nothing until each test has run once.
+- The way back becomes unsafe: the older beta would make its old keys without these reads, and one of
+  them can be a pass from before the read was known. So the saved results would have to go too.
+- pytest and Jest would need new versions as well. For a user of 0.1.812 with pytest that is one
+  more run of everything.
+
+Without it the long record stays as it is: more runs than needed, no wrong result. If it is wanted
+all the same, the job runs before the daemon is ready, as `results/upgrade.rs` does for 032-1108, with
+a mark of its own. It deletes the four `observed*` families and the saved results, and sets the files
+to pending. To check first: a daemon of 0.1.812 in another worktree of the same clone.
+
+**Which beta.** The next one after beta.270, with row 032-1424 and any other open change to
+`src/runners/observe` (row 032-1437 is one), so that there is one raise and not two. Checks: a used
+store of a beta and one of 0.1.812, each with an old wrong pass of a copied folder that must be gone;
+an export of beta.250 that must be refused; the way back to the beta before.
