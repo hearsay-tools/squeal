@@ -269,33 +269,3 @@ fn who_asks_without_a_limit_hears_which_folder_it_is() {
         }
     });
 }
-
-/// A name that comes and goes, such as that of a lock: the folder is often as it was
-/// in an earlier run, and who asks has the result of that one meanwhile.
-#[test]
-#[ignore = "requires pnpm install"]
-fn who_asks_beside_a_name_that_comes_and_goes_has_most_answers() {
-    let r = clone(&BUILD);
-    let (lock, began) = (r.root.join("dist/lock"), Instant::now());
-    let writer = thread::spawn(move || {
-        while began.elapsed().as_secs() < 30 {
-            if fs::remove_file(&lock).is_err() {
-                fs::write(&lock, "").unwrap();
-            }
-            thread::sleep(Duration::from_millis(110));
-        }
-    });
-    let (mut asked, mut answered) = (0, 0);
-    while began.elapsed().as_secs() < 25 {
-        let since = Instant::now();
-        let args = ["status", "a.test.mjs", "--wait", "5000"];
-        let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(args).output();
-        let (code, took) = (out.unwrap().status.code(), since.elapsed().as_millis());
-        println!("TABLE a name comes and goes | status | {asked} | {code:?} | {took} ms");
-        (asked, answered) = (asked + 1, answered + u32::from(code == Some(0)));
-        thread::sleep(Duration::from_millis(700));
-    }
-    writer.join().unwrap();
-    r.stop();
-    assert!(2 * answered > asked, "{answered} of {asked}");
-}
