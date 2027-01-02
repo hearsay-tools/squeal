@@ -14,7 +14,7 @@
 //! - each one that is taken over after the first listing and did not stand here
 //!   before: an edit led to it, and a message counts it;
 //! - a random sample of the others, once for each worktree and not at each start.
-//!   One that is not the same: then all of them.
+//!   One that is not the same: then all of them, also those of `marks.rs`.
 use super::*;
 use squeal_wire::runner::Pending;
 use std::{
@@ -48,6 +48,9 @@ pub(in crate::assembly) struct Unconfirmed {
     files: HashSet<TestFileRef>,
     /// Those of them that are asked for.
     wanted: HashSet<TestFileRef>,
+    /// Not of `files`: an earlier daemon has made the walk here, and only what is
+    /// compared says that it is the same still.
+    known: HashSet<TestFileRef>,
     /// The order to ask in. It can name others, and miss some.
     queue: VecDeque<TestFileRef>,
     calls: Vec<Call>,
@@ -89,7 +92,12 @@ impl Unconfirmed {
     }
     /// It counts as it is, until it is wanted.
     pub fn take(&mut self, file: &TestFileRef) {
+        self.known.remove(file);
         self.files.insert(file.clone());
+    }
+    /// It counts as made here, as long as no walk differs (`marks.rs`).
+    pub fn know(&mut self, file: &TestFileRef) {
+        self.known.insert(file.clone());
     }
     pub fn want(&mut self, file: &TestFileRef) {
         if self.files.contains(file) && self.wanted.insert(file.clone()) {
@@ -115,6 +123,7 @@ impl Unconfirmed {
     /// The runner walked it here, or it is gone.
     pub fn drop(&mut self, file: &TestFileRef) {
         self.files.remove(file);
+        self.known.remove(file);
         self.wanted.remove(file);
         self.differ.remove(file);
     }
@@ -358,6 +367,10 @@ impl WorktreeEngine {
         let unconfirmed = &mut self.walks.unconfirmed;
         unconfirmed.refuted.insert(file.clone());
         unconfirmed.differ.insert(file);
+        // What an earlier daemon made rests on the comparison that just failed.
+        if another {
+            unconfirmed.files.extend(unconfirmed.known.drain());
+        }
         let more = unconfirmed.files.len() - unconfirmed.wanted.len();
         if another {
             unconfirmed.want_all();
@@ -367,7 +380,7 @@ impl WorktreeEngine {
             && let Some(on) = &self.walks.on
         {
             (on.log)(&format!(
-                "walks of test files: so {more} more of other worktrees are made here too"
+                "walks of test files: so {more} more that were taken over are made here too"
             ));
         }
     }

@@ -13,8 +13,8 @@ use std::{
 
 const KIND: &str = "marks";
 const FORMAT: &[u8] = b"squeal walk marks 1\n";
-/// Of each worktree: 1 MB. The states that its branches switch between.
-const PER_WORKTREE: usize = 1 << 15;
+/// Of each worktree: 2 MB. The states that its branches switch between.
+const PER_WORKTREE: usize = 1 << 16;
 const WORKTREES: usize = 256;
 
 fn of(walks: &Walks, root: &Path) -> PathBuf {

@@ -18,6 +18,15 @@ fn worktree(name: &str) -> Repo {
     r
 }
 
+/// Removes the worktree and makes it again.
+fn again(r: &Repo) {
+    let text = fs::read(r.0.join(".git")).unwrap();
+    fs::remove_file(r.0.join(".git")).unwrap();
+    // The clock of a file system has steps.
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(r.0.join(".git"), text).unwrap();
+}
+
 /// The first daemon makes its walk, stores it for the others and marks it.
 fn made(r: &Repo, memory: &Memory) {
     store(r, memory);
@@ -28,15 +37,17 @@ fn mark(r: &Repo, memory: &Memory) {
     let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
     let kept = keepable(&mut tree, (&now, &now), &p, vec![(walk(r), LATER)]);
     let marks = marked(&now, &now, &kept);
-    memory.mark(&r.0, &marks).unwrap();
+    memory.mark(&r.0, marks.as_flattened()).unwrap();
 }
 
 #[derive(Debug, PartialEq)]
 enum Next {
     /// Takes its walk over, and that is all.
     Knows,
-    /// Takes one over and asks its runner for its own.
-    Confirms,
+    /// Takes one over that it has not made.
+    Takes,
+    /// Takes one over, but has made another one in this state.
+    Doubts,
     /// Takes none over: its runner makes it.
     Walks,
 }
@@ -48,10 +59,11 @@ fn next_with(r: &Repo, memory: &Memory, node: &str, p: Project) -> Next {
     let (mut tree, seen) = look(&r.0, node, &p).unwrap();
     let files = [TestFileRef::new("app", "a.test.ts")];
     let taken = take(memory, &r.0, &mut tree, &seen, &p, &files);
-    match (taken.walks.len(), taken.own.len()) {
-        (1, 1) => Knows,
-        (1, 0) => Confirms,
-        (0, 0) => Walks,
+    match (taken.walks.len(), taken.own.len(), taken.replaced.len()) {
+        (1, 1, 0) => Knows,
+        (1, 0, 0) => Takes,
+        (1, 0, 1) => Doubts,
+        (0, 0, 0) => Walks,
         other => panic!("{other:?}"),
     }
 }
@@ -79,7 +91,7 @@ fn a_change_while_no_daemon_ran_ends_it() {
                     r#"{"name":"vitest","version":"1.0.1"}"#,
                 );
             },
-            Confirms,
+            Walks,
         ),
         (
             "another version of a plugin, put there by hand",
@@ -89,12 +101,12 @@ fn a_change_while_no_daemon_ran_ends_it() {
                     r#"{"name":"plugin","version":"1.0.1"}"#,
                 );
             },
-            Confirms,
+            Walks,
         ),
         (
             "a plugin that is gone",
             |r| fs::remove_dir_all(r.0.join("node_modules/plugin")).unwrap(),
-            Confirms,
+            Walks,
         ),
         (
             "the lockfile",
@@ -124,19 +136,13 @@ fn a_change_while_no_daemon_ran_ends_it() {
         ),
         (
             "the worktree was removed, and made again at the same path",
-            |r| {
-                let text = fs::read(r.0.join(".git")).unwrap();
-                fs::remove_file(r.0.join(".git")).unwrap();
-                // The clock of a file system has steps.
-                std::thread::sleep(Duration::from_millis(20));
-                fs::write(r.0.join(".git"), text).unwrap();
-            },
-            Confirms,
+            again,
+            Takes,
         ),
         (
             "nothing tells which worktree it is",
             |r| fs::remove_file(r.0.join(".git")).unwrap(),
-            Confirms,
+            Takes,
         ),
     ];
     for (n, (what, change, then)) in changes.into_iter().enumerate() {
@@ -191,7 +197,7 @@ fn another_runner_or_version_of_squeal_ends_it() {
 
 /// The store holds another list, whoever put it there. Most have the same print.
 #[test]
-fn a_list_that_was_changed_in_the_store_is_confirmed() {
+fn a_list_that_was_changed_in_the_store_is_in_doubt() {
     type Change = fn(&mut Closure);
     fn module(c: &mut Closure) -> &mut FileImports {
         Arc::get_mut(&mut c.imports.as_mut().unwrap()[1]).unwrap()
@@ -220,7 +226,7 @@ fn a_list_that_was_changed_in_the_store_is_confirmed() {
         made(&r, &memory);
         assert_eq!(next(&r, &memory), Knows);
         change(&mut memory.0.lock().unwrap()[0].2);
-        assert_eq!(next(&r, &memory), Confirms, "{what}");
+        assert_eq!(next(&r, &memory), Doubts, "{what}");
     }
     // These have another print too.
     let others: [Change; 2] = [|c| drop(c.paths.pop()), |c| packages(c).imports.clear()];
@@ -237,13 +243,13 @@ fn of_two_worktrees_only_the_one_that_made_it_knows() {
     let memory = Memory::default();
     let (a, b) = (worktree("marks-a"), worktree("marks-b"));
     made(&a, &memory);
-    assert_eq!(next(&b, &memory), Confirms);
+    assert_eq!(next(&b, &memory), Takes);
     // Not even with the file of the other one.
     let marks = memory.marks(&a.0);
     memory
         .mark(&b.0, &marks.into_iter().collect::<Vec<_>>())
         .unwrap();
-    assert_eq!(next(&b, &memory), Confirms);
+    assert_eq!(next(&b, &memory), Takes);
     mark(&b, &memory);
     assert_eq!([next(&a, &memory), next(&b, &memory)], [Knows, Knows]);
 }
@@ -254,10 +260,29 @@ fn a_change_since_the_question_gives_no_mark() {
     let r = worktree("marks-since");
     let p = [project()];
     let before = seen(&r, &p[0]);
-    r.write("node_modules/plugin/package.json", r#"{"version":"2"}"#);
+    again(&r);
     let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
     let kept = keepable(&mut tree, (&before, &now), &p, vec![(walk(&r), LATER)]);
-    assert_eq!(kept.len(), 1, "the lockfile is the same");
-    assert_eq!(marked(&before, &now, &kept), Vec::<WalkMark>::new());
+    assert_eq!(kept.len(), 1, "the files are the same");
+    assert!(marked(&before, &now, &kept).is_empty());
     assert_eq!(marked(&now, &now, &kept).len(), 1);
+}
+
+/// Its own plugin can lead an import by something that no mark tells of. So it
+/// has none, and one that is there proves nothing.
+#[test]
+fn a_project_that_cannot_be_sure_of_its_plugins_has_no_marks() {
+    let (r, memory) = (worktree("marks-doubted"), Memory::default());
+    made(&r, &memory);
+    let doubted = || Project {
+        doubted: true,
+        ..project()
+    };
+    assert_eq!(next(&r, &memory), Knows);
+    assert_eq!(next_with(&r, &memory, NODE, doubted()), Takes);
+    let p = [doubted()];
+    let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
+    let kept = keepable(&mut tree, (&now, &now), &p, vec![(walk(&r), LATER)]);
+    assert_eq!(kept.len(), 1);
+    assert!(marked(&now, &now, &kept).is_empty());
 }

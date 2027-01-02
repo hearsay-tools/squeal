@@ -6,13 +6,12 @@
 //! any of it gives another mark, and that walk is confirmed again:
 //! - the worktree: its path, its folder and its `.git`. One that was removed and
 //!   made again at the same path is another one;
-//! - Node, and the packages that the manifests name, by the manifest of each;
-//! - the `WalkScope` and the `WalkPrint`, as read here now: the settings, the
-//!   lockfile, the linked packages, the version of Squeal, and each file;
+//! - Node, the `WalkScope` and the `WalkPrint`, as read here now: the settings,
+//!   the packages, the version of Squeal, and each file;
 //! - the list itself, as it was taken over now.
 //!
-//! What cannot be read gives no mark. A plugin that reads something which none
-//! of these tells is not seen, as it is not while a daemon runs.
+//! What cannot be read gives no mark. Nor does a project whose own plugin can
+//! lead an import by something that none of these tells (`Project::doubted`).
 use super::{
     Project, WalkPrint, WalkScope,
     print::{Digest, there},
@@ -38,17 +37,17 @@ const FORMAT: &[u8] = b"squeal walk made here 1\n";
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Here {
     worktree: Digest,
-    /// By project. Those whose packages cannot be told have none.
-    packages: HashMap<String, Digest>,
+    /// The projects in which a mark proves something.
+    sure: BTreeSet<String>,
 }
 
 impl Here {
     /// `node` says which Node makes the walks.
     pub fn look(root: &Path, node: &str, projects: &[Project]) -> Option<Self> {
-        let of = |p: &Project| Some((p.name.clone(), packages(root, &p.folder)?));
+        let sure = projects.iter().filter(|p| !p.doubted);
         Some(Self {
             worktree: texts([&*worktree(root)?, node]),
-            packages: projects.iter().filter_map(of).collect(),
+            sure: sure.map(|p| p.name.clone()).collect(),
         })
     }
 }
@@ -68,16 +67,20 @@ impl<'a> Marks<'a> {
         }
     }
 
+    /// The mark of this walk, and one of its file in this state. Who knows only
+    /// the second has made another list here than this one.
     pub fn mark(
         &mut self,
         scope: &WalkScope,
         print: &WalkPrint,
         walk: &Closure,
-    ) -> Option<WalkMark> {
-        let packages = self.here.packages.get(&walk.test_file.project)?;
+    ) -> Option<[WalkMark; 2]> {
+        let file = &walk.test_file;
+        self.here.sure.get(&file.project)?;
         let list = self.list(walk)?;
-        let parts: [&[u8]; 6] = [FORMAT, &self.here.worktree, packages, scope, print, &list];
-        Some(sha256(&parts))
+        let file = texts([&*file.project, &*file.path]);
+        let of = |last: &Digest| sha256(&[FORMAT, &self.here.worktree, scope, print, last]);
+        Some([of(&list), of(&file)])
     }
 
     /// Every field is named here, so a new one has to be thought of.
@@ -158,7 +161,7 @@ fn worktree(root: &Path) -> Option<String> {
 /// Vitest, Vite and the packages that a manifest of the project names, from its
 /// folder up to the root, each by the bytes of its own manifest. The lockfile
 /// does not tell of one that was put there by hand.
-fn packages(root: &Path, folder: &str) -> Option<Digest> {
+pub(super) fn packages(root: &Path, folder: &str) -> Option<Digest> {
     let folders: Vec<_> = Path::new(folder).ancestors().collect();
     let mut names = BTreeSet::from(["vite".to_owned(), "vitest".to_owned()]);
     for dir in &folders {

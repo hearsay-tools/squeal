@@ -74,7 +74,7 @@ fn one_walk_that_is_another_has_all_of_them_confirmed() {
     });
     let keys = rests(&mut e);
     said.has("6 taken over from other worktrees");
-    said.has("more of other worktrees are made here too");
+    said.has("more that were taken over are made here too");
     e.shutdown().unwrap();
     for (test, key) in &keys {
         let picks = ["t0.", "t1.", "t2."].iter().any(|t| test.starts_with(t));
@@ -133,6 +133,35 @@ fn what_an_edit_takes_over_is_confirmed() {
     let all = said.all();
     let taken = all.iter().filter(|line| line.contains("6 taken over from"));
     assert_eq!(taken.count(), 2, "{all:?}");
+    e.shutdown().unwrap();
+}
+
+/// The same where the edit is taken back: a message says that all is good again.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn what_taking_an_edit_back_takes_over_is_confirmed() {
+    let (a, b) = (worktree("sample-undo-a"), worktree("sample-undo-b"));
+    let (store, keys) = first(&a);
+    let (mut e, said) = sampled(&b, &store, 0);
+    assert_eq!(rests(&mut e), keys);
+    assert_eq!(e.unconfirmed(), TESTS);
+    b.write("src/all.mjs", "export default 2;");
+    e.reconcile();
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.unconfirmed() == 0 && e.status().ready && !e.status().running
+    });
+    assert_ne!(rests(&mut e), keys);
+    b.write("src/all.mjs", "export default 1;");
+    e.reconcile();
+    until_in(30, || {
+        pump(&mut e, 0);
+        let all = said.all();
+        let taken = all.iter().filter(|line| line.contains("6 taken over from"));
+        taken.count() == 2 && e.unconfirmed() == 0 && e.status().ready
+    });
+    assert_eq!(rests(&mut e), keys);
+    said.has("6 the same, 0 not");
     e.shutdown().unwrap();
 }
 

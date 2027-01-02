@@ -144,7 +144,11 @@ fn look(root: &Path, node: &str, projects: &[Project]) -> Option<(Tree, Seen)> {
         let Ok(served) = served.collect::<Result<Vec<_>, _>>() else {
             continue;
         };
-        let mut parts = vec![&whole[..], &runs, &p.said, &files, install.as_bytes()];
+        let Some(packages) = marks::packages(root, &p.folder) else {
+            continue;
+        };
+        let mut parts = vec![&whole[..], &runs, &p.said, &files, &packages];
+        parts.push(install.as_bytes());
         parts.extend(served.iter().map(|d| &d[..]));
         // Each part but one has a fixed length.
         scopes.insert(p.name.clone(), squeal_keys::digest::sha256(&parts));
@@ -158,6 +162,9 @@ struct Taken {
     walks: Vec<Closure>,
     /// Of these files it is one that this worktree has made itself.
     own: HashSet<TestFileRef>,
+    /// This worktree has made another one in the same state, so what is compared
+    /// does not tell them apart.
+    replaced: Vec<TestFileRef>,
     /// The projects whose walks are made here too, all of them (`Project::doubted`).
     doubted: HashSet<String>,
     /// What each walk would be marked as here, where that can be told.
@@ -198,9 +205,11 @@ fn take(
             if here.is_ok_and(|(here, _)| here == print) {
                 stands.insert(walk.test_file.clone());
                 let mark = |m: &mut Marks<'_>| m.mark(scope, &print, &walk);
-                if let Some(mark) = marks.as_mut().and_then(mark) {
+                if let Some([mark, state]) = marks.as_mut().and_then(mark) {
                     if known.contains(&mark) {
                         taken.own.insert(walk.test_file.clone());
+                    } else if known.contains(&state) {
+                        taken.replaced.push(walk.test_file.clone());
                     }
                     taken.marks.insert(walk.test_file.clone(), mark);
                 }
@@ -247,7 +256,11 @@ fn keepable(
 
 /// That this worktree has made these. Nothing if it is not the one any more
 /// that they were asked for in.
-fn marked(before: &Seen, now: &Seen, walks: &[(WalkScope, WalkPrint, Closure)]) -> Vec<WalkMark> {
+fn marked(
+    before: &Seen,
+    now: &Seen,
+    walks: &[(WalkScope, WalkPrint, Closure)],
+) -> Vec<[WalkMark; 2]> {
     let Some(here) = now.here.as_ref().filter(|_| now.here == before.here) else {
         return vec![];
     };
@@ -393,7 +406,7 @@ pub(super) struct Walks {
     fresh: bool,
     /// Something changed since the daemon began, or a listing was published.
     pub edited: bool,
-    /// What was taken over here so far and not made here.
+    /// What was taken over here last, unless the runner has walked the file since.
     stood: HashMap<TestFileRef, WalkMark>,
     taken: usize,
     own: usize,
@@ -471,6 +484,11 @@ impl Walks {
         let files = taken.walks.iter().map(|walk| &walk.test_file);
         let files: Vec<_> = files.filter(|file| !taken.own.contains(file)).collect();
         files.iter().for_each(|file| self.unconfirmed.take(file));
+        taken
+            .own
+            .iter()
+            .for_each(|file| self.unconfirmed.know(file));
+        (taken.replaced.iter()).for_each(|file| self.unconfirmed.want(file));
         let doubted = |file: &&TestFileRef| taken.doubted.contains(&file.project);
         let (doubted, files): (Vec<_>, Vec<_>) = files.into_iter().partition(doubted);
         doubted.iter().for_each(|file| self.unconfirmed.want(file));
@@ -501,7 +519,6 @@ impl Walks {
     }
     /// The walk that was asked for then is the one that was taken over.
     fn made_again(&mut self, file: TestFileRef, at: i128) {
-        self.stood.remove(&file);
         if self.can_keep() {
             self.again.insert(file, at);
         }
@@ -537,6 +554,7 @@ impl Walks {
     /// Its answer.
     pub fn walk(&mut self, walk: &Closure) {
         self.unconfirmed.drop(&walk.test_file);
+        self.stood.remove(&walk.test_file);
         if walk.own_walk || walk.globs.is_some() || walk.imports.is_none() {
             self.always += 1;
             self.asked.remove(&walk.test_file);
@@ -631,7 +649,7 @@ impl WorktreeEngine {
                 });
             }
             // A mark without its walk says nothing, so a failed write is no harm.
-            log(match on.store.mark(&on.root, &marks) {
+            log(match on.store.mark(&on.root, marks.as_flattened()) {
                 Ok(()) => format!("{} of {all} marked as made here", marks.len()),
                 Err(e) => format!("not marked as made here: {e}"),
             });
