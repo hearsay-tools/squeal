@@ -194,9 +194,9 @@ jobs:
             sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
           else
             C="-p squeal-cli -- --ignored --test-threads=1 a_daemon_that_starts_again"
-            git restore --source=e669fde4dd --worktree -- crates/squeal-engine/src; red "BEFORE THE REPAIR" $C
-            git restore --source=64b0ac0021 --worktree -- crates/squeal-engine/src; red "BEFORE THE SECOND REPAIR, products" ${C}_asks_what
-            git restore --source=64b0ac0021 --worktree -- crates/squeal-engine/src; red "BEFORE THE SECOND REPAIR, engine" $E --test assembly -- $I shared_walks::late
+            [ "${{ inputs.before }}" = none ] || { git restore --source=e669fde4dd --worktree -- crates/squeal-engine/src; red "BEFORE THE REPAIR" $C; }
+            [ "${{ inputs.before }}" = none ] || { git restore --source=64b0ac0021 --worktree -- crates/squeal-engine/src; red "BEFORE THE SECOND REPAIR, products" ${C}_asks_what; }
+            [ "${{ inputs.before }}" = none ] || { git restore --source=64b0ac0021 --worktree -- crates/squeal-engine/src; red "BEFORE THE SECOND REPAIR, engine" $E --test assembly -- $I shared_walks::late; }
             sed -i 's/changed.max(tree.newest) < asked.runner/changed.max(tree.newest) < i128::MAX/' $M/mod.rs; red "ANY AGE" $E --test assembly -- $I shared_walks::late
             sed -i 's/changed.max(tree.newest) < asked.runner/changed < asked.runner/' $M/mod.rs; red "ANY AGE OF THE SCOPE" $E --lib -- shared_walks
             sed -i 's/f.scopes.get(name) == Some(scope) && //' $M/mod.rs; red "ANY SCOPE" $E --lib -- shared_walks
