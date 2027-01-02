@@ -269,7 +269,7 @@ fn a_run_that_ends_leaves_the_long_pause_as_it_was() {
     }
     println!("looks at rest: {seen:?}");
     for (what, after, edited) in seen {
-        assert_eq!(after, [vec![], vec![]], "{what}");
+        assert!(after.iter().all(Vec::is_empty), "{what}: {after:?}");
         assert_eq!(edited, [1, 3, 7], "{what}");
     }
 }

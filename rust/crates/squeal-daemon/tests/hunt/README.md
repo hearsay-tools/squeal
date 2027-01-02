@@ -45,7 +45,8 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   still confirms the lists that it took over. It adds the step `rest`: both engines come to rest, and go on later.
   With 64b0ac0021, where a list of a runner that had not heard of `vx.mjs` was believed after a restart, 3 of 12
   seeds found it (`only=edit,shadow,restart`, 40 steps), so take 12 or more. No step changes an ignored tsconfig,
-  and an engine that leaves lists unconfirmed for good cannot be tested with it.
+  and an engine that leaves lists unconfirmed for good cannot be tested with it. `far.test.mjs` imports a folder
+  whose manifest leads out of it, until `src/far.mjs` comes beside the folder (032-1413).
 - `parallel`: how many seeds run at the same time.
 - `beside`: `true` has a program write in ignored folders before, during and after an `edit`, `build`,
   `new-source`, `new-file` or `deleted-file`: the file that one test reads there, always with the same bytes,
@@ -54,7 +55,7 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   often git was asked for its files there.
 - `disturb`: `true` has a program write each millisecond, for about half a second, in the folder that one
   test lists, after each step that changes files. The names and the verdicts stay the same (032-1385, 032-1394).
-- `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
+- `faults`: `true` also builds seven known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -69,8 +70,9 @@ recursive listing), `walk-tree` (what is in these folders changes, or goes and c
 name that an import takes before its present one), `commit`, `checkout`, `new-file`, `new-source` (a
 file that is no test, also one that an import takes before its present one), `deleted-file`, `config`,
 `lockfile`, `batches` (only with `groups`: all files of a check change, and some of them, or the config, again
-when its first runs have begun), `burst` (only with `first`), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
-another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes the store).
+ when its first runs have begun), `burst` (only with `first`), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
+ another clone), `restart` (asked, or killed; three times of five a
+ file that an import takes before its present one comes or goes before the next engine starts) and `foreign-writer` (another process changes the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.
 
@@ -85,7 +87,7 @@ comparisons follow by themselves. If the step needs a new kind of test file, add
 
 A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
 fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
-the list in `.github/workflows/random-hunt.yml`. There are six:
+the list in `.github/workflows/random-hunt.yml`. There are seven:
 
 | Patch | The fault | Found as |
 | --- | --- | --- |
@@ -95,6 +97,7 @@ the list in `.github/workflows/random-hunt.yml`. There are six:
 | `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
 | `withdrawn` | a reader does not see that the store calls nothing of a worktree proven (032-1256) | `OLD KEY` |
 | `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
+| `named` | a list that was made here is believed after a restart without a look near the paths that its sources name (032-1413); it hunts with `lists` on | `OLD KEY` or `WRONG RESULT` |
 
 If a patch no longer applies, make it again from the code of today.
 

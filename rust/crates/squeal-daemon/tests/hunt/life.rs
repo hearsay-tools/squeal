@@ -70,8 +70,8 @@ impl Life {
         self.skew = 0;
     }
 
-    /// `killed`: the daemon ends without saying so.
-    pub fn restart(&mut self, repo: &Repo, name: &str, killed: bool) {
+    /// `killed`: the daemon ends without saying so. `meanwhile`: before the next one.
+    pub fn restart(&mut self, repo: &Repo, name: &str, killed: bool, meanwhile: impl FnOnce()) {
         let old = self.j.take().unwrap();
         if killed {
             drop(old);
@@ -79,6 +79,7 @@ impl Life {
         } else {
             old.retire().unwrap();
         }
+        meanwhile();
         self.begin(repo, name);
     }
 

@@ -19,7 +19,7 @@ mod print;
 use super::*;
 use aliases::Aliases;
 use marks::{Here, Marks};
-use print::{Digest, Tree, texts};
+use print::{Digest, Printed, Rules, Tree, texts};
 use squeal_keys::packages::{Fingerprints, RunnerPackages};
 use squeal_wire::runner::{Closure, Environment, Session, WalkSettings};
 use std::{
@@ -206,10 +206,13 @@ fn take(
                 continue;
             }
             let here = printed(tree, &walk, p);
-            if here.is_ok_and(|(here, _)| here == print) {
+            if let Ok(here) = here
+                && here.print == print
+            {
                 stands.insert(walk.test_file.clone());
                 let mark = |m: &mut Marks<'_>| m.mark(scope, &print, &walk);
-                if !known.is_empty()
+                if here.sure
+                    && !known.is_empty()
                     && let Some(mark) = marks.as_mut().and_then(mark)
                     && known.contains(&mark)
                 {
@@ -229,7 +232,8 @@ struct Keep {
     rows: Vec<(WalkScope, WalkPrint, Closure)>,
     /// Of each: the runner that made it saw what the print and the scope say, so
     /// the walk needs no second look. Nothing that led it is newer than that
-    /// runner, and the scope is the one that it started with.
+    /// runner, the scope is the one that it started with, and the print has every
+    /// path that its sources name.
     sure: Vec<bool>,
 }
 
@@ -259,14 +263,19 @@ fn keepable(
             continue;
         }
         let print = printed(tree, &walk, p);
-        let Ok((print, changed)) = print else {
+        let Ok(Printed {
+            print,
+            changed,
+            sure,
+        }) = print
+        else {
             continue;
         };
         // Otherwise the walk may have found another file than the print.
         if changed < asked.at && (walk.imports.iter().flatten()).all(|i| tree.has(&i.path, &i.sha1))
         {
             let same = |f: &Seen| f.scopes.get(name) == Some(scope) && f.here == *here;
-            let old = changed.max(tree.newest) < asked.runner;
+            let old = sure && changed.max(tree.newest) < asked.runner;
             keep.sure
                 .push(old && first.get(&asked.runner).is_some_and(same));
             keep.rows.push((*scope, print, walk));
@@ -287,7 +296,7 @@ fn marked(before: &Seen, now: &Seen, keep: &Keep) -> Vec<WalkMark> {
         .collect()
 }
 
-fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Digest, i128)> {
+fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<Printed> {
     let packages = walk.packages.iter().flat_map(|all| &all.imports);
     let packages = packages.filter_map(|i| Some((&*i.from, i.name.as_str()?)));
     // It may be a file here that is not there, and no path tells.
@@ -299,7 +308,14 @@ fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Dige
         return Err(print::Undecided);
     }
     let paths = walk.paths.iter().map(|p| &**p);
-    tree.print(paths, packages, &p.walks.targets)
+    let modules = walk.imports.iter().flatten().map(|i| &*i.path);
+    let rules = Rules {
+        project: &p.name,
+        folder: &p.folder,
+        aliases: &p.aliases,
+        targets: &p.walks.targets,
+    };
+    tree.print(paths, packages, modules, &rules)
 }
 
 /// It has an import of a path where nothing is.

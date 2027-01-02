@@ -5,6 +5,7 @@
 //! name says nothing of the file, which can be there in another worktree, or can
 //! come. An alias for `util/x` gives the built-in `util` instead, and one for
 //! `./x` or `/x` the path that this would be without it.
+use super::print::MAIN_FIELDS;
 use squeal_json::Value;
 
 /// Vite adds these to every project, for its own client. Any other alias into
@@ -22,8 +23,10 @@ enum End {
     Anything,
 }
 
-/// The names that the aliases of a project's settings take. None: any name.
-pub(super) struct Aliases(Option<Vec<Alias>>);
+/// The names that the aliases of a project's settings take, and for one that is no
+/// expression its two texts. None: any name.
+pub(super) struct Aliases(Option<Vec<Known>>);
+type Known = (Alias, Option<(String, String)>);
 
 impl Aliases {
     /// Of `WalkSettings::settings`, as `src/runners/vitest/shared-walk.ts` makes it.
@@ -37,7 +40,7 @@ impl Aliases {
     pub fn take(&self, package: &str) -> bool {
         let below = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
         self.0.as_ref().is_none_or(|all| {
-            all.iter().any(|Alias(start, end)| {
+            all.iter().any(|(Alias(start, end), _)| {
                 start == package
                     || below(start, package)
                     || match end {
@@ -56,23 +59,59 @@ impl Aliases {
 
     /// Whether an import that reads as a path can have gone through an alias.
     pub fn take_paths(&self) -> bool {
-        let path = |Alias(start, _): &Alias| start.is_empty() || start.starts_with(['.', '/']);
-        self.0.as_ref().is_none_or(|all| all.iter().any(path))
+        let path = |start: &str| start.is_empty() || start.starts_with(['.', '/']);
+        let any = |all: &Vec<_>| all.iter().any(|(Alias(start, _), _)| path(start));
+        self.0.as_ref().is_none_or(any)
+    }
+
+    /// What they can make of this import. None: this cannot tell.
+    pub fn lead(&self, import: &str) -> Option<Vec<String>> {
+        let mut all = vec![];
+        for (Alias(start, _), texts) in self.0.as_ref()? {
+            let Some((find, to)) = texts else {
+                if import.starts_with(&**start) {
+                    return None;
+                }
+                continue;
+            };
+            let Some(rest) = import.strip_prefix(&**find) else {
+                continue;
+            };
+            if rest.is_empty() || rest.starts_with('/') || find.ends_with('/') {
+                // A package by its place can be a folder of the worktree, and `$&`
+                // has a meaning.
+                if to.contains("/node_modules/") || to.contains('$') {
+                    return None;
+                }
+                all.push(format!("{to}{rest}"));
+            }
+        }
+        Some(all)
     }
 }
 
 /// Of the same settings. The one list among them names the plugins of the project
-/// that can have put another resolver into one of Vite (032-1413).
+/// that can have put another resolver into one of Vite (032-1413). Or a manifest
+/// is read by a field that no print has.
 pub(super) fn is_doubted(settings: &str) -> bool {
     match squeal_json::parse(settings) {
         Ok(Value::Array(parts)) => parts
             .iter()
-            .any(|p| matches!(p, Value::Array(names) if !names.is_empty())),
+            .any(|p| matches!(p, Value::Array(names) if !names.is_empty()) || has_own_field(p)),
         _ => true,
     }
 }
 
-fn aliases(settings: &Value) -> Option<Vec<Alias>> {
+fn has_own_field(part: &Value) -> bool {
+    let fields = match part {
+        Value::Object(_) => part["mainFields"].as_array(),
+        _ => None,
+    };
+    let known = |f: &Value| f.as_str().is_some_and(|f| MAIN_FIELDS.contains(&f));
+    !fields.into_iter().flatten().all(known)
+}
+
+fn aliases(settings: &Value) -> Option<Vec<Known>> {
     let Value::Array(parts) = settings else {
         return None;
     };
@@ -91,10 +130,12 @@ fn aliases(settings: &Value) -> Option<Vec<Alias>> {
                 None => Alias(find.trim_end_matches('/').to_owned(), End::Folder),
             };
             // The runner cuts the query off an import before it names the package.
-            all.push(match start.split_once('?') {
+            let alias = match start.split_once('?') {
                 Some((name, _)) => Alias(name.to_owned(), End::Nothing),
                 None => Alias(start, end),
-            });
+            };
+            let texts = (!find.starts_with('/')).then(|| (find.to_owned(), to.to_owned()));
+            all.push((alias, texts));
         }
     }
     Some(all)

@@ -123,6 +123,7 @@ fn new_source(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let near = format!("export default {};\n", value(r));
     let (path, text) = r.of(&[
         ("src/near.mjs", near.as_str()),
+        ("src/far.mjs", near.as_str()),
         ("src/unread.mjs", "1;\n"),
         ("deep/er/unread.mjs", "1;\n"),
     ]);
@@ -168,9 +169,20 @@ fn withdrawal(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 fn restart(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let (killed, name) = (r.below(2) == 0, format!("life{}", h.fresh()));
     let rested = lists::asked() && !killed && lists::rest(&mut h.trees[at]);
-    h.trees[at].restart(&h.repo, &name, killed);
+    // What nobody saw: the next engine has only the files to tell (032-1413).
+    let (root, n, mut did) = (h.root(at), h.fresh(), "nothing");
+    let away = r.of(&["", "", "src/near.mjs", "src/far.mjs", "src/far.mjs"]);
+    let text = format!("export default {}; // {n}\n", value(r));
+    h.trees[at].restart(&h.repo, &name, killed, || {
+        if !away.is_empty() {
+            did = toggle(&root, away, &text);
+        }
+    });
     h.known.restarted.insert(at);
-    format!("killed {killed}, rested {rested}")
+    if !away.is_empty() {
+        h.count("changes while no engine ran");
+    }
+    format!("killed {killed}, rested {rested}, meanwhile {did} {away}")
 }
 
 /// Another process takes a key away and gives it back. The readers of this
