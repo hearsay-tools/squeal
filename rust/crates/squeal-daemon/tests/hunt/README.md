@@ -47,6 +47,8 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   and folders that come and go where no test lists. Then the hunt compares what the watch's news alone led
   to, before it asks for a look at everything (032-1401). The count `git status beside a writer` says how
   often git was asked for its files there.
+- `disturb`: `true` has a program write each millisecond, for about half a second, in the folder that one
+  test lists, after each step that changes files. The names and the verdicts stay the same (032-1385, 032-1394).
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 

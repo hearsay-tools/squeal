@@ -23,7 +23,8 @@ fn a_long_wait_asks_the_daemon_rarely_and_hears_of_the_end_soon() {
                 db.execute(sql, []).unwrap();
                 Instant::now()
             });
-            live.wait_checkpoint("all", 1, false, false).unwrap();
+            live.wait_checkpoint("all", 1, (false, false), &mut None)
+                .unwrap();
             // A quarter of a second, and the rest for a slow computer.
             assert!(ended.join().unwrap().elapsed() < Duration::from_secs(1));
         });

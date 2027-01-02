@@ -93,6 +93,13 @@ impl WorktreeEngine {
         // The short gathering deadline is not the lifetime of the answer.
         for (file, key) in files {
             if let Some(id) = self.inventory.id(&self.ledger, file) {
+                let now = self.inventory.key(&self.ledger, file);
+                let any = key == crate::ANY_KEY;
+                // Nobody could move it up while its folder was hidden (032-1394).
+                if any {
+                    self.scheduler.move_up_held(self.now, id, now);
+                }
+                let key = if any { now } else { key };
                 self.scheduler.await_result(id, key);
                 self.planner_wake = None;
             }

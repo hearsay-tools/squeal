@@ -290,6 +290,8 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
 mod beside_hung;
 #[path = "assembly/beyond_boundary.rs"]
 mod beyond_boundary;
+#[path = "assembly/busy_folder.rs"]
+mod busy_folder;
 #[path = "assembly/cancel.rs"]
 mod cancel;
 #[path = "assembly/edit_first.rs"]

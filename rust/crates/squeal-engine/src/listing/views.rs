@@ -70,7 +70,7 @@ impl Read {
     pub fn absent(&self) -> bool {
         self.names.as_deref() == Some(ABSENT_LISTING)
     }
-    fn unlisted() -> Self {
+    pub(super) fn unlisted() -> Self {
         Self {
             names: None,
             view: ViewRead::Unknown,
@@ -150,6 +150,16 @@ impl Affected {
                     }
                 }
             }
+        }
+        Ok(Self(dirs))
+    }
+    /// Only the folder of each file that somebody wrote.
+    pub fn around(ledger: &Ledger, revision: &Staged) -> io::Result<Self> {
+        let changed = revision.changes().iter().map(|c| c.path);
+        let mut dirs = BTreeSet::new();
+        for id in changed.chain(revision.touched().iter().copied()) {
+            let dir = path(ledger.paths().require(id)?).parent().unwrap();
+            dirs.extend((ledger.paths().lookup(dir.as_os_str().as_encoded_bytes())).map(Some));
         }
         Ok(Self(dirs))
     }
@@ -252,6 +262,16 @@ const READS: usize = 3;
 /// The view and the sorted entries behind it. An unreadable directory is one
 /// that cannot be listed, not a reason to stop observing the worktree.
 pub(super) fn look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
+    match try_look(root, name) {
+        Err(e) if root.moving && e.kind() == io::ErrorKind::WouldBlock => {
+            Ok((Read::unlisted(), vec![]))
+        }
+        read => read,
+    }
+}
+
+/// An error also if it moves and nobody needs a proof.
+pub(super) fn try_look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
     // To read one folder again costs less than another look at everything.
     let moved = |read: &io::Result<_>| {
         (read.as_ref()).is_err_and(|e: &io::Error| e.kind() == io::ErrorKind::WouldBlock)
@@ -264,7 +284,6 @@ pub(super) fn look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
     }
     match read {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok((Read::unlisted(), vec![])),
-        read if root.moving && moved(&read) => Ok((Read::unlisted(), vec![])),
         read => read.map_err(|e| io::Error::new(e.kind(), format!("list {name:?}: {e}"))),
     }
 }
