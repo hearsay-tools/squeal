@@ -1,0 +1,48 @@
+name: Check setup reads
+on: {push: {branches: [probe/review-1420-engine]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: e18041f2b49308df3cceed4faba2710f84b220db, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          git rev-parse HEAD
+          git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo fmt --all -- --check
+          cargo build --locked -p squeal-cli
+          mkdir "$TMPDIR/bin"
+          cp target/debug/squeal "$TMPDIR/bin/merged"
+      - uses: actions/upload-artifact@v4
+        with: {name: merged, path: '${{ runner.temp }}/bin', retention-days: 2}
+      - working-directory: rust
+        run: |
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo test --locked -p squeal-engine --test assembly -- setup_file:: known_reads::ended:: --ignored --test-threads=1 | tee "$TMPDIR/checks"
+          grep '4 passed;' "$TMPDIR/checks"
+          git diff --exit-code
+          sed -i 's/walk.contains(\&id) || held(path, id)/walk.contains(\&id) || false \&\& held(path, id)/' crates/squeal-engine/src/assembly/learn/beyond.rs
+          git diff
+          if cargo test --locked -p squeal-engine --test assembly -- the_first_run_of_a_second_session_asks_for_no_listing --ignored > "$TMPDIR/red" 2>&1; then cat "$TMPDIR/red"; exit 1; fi
+          cat "$TMPDIR/red"
+          grep '0 passed; 1 failed;' "$TMPDIR/red"
