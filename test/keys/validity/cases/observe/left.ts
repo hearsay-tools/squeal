@@ -67,4 +67,23 @@ export const LEFT_FOLDERS: readonly Case[] = [
       temporary: true,
     },
   },
+  {
+    kind: "observe",
+    name: "new folders with the time of the run in their names",
+    why: "032-1424: the recorder also tells that no later run asks for such a name; the paths, listings and directories written are kept as before",
+    input: {
+      files,
+      testFile: "test/left.test.js",
+      script: [
+        'const fs = require("node:fs"); const now = Date.now();',
+        "const dirs = [`scratch/run-${now}`, `scratch/p-${process.pid}-${now}`, `scratch/new/${now}`];",
+        // The name that is too long comes before the call that ends the judgement.
+        'fs.mkdirSync(dirs[0]); try { fs.mkdirSync(dirs[0] + "/1700000000000" + "x".repeat(300)); } catch {}',
+        'for (const dir of dirs) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(dir + "/f", "1"); fs.readFileSync(dir + "/f"); }',
+        'fs.mkdirSync("scratch/1700000000000");',
+        'process.stdout.write(dirs.join("\\n") + "\\n");',
+      ].join("\n"),
+      temporary: true,
+    },
+  },
 ];

@@ -234,7 +234,8 @@ Except for a verified rewrite (032-1136), a path needs all three:
 
 **A name by chance (032-1424).** `temporary` says more than that. `mkdtemp` makes a
 folder that was not there, or it fails, and no later run gets the same name; nor does
-one that holds the value of a `randomUUID` of this run. So such a folder needs neither
+one that holds the value of a `randomUUID` of this run, nor a new folder with the time of
+this run in its name (below). So such a folder needs neither
 1 nor 3 for itself: it may lie where no launch looked, and it may stay. Two things have
 to be proven for that. Only of a local run that reports more than its loads.
 
@@ -271,7 +272,33 @@ names that nobody here can tell from fixed ones.
 
 No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
 `process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
-what the runner's own process lists (`globalSetup`, `import.meta.glob`).
+what the runner's own process lists (`globalSetup`, `import.meta.glob`). For a made-up
+name or one from the time (below) that is also one that the test itself keeps in
+`node:sqlite` and takes again in the next run, or that a server hands it which `globalSetup`
+started. The TypeScript engine has the same limit.
+
+*A name from the time.* `out/run-${process.pid}-${Date.now()}`, made with `mkdir`, is such a
+name too: no run that begins later has that millisecond. The recorder takes the 13 digits
+at the start or the end of any longer number in the name, and they have to lie between the
+start of the test file and now. An older time can come from who ran before it in the process
+and keeps it for a later run, and nothing that the file does tells of that: Jest's
+`globalSetup`, a test environment, or another file. Jest's runtime tells the recorder when
+each file starts (`squeal.testFileStarted`). For Vitest and `node:test` it is the last call
+that the process made before its first one for the file. There a module can take a time for
+all files of a worker (`isolate: false`) after any of them started, so once a process or a
+thread has worked for another file, no name from the time counts.
+A limit: a Jest transformer that writes the current time into the code (a build stamp) keeps
+it in Jest's cache. A test that names a folder by that stamp counts as one that names it anew,
+and by hand it fails from the second run on. 0.1.812 answers the same.
+A whole second is none either: a time rounded to a second, a minute or a day comes again. So
+one name in a thousand costs a run more.
+Another process can have such a name in the same second, so it counts only for a folder that
+the test's own `mkdir` is proven to have made (`made`), for the topmost one that it made. The
+rest of the rule is as above, one run for an edit. Refused as before, since the next run can
+have the same name or nothing tells that the folder is new: a name with the process number
+alone, a worker's number, seconds, a date, `Math.random` or `Date.now().toString(36)`, a
+file with such a name, `mkdir` with a mode and without `recursive`, and a folder in one that
+the run made as well. That last one costs the first run only.
 
 *A limit from before this row: a test that only writes.* All of this is asked for a name
 that the run reads or looks for. If a test makes and writes its folder, and asks for
@@ -395,16 +422,17 @@ Nothing is learned for these:
 - A name that was loaded (`modules`), or any name of node:test and pytest,
   which report only what they have loaded. It was there, so the run made it.
 - A name that no later run asks for (`temporary` in the report): it is, or is
-  below, what `mkdtemp` made, or it holds a value that this very process got from
-  `crypto.randomUUID`, or its first 8 characters or more. The recorder sees the
-  call. So a fixed name that only looks random is an input, and so is one from
+  below, what `mkdtemp` made, or a new folder with the time in its name (032-1424), or
+  it holds a value that this very process got from `crypto.randomUUID`, or its first 8
+  characters or more. The recorder sees the call. So a fixed name that only looks random is an input, and so is one from
   a mock, or one that a run kept in a file for the next. Nobody else can have
   such a name, so it is the run's own even in a folder that stood. The folder
   above it is an input if nothing has it now either: of `a/b/<uuid>/f` with no
   `a` that is `a/b`.
 
-A name made unique in another way (the time, a pid, `Math.random`, a counter) is
-learned. It costs one input for each new folder and run, never a refused run.
+A name made unique in another way (the time of a file or of a name that is only asked for,
+a pid, `Math.random`, a counter) is learned. It costs one input for each new folder and
+run, never a refused run.
 They do not pile up (`keying/forget.rs`): when a test file holds more than 256
 names that nothing has, that runs of this worktree asked for and that its last
 run did not, those go, here and in the store. A result of before may need one of
@@ -608,8 +636,8 @@ at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 - **A run that leaves its scratch behind, but for a name by chance. The stable saves it.**
   The next run
   would find what this one left, so its result says nothing about the next
-  one. Example: a test expects no `marker`, then writes it. A name from the time or the
-  process number is refused too: one run cannot tell it from a fixed one. The user is told
+  one. Example: a test expects no `marker`, then writes it. A name from the
+  process number or a counter is refused too: one run cannot tell it from a fixed one. The user is told
   "3 runs in a row left files behind that they had made (...)". With a fixed
   name the next run usually settles it: the file then stood before the run.
 - A temporary file in a directory the test lists. The listing moves and
