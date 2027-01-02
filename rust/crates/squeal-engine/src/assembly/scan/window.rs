@@ -55,7 +55,7 @@ impl Scan {
                 {
                     Some(c) => Slot::Ready(c),
                     None => {
-                        walks.asks(&file);
+                        walks.asks(&file, host.began());
                         Slot::Pending(host.closure(&file, wire_budget)?)
                     }
                 };

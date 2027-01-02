@@ -28,11 +28,14 @@ pub struct Packed {
 #[derive(Clone, Default)]
 pub struct Pack(Arc<OnceLock<Arc<Packed>>>);
 impl Pack {
-    pub fn get(&self, make: impl FnOnce() -> io::Result<Packed>) -> io::Result<Arc<Packed>> {
+    pub fn get<T: Into<Arc<Packed>>>(
+        &self,
+        make: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<Arc<Packed>> {
         if let Some(packed) = self.0.get() {
             return Ok(packed.clone());
         }
-        let packed = Arc::new(make()?);
+        let packed = make()?.into();
         Ok(self.0.get_or_init(|| packed).clone())
     }
 }

@@ -37,7 +37,7 @@ pub(super) struct Undecided;
 pub(super) type Decided<T> = Result<T, Undecided>;
 
 /// Not there is an answer. Any other fault is none.
-fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
+pub(super) fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
     match read {
         Ok(value) => Ok(Some(value)),
         Err(e)
@@ -189,6 +189,8 @@ pub(super) struct Tree {
     seen: Vec<u32>,
     round: u32,
     common: Vec<u32>,
+    /// When the newest of what all walks of a project share last changed.
+    pub newest: i128,
     /// By path, of what `Ask::Bytes` read.
     sha1s: HashMap<String, String>,
 }
@@ -262,6 +264,7 @@ impl Tree {
             seen: Vec::new(),
             round: 0,
             common: Vec::new(),
+            newest: 0,
             sha1s: HashMap::new(),
         })
     }
@@ -319,7 +322,7 @@ impl Tree {
     }
 
     /// Every file of a public folder: each can take an import over.
-    pub fn served(&self, folder: &str) -> Decided<Digest> {
+    pub fn served(&mut self, folder: &str) -> Decided<Digest> {
         let mut said = BTreeSet::new();
         let is = |kind: &str| format!("served {folder} {kind}");
         let Some(meta) = there(fs::metadata(self.at(folder)))? else {
@@ -331,6 +334,7 @@ impl Tree {
         let mut dirs = vec![folder.to_owned()];
         let mut count = 0;
         while let Some(dir) = dirs.pop() {
+            self.note(&dir)?;
             for e in entries(&self.at(&dir))? {
                 count += 1;
                 if count > MOST_NAMES {
@@ -354,13 +358,14 @@ impl Tree {
 
     /// With what they extend and refer to, whatever its name: that decides which
     /// imports a compiler drops.
-    fn tsconfigs(&self, found: Vec<String>, said: &mut BTreeSet<String>) -> Decided<()> {
+    fn tsconfigs(&mut self, found: Vec<String>, said: &mut BTreeSet<String>) -> Decided<()> {
         let mut open = found;
         let mut done = HashSet::new();
         while let Some(path) = open.pop() {
             if !done.insert(path.clone()) {
                 continue;
             }
+            self.note(&path)?;
             let Some(bytes) = there(fs::read(self.at(&path)))? else {
                 said.insert(format!("config {path} not there"));
                 continue;
@@ -703,10 +708,17 @@ impl Tree {
         self.sha1s.get(path).is_some_and(|now| now == sha1)
     }
 
+    fn note(&mut self, path: &str) -> Decided<()> {
+        let at = there(fs::metadata(self.at(path)))?.map_or(0, |meta| changed(&meta));
+        self.newest = self.newest.max(at);
+        Ok(())
+    }
+
     /// The bytes of files that no walk names, such as the settings.
-    pub fn files(&self, paths: &[String]) -> Decided<Digest> {
+    pub fn files(&mut self, paths: &[String]) -> Decided<Digest> {
         let mut said = vec![];
         for path in paths {
+            self.note(path)?;
             said.push(path.clone());
             said.push(match there(fs::read(self.at(path)))? {
                 Some(bytes) => squeal_keys::digest::sha1_hex(&[&bytes]),

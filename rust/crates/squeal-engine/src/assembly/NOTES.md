@@ -627,6 +627,31 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - the walk is not stored for others. The next daemon takes it over again and
     confirms it again.
   - the worktree does not rest.
+- **A confirmation is remembered** (`shared_walks/marks.rs`, 032-1413). The next
+  daemon takes the walk over and asks nobody. A mark is one digest of all that
+  the confirmation rests on. So a change of any of it, also while no daemon ran,
+  gives another mark, and the walk is confirmed again:
+  - the worktree: its path, its folder and its `.git`. One that was removed and
+    made again at the same path is another one. A mark of one worktree says
+    nothing in another;
+  - Node, and the manifest of Vitest, Vite and each package that a manifest of
+    the project names;
+  - the `WalkScope` and the `WalkPrint` as read here now: the version of Squeal,
+    of Vitest and of the adapter, the settings, the lockfile, linked packages and
+    the bytes of each file;
+  - the list itself, as it is in the store now.
+  A mark only proves what is compared. So a project whose own plugin runs after
+  the settings were read (`Project::doubted`) has none and uses none, and once a
+  walk differs, the marks of all others fall too.
+  A running Vitest keeps where an import led it, and nothing tells it of a file
+  that Git ignores. So its walk can be older than the print that is made of it.
+  A mark needs a print with nothing newer than the start of that session
+  (`Client::began`), and the scope that the first reading after it had
+  (`Walks::first`). A session without such a reading gives no marks.
+  What cannot be read gives no mark. A mark is written only if nothing of this
+  changed between the question to the runner and the write. The files of the
+  marks are in the folder of the walks, one for each worktree. Without them every
+  walk is confirmed again.
 - **Nothing waits where nothing is confirmed.** The first part of a listing
   makes all its walks here, as its runs are saved before the whole list exists.
   After a stop, a run whose walk is not confirmed is dropped at once. If the

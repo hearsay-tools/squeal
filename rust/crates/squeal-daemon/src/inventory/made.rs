@@ -22,7 +22,7 @@ pub(crate) struct Made {
     names: Arc<Names>,
     lists: HashMap<TestFileRef, (ClosureList, Text)>,
     graphs: HashMap<String, (Vec<Arc<Imports>>, Arc<Packed>)>,
-    /// Names resolved and graphs packed, so far.
+    /// Names resolved and graphs written as text, so far.
     pub counts: (usize, usize),
 }
 
@@ -109,7 +109,11 @@ impl Made {
     }
 
     /// For a graph that keeps its own pack.
-    pub(super) fn pack(&mut self, ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Packed> {
+    pub(super) fn pack(
+        &mut self,
+        ledger: &Ledger,
+        imports: &[Arc<Imports>],
+    ) -> io::Result<Arc<Packed>> {
         self.counts.1 += 1;
         pack(ledger, imports)
     }
@@ -125,7 +129,7 @@ impl Made {
         {
             return Ok(packed.clone());
         }
-        let packed = Arc::new(self.pack(ledger, imports)?);
+        let packed = self.pack(ledger, imports)?;
         self.graphs
             .insert(project.into(), (imports.to_vec(), packed.clone()));
         Ok(packed)

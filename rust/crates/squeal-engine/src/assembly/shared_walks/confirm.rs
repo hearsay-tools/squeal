@@ -4,6 +4,8 @@
 //! - no result of a run here is saved for the file, or others would take it
 //!   over at a key that may be wrong;
 //! - the worktree does not rest.
+//!
+//! Its next daemon takes one that was confirmed without asking (`marks.rs`).
 use super::*;
 use squeal_wire::runner::Pending;
 use std::collections::VecDeque;
@@ -23,6 +25,7 @@ static TAKEN: AtomicU64 = AtomicU64::new(0);
 struct Call {
     file: TestFileRef,
     part: usize,
+    asked: Asked,
     reply: Pending<Closure>,
 }
 
@@ -33,6 +36,9 @@ pub(in crate::assembly) struct Unconfirmed {
     /// Another number with each one that comes to `files`, also after a new start
     /// of the engine.
     taken: u64,
+    /// Not of `files`: an earlier daemon has made the walk here, and only what is
+    /// compared says that it is the same still.
+    known: HashSet<TestFileRef>,
     /// The order to ask in. It can name others, and miss some.
     queue: VecDeque<TestFileRef>,
     calls: Vec<Call>,
@@ -70,10 +76,16 @@ impl Unconfirmed {
             self.taken = TAKEN.fetch_add(1, Ordering::Relaxed) + 1;
             self.queue.push_back(file.clone());
         }
+        self.known.remove(file);
+    }
+    /// It counts as made here, as long as no walk differs (`marks.rs`).
+    pub fn know(&mut self, file: &TestFileRef) {
+        self.known.insert(file.clone());
     }
     /// The runner walked it here, or it is gone.
     pub fn drop(&mut self, file: &TestFileRef) {
         self.files.remove(file);
+        self.known.remove(file);
         self.differ.remove(file);
     }
     /// A listing begins. What was asked before it may be older than an edit.
@@ -199,18 +211,28 @@ impl WorktreeEngine {
                 continue;
             };
             if self.published_walk(part, &file).is_none() {
-                self.differs(file);
+                self.differs(file, false);
                 continue;
             }
             let budget = self.call_budget(part).saturating_mul(PART as u32);
             let Host::Js(host) = &mut self.hosts[part] else {
                 unreachable!()
             };
+            let asked = Asked::of(host.began());
             let reply = host.closure(&file, budget).map_err(io::Error::other)?;
-            let call = Call { file, part, reply };
+            let call = Call {
+                file,
+                part,
+                asked,
+                reply,
+            };
             self.walks.unconfirmed.calls.push(call);
         }
-        self.told_confirmed();
+        // The listing for a run that is being judged has the walks still, and then
+        // nothing could be marked before the rest. It comes back here.
+        if self.scan.parts.is_empty() && self.told_confirmed() {
+            self.keep_walks_for_others();
+        }
         self.correct_walks()
     }
 
@@ -226,8 +248,9 @@ impl WorktreeEngine {
                         let unconfirmed = &mut self.walks.unconfirmed;
                         unconfirmed.drop(&call.file);
                         unconfirmed.same += 1;
+                        self.walks.made_again(call.file, call.asked);
                     } else {
-                        self.differs(call.file);
+                        self.differs(call.file, true);
                     }
                 }
                 Some(Err(e)) => {
@@ -271,7 +294,8 @@ impl WorktreeEngine {
     }
 
     /// Its runs so far were of a key that was not the file's.
-    fn differs(&mut self, file: TestFileRef) {
+    /// `another`: the runner said so, and then the marks of the others fall too.
+    fn differs(&mut self, file: TestFileRef, another: bool) {
         self.bar(&file);
         let unconfirmed = &mut self.walks.unconfirmed;
         let rounds = unconfirmed.since.map_or(0, |(_, n)| n);
@@ -290,6 +314,17 @@ impl WorktreeEngine {
         let unconfirmed = &mut self.walks.unconfirmed;
         unconfirmed.refuted.insert(file.clone());
         unconfirmed.differ.insert(file);
+        let known = match another {
+            true => std::mem::take(&mut unconfirmed.known),
+            false => return,
+        };
+        known.iter().for_each(|file| unconfirmed.take(file));
+        if let (1.., Some(on)) = (known.len(), &self.walks.on) {
+            (on.log)(&format!(
+                "walks of test files: so {} more that were taken over are made here too",
+                known.len()
+            ));
+        }
     }
 
     /// New keys for those that differ, by the way of a file that has a new input.
@@ -328,13 +363,14 @@ impl WorktreeEngine {
         Ok(true)
     }
 
-    fn told_confirmed(&mut self) {
+    /// True: the last one was confirmed now.
+    fn told_confirmed(&mut self) -> bool {
         let unconfirmed = &mut self.walks.unconfirmed;
         if !unconfirmed.files.is_empty() {
-            return;
+            return false;
         }
         let Some(began) = unconfirmed.began.take() else {
-            return;
+            return false;
         };
         let (same, others) = (unconfirmed.same, unconfirmed.others);
         (unconfirmed.same, unconfirmed.others) = (0, 0);
@@ -347,5 +383,6 @@ impl WorktreeEngine {
                 began.elapsed().as_secs_f64()
             ));
         }
+        true
     }
 }
