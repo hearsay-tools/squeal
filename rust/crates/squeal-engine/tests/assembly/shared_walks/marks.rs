@@ -5,11 +5,10 @@ use super::*;
 fn ended(t: &Scratch, store: &Arc<Store>) -> (BTreeMap<String, String>, Said) {
     let (mut e, said) = start(t, Some(store));
     let keys = confirmed(&mut e);
-    // What is confirmed while a run is judged is marked at the rest.
-    until_in(30, || {
+    // Not only at the rest: a daemon can end before.
+    until_in(10, || {
         pump(&mut e, 0);
-        let marked = |line: &String| line.contains("as made here");
-        e.quiet().unwrap() && said.all().iter().any(marked)
+        said.all().iter().any(|line| line.contains("as made here"))
     });
     e.shutdown().unwrap();
     said.has("6 of 6 marked as made here");

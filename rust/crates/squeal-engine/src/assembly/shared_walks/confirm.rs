@@ -215,8 +215,9 @@ impl WorktreeEngine {
             };
             self.walks.unconfirmed.calls.push(call);
         }
-        // A walk of a run that is being judged is marked before the rest.
-        if self.told_confirmed() && self.scan.parts.is_empty() {
+        // The listing for a run that is being judged has the walks still, and then
+        // nothing could be marked before the rest. It comes back here.
+        if self.scan.parts.is_empty() && self.told_confirmed() {
             self.keep_walks_for_others();
         }
         self.correct_walks()
