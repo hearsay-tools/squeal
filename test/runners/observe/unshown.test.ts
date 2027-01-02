@@ -11,6 +11,9 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
   const above = 'fs.mkdirSync("out", { recursive: true });';
   const child = (code: string) =>
     `execFileSync(process.execPath, ["-e", ${JSON.stringify(`require("fs").${code}`)}]);`;
+  /** Copies `linking`, which has a link to the folder around it, without what `but` names. */
+  const copyBy = (but: string) =>
+    `${make} fs.cpSync("linking", d + "/c", { recursive: true, dereference: true, filter: (from) => !/${but}/.test(from) });`;
   it.each([
     [make, true],
     [`${again}${make}`, true],
@@ -80,6 +83,10 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [`${make} await new Promise((r) => fs.cp("src", d + "/b", { recursive: true }, r));`, true],
     [`${make} fs.cpSync("src", d + "/b", { recursive: true, filter: () => true });`, true],
     [`${make} fs.cpSync("linked/", d + "/b", { recursive: true, dereference: true });`, true],
+    // With a `filter` Node asks by `fs` itself, also for what a link in the folder leads to.
+    [`${make} fs.cpSync("out", "src/c", { recursive: true, filter: () => true });`, undefined],
+    [copyBy("t-"), undefined],
+    [copyBy("in$"), true],
     [`fs.cpSync("src", "src2", { recursive: true }); ${make}`, undefined],
     [`${make} fs.cpSync("out", "copy", { recursive: true });`, undefined],
     [
@@ -221,7 +228,14 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
         "node_modules/.cache/old": "",
       },
       "main.mjs",
-      { links: { link: "out/in", linked: "src", "node_modules/out": "../out/in" } },
+      {
+        links: {
+          link: "out/in",
+          linked: "src",
+          "linking/in": "../out/in",
+          "node_modules/out": "../out/in",
+        },
+      },
     );
     expect(seen.inputs[0]?.temporary).toContain(seen.stdout);
     expect(seen.inputs[0]?.unshown).toBe(unshown);

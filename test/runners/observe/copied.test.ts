@@ -21,14 +21,14 @@ const LINKS = {
 const run = (body: string, files: Record<string, string> = FILES) => {
   const { inputs } = observe(
     {
-      "main.mjs": `import fs from "node:fs"; import { rmSync } from "node:fs"; ${body}`,
+      "main.mjs": `import fs from "node:fs"; import { rmSync } from "node:fs"; import { tmpdir } from "node:os"; ${body}`,
       ...files,
     },
     "main.mjs",
     { links: LINKS },
   );
-  const { paths = [], directories = [], absent = [], rewritten = [] } = inputs[0] ?? {};
-  return { paths, directories, absent, rewritten };
+  const { paths = [], directories = [], absent = [], rewritten = [], ...rest } = inputs[0] ?? {};
+  return { paths, directories, absent, rewritten, gitKind: rest.gitKind, gitLook: rest.gitLook };
 };
 const IN = ["data/file", "data/none", "data/sub/deep", "data/value"];
 
@@ -62,6 +62,38 @@ describe("observedInputs: a folder that the test copies", { timeout: 60_000 }, (
     );
     expect(paths).toEqual(expect.arrayContaining([...IN, "data/folder/o", "other/o"]));
     expect(directories).toEqual(expect.arrayContaining(["data/folder", "other"]));
+  });
+
+  const LEFT_OUT = "filter: (from) => !/(^|[/]|\\\\)(sub|out|folder|\\.git)$/.test(from)";
+  it.each([
+    `fs.cpSync(".", to, { recursive: true, ${LEFT_OUT} });`,
+    `await fs.promises.cp(".", to, { recursive: true, ${LEFT_OUT} });`,
+    `await new Promise((r) => fs.cp(".", to, { recursive: true, ${LEFT_OUT} }, r));`,
+  ])("has what a filter lets pass, and of the rest only the names: %s", (body) => {
+    const { paths, directories, gitKind, gitLook } = run(
+      `const to = fs.mkdtempSync(tmpdir() + "/copy-"); ${body} rmSync(to, { recursive: true });`,
+      {
+        ...FILES,
+        ".git/HEAD": "ref: refs/heads/main\n",
+      },
+    );
+    expect(paths).toEqual(expect.arrayContaining(["data/value", "other/o", "src/a"]));
+    expect(paths).not.toContain("data/sub/deep");
+    expect(directories).toEqual(expect.arrayContaining(["", "data", "other", "src"]));
+    expect(directories).not.toContain("data/sub");
+    expect([gitKind, gitLook]).toEqual([undefined, undefined]);
+  });
+
+  it.each(["", "folder", "file"])("the same if the copy also follows links: %s", (out) => {
+    const { paths, directories } = run(
+      `fs.cpSync("data", "out", { recursive: true, dereference: true, filter: (from) => !/(none|node_modules|${out || "-"})$/.test(from) });`,
+    );
+    const through = (path: string, isIn: boolean) => expect(paths.includes(path), path).toBe(isIn);
+    through("data/sub/deep", true);
+    through("data/folder/o", out !== "folder");
+    through("other/o", out !== "folder");
+    through("src/a", out !== "file");
+    expect(directories.includes("other")).toBe(out !== "folder");
   });
 
   it("and ends in a circle of links", () => {

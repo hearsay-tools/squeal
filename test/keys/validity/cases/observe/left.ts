@@ -65,8 +65,8 @@ export const LEFT_FOLDERS: readonly Case[] = [
         // What it made itself, a circle of links that the copy follows, and a folder that none can list.
         'fs.mkdirSync("made"); fs.writeFileSync("made/f", "1"); fs.symlinkSync("..", "made/up");',
         'fs.cpSync("made", temp + "/m", { recursive: true });',
-        'const all = { recursive: true, dereference: true, filter: (from) => !from.endsWith("up") };',
-        'fs.mkdirSync("made/in"); fs.symlinkSync("..", "made/in/up"); fs.cpSync("made/in", temp + "/i", all);',
+        "const all = { recursive: true, dereference: true };",
+        'fs.mkdirSync("made/in"); fs.symlinkSync("..", "made/in/up"); try { fs.cpSync("made/in", "made/in/i", all); } catch {}',
         'fs.chmodSync("made", 0o300); try { fs.cpSync("made", temp + "/o", all); } catch {}',
         'fs.chmodSync("made", 0o700); fs.rmSync("made", { recursive: true });',
         'process.stdout.write(temp + "\\n");',

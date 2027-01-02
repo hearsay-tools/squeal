@@ -290,6 +290,7 @@ names that nobody here can tell from fixed ones.
 *A copied or moved folder.* Node asks for what `fs.cp`, `cpSync` and `promises.cp` bring below
 `fs`, so the recorder lists the source itself (`copies`): each folder in it is listed and each
 file read, as if the test had done that, with a link's target only if the copy follows links.
+With a `filter` Node asks by `fs` itself, so there is no walk, and what it leaves out is no input.
 What the run made itself is left out. `openAsBlob` reads its file. What `rename` takes away is
 read and written (`moves`), so a run that puts a folder or a file back that was there before it
 has no result. With `RECORDER_VERSION` 11 the passes that an older version saved without these
