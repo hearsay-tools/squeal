@@ -40,7 +40,8 @@ pub(crate) struct Own {
     /// be in, which nothing has now either, or else the name itself. For a
     /// `missed` name it is `top`, since the names below can be new each time. For
     /// a verified file it is the folder that it lies in: the write says that this
-    /// one is there, and nothing else of it (032-1324).
+    /// one is there, and nothing else of it (032-1324). So it is for a folder with a
+    /// random name: no run can make one where that folder is missing (032-1424).
     pub input: Option<String>,
     /// A load looked for it and it was not there (032-886), so it says nothing
     /// about who writes here.
@@ -329,7 +330,12 @@ impl Listing {
                 input.push(0);
             }
             let may_stay = new || verified && matches!(entry, Entry::File(..));
-            own.push((claim, top, verified, may_stay));
+            // What stands here says nothing about another machine.
+            let around = top.as_deref().filter(|_| new && launch.there.is_none());
+            let around = around.and_then(Path::parent);
+            let around = around.filter(|dir| !dir.as_os_str().is_empty());
+            let around = around.map(Path::to_owned);
+            own.push((claim, top, verified, may_stay, around));
         }
         let mut absent = vec![];
         for (file, p) in asked {
@@ -350,7 +356,7 @@ impl Listing {
             .filter_map(|name| name.strip_prefix(b"./"))
             .collect();
         let mut files = HashMap::<_, HashMap<_, _>>::new();
-        for ((file, p, kind), top, verified, may_stay) in own {
+        for ((file, p, kind), top, verified, may_stay, around) in own {
             let missed = matches!(kind, Kind::Missed { .. });
             let mut lies_in = None;
             let (ask, again) = match kind {
@@ -372,7 +378,7 @@ impl Listing {
                     Some(folder) if part == Path::new(p) && part != top => folder.to_owned(),
                     _ => part,
                 });
-                let input = input.or(lies_in.filter(|_| verified));
+                let input = input.or(lies_in.filter(|_| verified)).or(around);
                 let input = input.map(|part| part.to_string_lossy().into_owned());
                 let asked = missed && other[&file].contains(&fold(&top));
                 let own = Own {

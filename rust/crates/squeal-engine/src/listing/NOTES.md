@@ -242,6 +242,9 @@ to be proven for that. Only of a local run that reports more than its loads.
 finds one that this run made, and a plain `mkdir` fails there. The names that the launch
 read say so, or the folder that it is in, if that one has not changed since. That the
 row reports no `mkdir` says nothing.
+The folder around the new one is then an input (`Own::input`), only as being there or not.
+Without it `mkdtemp` fails, so the pass is none for a new worktree, or after
+`git clean -fdX`. Another name in it is no change.
 
 *The run did nothing that lets the next one meet the folder.* That run does the same as
 this one until a call tells it of the folder. So each call of this run counts, and it
@@ -291,6 +294,15 @@ the second run fails.
 
 The same holds of a folder below `tmp/`, with the `stat` of the folder above it or a
 `mkdir` with a mode in place of the listing.
+It holds of a missing folder around it too: such a test keeps its pass in a worktree
+without `tmp/`, where it fails by hand, in all three.
+
+*Limits that need no left folder.* No row tells what lies in `node_modules`. A test that
+keeps the name in `node_modules/.cache`, or lists its folder through a link in
+`node_modules`, can fail in the second run, and the pass of the first stays until the next
+edit, which runs it again and tells the failure. With a left folder the line before this
+row refused that first pass. A test that keeps or lists any other file there has the same
+wrong pass in all three.
 
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for
