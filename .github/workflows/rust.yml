@@ -311,8 +311,9 @@ jobs:
           V=$(node -p "require('$P/base/bundle.json').version")
           git worktree add -q --detach $RUNNER_TEMP/line $BASE; cd $RUNNER_TEMP/line/rust
           rustup toolchain install && rustup target add "$T"
-          for n in now; do
-            git checkout -qf ${{ inputs.start }}
+          for n in ${{ inputs.only == 'starts' && 'b267 line head' || 'now' }}; do
+            case $n in b267) c=42c5c4bf2f;; line) c=de8260917c;; *) c=${{ inputs.start }};; esac
+            git checkout -qf $c
             git log --oneline -1; sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" ../package.json
             cargo build -q --locked --release --target "$T" -p squeal-cli
             [ -d $P/$n ] || cp -a $P/base $P/$n
@@ -336,6 +337,17 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
+          if [ "${{ inputs.only }}" = starts ]; then
+            PERF="stable head" timeout 7200 node probe706/starts.mjs $P $O 5 stable b267 line head || rc=1
+            echo "=== READ STARTS"; python3 -I probe706/starts-read.py $O || rc=1
+            for a in stable head; do
+              [ -f $O/$a.perf ] || continue
+              echo "=== PROFILE $a"; sudo perf report --no-inline -i $O/$a.perf --no-children -g none --sort comm,sym --stdio 2> /dev/null | grep -v '^#' | grep . | head -45 | cut -c1-180
+              echo "=== INCLUSIVE $a"; sudo perf report --no-inline -i $O/$a.perf --children -g none --sort comm,sym --stdio 2> /dev/null | grep -v '^#' | grep squeal | head -90 | cut -c1-220
+              sudo rm -f $O/$a.perf
+            done
+            exit $rc
+          fi
           if [ "${{ inputs.only }}" = felt ]; then
             r=0; for a in now stable stable now; do r=$((r+1)); echo "== $a $r $(date -u +%T)"
               FELT=1 timeout 2400 node probe706/start.mjs $a $P/$a $O/felt-$a-$r.json > $O/felt-$a-$r.txt 2>&1 || rc=1
