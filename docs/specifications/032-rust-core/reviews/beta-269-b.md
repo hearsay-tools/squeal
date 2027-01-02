@@ -10,6 +10,9 @@ Head `1b24ba4f09f25216b9cbd382683503026ec7760a`, base `1d12f53e0c415cae38bbedbb6
 | The same seeds, `lists=true`, `shadow=true` ([53277318411](https://github.com/hearsay-tools/squeal/actions/runs/53277318411)) | raw logs: 8 of 8 `HUNT CLEAN` |
 | `pnpm run build` into empty `dist` folders, each file compared with the committed one ([53277640698](https://github.com/hearsay-tools/squeal/actions/runs/53277640698), job `bundles`) | every file that the build writes is the same, byte for byte. The job is red by my own check: it also emptied `plugins/codex/dist`, which the build does not write and this range does not change |
 | 32 scenes beside the base and stable, each answer compared with the same test run by hand on a copy of the same content ([53277640698](https://github.com/hearsay-tools/squeal/actions/runs/53277640698)): Vitest 5.0.3, Vitest 4.1.10, Jest 30.2.0, node:test, Node 26.13.0 | the blocker below, on Vitest 5, Vitest 4 and Jest; note 1. node:test gives the same answers on all three versions, as its reads key nothing. In this round the scenes shared hard links of `node_modules`, so some runs on both sides got no result; no pass can come from that |
+| All scenes again with real copies of `node_modules`, and more ways to take a folder ([53279936011](https://github.com/hearsay-tools/squeal/actions/runs/53279936011)), Vitest 5 and Vitest 4: `cp -r`, tar, a child process, a thread, links, a hard link, a rename, glob, streams, a descriptor, sizes, ignored files, modules | 11 steps wrong on the head and not on the base: all are folder copies or note 1. 1423 (wide folders) and 1420 (setup file edited while tests run) are right |
+| 1401 in the same run: 70 moves and swaps of folders under a watch, three versions, both Vitests | 0 wrong passes, 0 other faults |
+| 20 edits with 8 worktrees, 3 rounds by turns on one machine ([53278601652](https://github.com/hearsay-tools/squeal/actions/runs/53278601652)) | see Cost; 20 of 20 answers right on every version |
 
 ## Blocker
 
@@ -40,3 +43,18 @@ So a repair that only ends `unshown` brings back the base. The source folder as 
 ## Notes
 
 1. A test that lists the folder around its own by a path that does not begin with the worktree, `/proc/self/cwd/out`, keeps a wrong pass on Vitest 4 and Jest; the base refuses it. No look outside the worktree is recorded. Nobody writes that in a normal test.
+2. The older gap of folder copies holds for more than `fs.cp`. A test that takes a tracked folder by `cp -r`, tar, a child process, a thread, a hard link, or a rename there and back, and then cleans up, keeps a wrong pass on the head and on the base alike. The same goes for a new file that is only seen through a link to a tracked folder.
+3. After such a test was told as failed, the failure stays when the source is put back, with no new run. By hand it passes. Same on the base.
+
+## Cost
+
+20 edits with 8 worktrees, EPYC 9V45, 4 CPUs, steal 0 %. Medians of each round.
+
+| | base | head | head / base | stable |
+| --- | --- | --- | --- | --- |
+| processor seconds of 20 edits | 14.07, 13.57, 13.85 | 13.55, 14.50, 14.88 | 1.05 | about 19.2 |
+| an edit until its answer | 0.39 s | 0.39 s | 1.00 | 0.51 s |
+| memory of all processes | 944, 956, 945 MiB | 950, 947, 936 MiB | 1.00 | about 1,790 MiB |
+| seven more worktrees | 10.6, 10.0, 10.4 s | 10.0, 10.1, 12.95 s | 0.97 | |
+
+Nothing is more than 10 % worse. One of the three head rounds took 13 s for the worktrees; the other two did not. The memory is the sum of all processes, not the daemon alone: my match for the daemon found nothing.
