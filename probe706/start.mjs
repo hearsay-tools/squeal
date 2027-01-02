@@ -283,58 +283,77 @@ const up = async (v) => {
   console.log(`\n== start ${v}: code ${begun.code} after ${(side.took / 1000).toFixed(1)} s`);
 };
 
-/** An edit that 100 test files read, until all have a result. */
+
+/** Polls until every test file that the edit queued has a result. Nothing else has one in this store. */
+async function until(from, limit) {
+  const seen = [];
+  let dropped = false;
+  while (seconds(from) < limit) {
+    const at = seconds(from);
+    const { json } = await side.status(first);
+    const c = json?.testFileCounts;
+    const p = json?.testFilesByPhase ?? {};
+    if (c) {
+      if (c.pending > 0) dropped = true;
+      seen.push({ at, current: dropped ? c.current : 0, running: p.running, queued: p.queued, pending: c.pending, stale: c.stale, open: json.unconfirmedImports ?? 0, listed: json.testFilesListed, cpu: kit.meter.seconds(), revision: json.revision });
+      if (dropped && c.current >= 95 && c.pending === 0) break;
+    }
+    await sleep(2000);
+  }
+  return seen;
+}
+
+function say(v, k, what, seen, cpu) {
+  const at = (n) => seen.find((x) => x.current >= n)?.at.toFixed(0) ?? "-";
+  const last = seen.at(-1);
+  const listing = seen.filter((x) => x.listed === false || x.open > 0).at(-1);
+  console.log(`WIDE ${v} turn ${k} | ${what} | 1: ${at(1)} s, 50: ${at(50)} s, 90: ${at(90)} s, 100: ${at(100)} s | end ${last.at.toFixed(0)} s with ${last.current} current, ${last.pending} pending, ${last.stale} stale | lists open until ${listing ? listing.at.toFixed(0) : 0} s | processor ${(last.cpu - cpu).toFixed(0)} s`);
+  let before = "";
+  const steps = [];
+  for (const x of seen) {
+    const now = `${x.current}/${x.running}/${x.queued}${x.open ? ` open ${x.open}` : ""}${x.listed === false ? " listing" : ""}`;
+    if (now !== before) steps.push(`${x.at.toFixed(0)}s ${now}`);
+    before = now;
+  }
+  console.log("    current/running/queued:", steps.join("; "));
+}
+
 async function wide(v, k) {
   await up(v);
   await listed(first);
-  const from = now();
+  await calm();
+  const write = async (broken) => {
+    put(first, MODULE, text(broken));
+    const from = now();
+    await side.toolCall("Edit", MODULE, first);
+    return from;
+  };
+  // A: break, told, repaired at once, as in the run that raised the question.
+  let cpu = kit.meter.seconds();
   const broken = await told(true);
+  let from = now();
   const repaired = await told(false);
-  const since = now();
-  const seen = [];
-  while (seconds(since) < 420) {
-    const { json } = await side.status(first, [MODULE]);
-    const c = json?.testFileCounts ?? {};
-    const p = json?.testFilesByPhase ?? {};
-    seen.push(`${seconds(since).toFixed(0)}s:${c.current}/${p.running}/${p.queued}`);
-    if (c.current > 20 && !c.pending) break;
-    await sleep(5000);
+  say(v, k, `A repaired at once (break told after ${broken} s, repair after ${repaired} s)`, await until(from, 900), cpu);
+  // B: each edit has all the time it needs.
+  for (const what of [true, false]) {
+    await calm();
+    cpu = kit.meter.seconds();
+    from = await write(what);
+    say(v, k, what ? "B break alone" : "B its repair alone", await until(from, 900), cpu);
   }
-  const at = (n) => seen.find((x) => Number(x.split(":")[1].split("/")[0]) >= n)?.split(":")[0] ?? "-";
-  console.log(`WIDE ${v} round ${k}: break told ${broken}, repair told ${repaired}, 50 current ${at(50)}, 90 current ${at(90)}, end ${seen.at(-1)}, all ${seconds(from).toFixed(0)} s`);
-  console.log("   ", seen.join(" "));
+  const logs = join(state, "logs");
+  const lines = readdirSync(logs).filter((f) => f.startsWith("daemon-")).flatMap((f) => readFileSync(join(logs, f), "utf8").split("\n"));
+  writeFileSync(`${out}.${v}-${k}.log`, lines.join("\n"));
 }
 
 setUp();
 await kit.measure(async () => {
-  const versions = process.env.ORDER.split(" ");
-  for (const v of versions) {
-    take(v);
-    const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
-    console.log(`set up ${v}`, taken.code, taken.text);
-    await up(v);
-    await listed(first);
-    await calm();
-    await stopAll();
-  }
-  // 1: no result counts for the file here. 2: it has one, then the daemon starts again.
-  for (const v of versions) {
-    take(v);
-    await up(v);
-    for (const kind of ["text", "json"]) await asks(v, 1, "first wait", KNOWN, kind);
-    await sleep(30_000);
-    for (const kind of ["text", "json"]) await asks(v, 1, "30 s later", KNOWN, kind);
-    await asks(v, 1, "a source", "src/delivery/format.ts", "text");
-    const run = await side.squeal(["retry", KNOWN], { cwd: first, ms: 150_000 });
-    console.log("run", run.code, run.text.slice(0, 500));
-    await asks(v, 1, "after retry", KNOWN, "text");
-    await stopAll();
-    await up(v);
-    for (const kind of ["json", "text"]) await asks(v, 2, "first wait, it has a result", KNOWN, kind);
-    await stopAll();
-  }
   for (const [k, v] of process.env.WIDE.split(" ").entries()) {
     take(v);
+    if (!existsSync(state)) {
+      const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
+      console.log(`set up ${v}`, taken.code, taken.text);
+    }
     await wide(v, k + 1);
     await stopAll();
   }
