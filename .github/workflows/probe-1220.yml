@@ -1,0 +1,39 @@
+name: Probe a full record without the edited files in it
+on: { push: { branches: ["probe/full-again-1397"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { round: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { run-id: 53227004844, github-token: "${{ github.token }}", pattern: "squeal-*", path: bins }
+      - run: |
+          set +e; W=$GITHUB_WORKSPACE; cp plant12.py $RUNNER_TEMP/; find bins -type f; cd $RUNNER_TEMP; export TMPDIR=$RUNNER_TEMP; lscpu | grep "Model name"
+          for b in base head; do cp $(find $W/bins -type f -path "*squeal-$b*" | head -1) s-$b; chmod +x s-$b; done
+          mkdir s; git -C $W archive squeal--v0.1.812 plugins/claude-code | tar -x -C s; printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > s-stable; chmod +x s-stable
+          H=$W/plugins/claude-code/dist/cli/squeal.mjs; f() { grep -E "start of|waits|ten edits|record names|Error|ran for|STOP"; }
+          for n in 1 2; do
+            for b in base head; do RH=$H V=full timeout 300 python3 plant12.py $RUNNER_TEMP/s-$b "$b full" 1 2>&1 | f; done
+            RH=$H V=folders timeout 300 python3 plant12.py $RUNNER_TEMP/s-head "head folders" 1 2>&1 | f
+            for b in base head; do RH=$H V=x timeout 300 python3 plant12.py $RUNNER_TEMP/s-$b "$b empty" 0 2>&1 | f; done
+            RH= V=full timeout 600 python3 plant12.py $RUNNER_TEMP/s-stable "stable full" 1 2>&1 | f
+            RH= V=x timeout 300 python3 plant12.py $RUNNER_TEMP/s-stable "stable empty" 0 2>&1 | f
+          done; true
+  steps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: git apply trace4.patch; cd rust && rustup toolchain install && cargo build --locked -q --release -p squeal-cli
+      - run: |
+          set +e; W=$GITHUB_WORKSPACE; cp plant12.py $RUNNER_TEMP/; cd $RUNNER_TEMP; export TMPDIR=$RUNNER_TEMP RH=$W/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"; S=$W/rust/target/release/squeal
+          export ONE=1; V=full timeout 300 python3 plant12.py $S "full one" 1 2>&1 | cut -c1-900; V=x timeout 300 python3 plant12.py $S "empty one" 0 2>&1 | cut -c1-900; true
