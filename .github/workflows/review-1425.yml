@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c, f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed]
+        sha: [1d12f53e0c415cae38bbedbb648e54ade37375d2]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
