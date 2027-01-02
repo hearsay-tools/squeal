@@ -1,0 +1,80 @@
+name: Probe 1394 focus2
+on: {push: {branches: ['probe/1394-focus2']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0', GH_TOKEN: '${{ github.token }}', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, STAMP: 42c5c4bf2f27b14638229819ff1e3c0a6238b37d, HEAD94: 444776937159338ea439dc39c24819dfb61cdd65}
+jobs:
+  tests:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {what: focus on 26, node: dev, part: focus, at: 2d98d3e1649e208b9abcf7242dcc7fc30ceada45}
+          - {what: focus on 22, node: floor, part: focus, at: 2d98d3e1649e208b9abcf7242dcc7fc30ceada45}
+          - {what: scenes on 26, node: dev, part: scenes, at: 2d98d3e1649e208b9abcf7242dcc7fc30ceada45}
+          - {what: scenes on 22, node: floor, part: scenes, at: 2d98d3e1649e208b9abcf7242dcc7fc30ceada45}
+          - {what: checks, node: dev, part: checks, at: 2d98d3e1649e208b9abcf7242dcc7fc30ceada45}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.at }}', fetch-depth: 2}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0', cache: pnpm}
+      - run: pnpm install --frozen-lockfile && echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: "0.12.2", enable-cache: true}
+      - run: uv python install 3.10 3.13
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; rustup toolchain install
+          dev=$(command -v node)
+          if [ ${{ matrix.node }} = dev ]; then p=$dev q=$FLOOR_NODE; else p=$FLOOR_NODE q=$dev; fi
+          echo "SQUEAL_NODE=$p" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$q" >> "$GITHUB_ENV"; "$p" --version
+          cargo build --locked -p squeal-cli
+      - name: Focused tests
+        if: matrix.part == 'focus'
+        working-directory: rust
+        run: |
+          set -uo pipefail
+          cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          all=0
+          for t in busy_folder:: git_fails:: moving_folder:: listings:: own_writes:: rests; do
+            for n in 1 2 3; do [ $n -gt 1 ] && [ $t != busy_folder:: ] && [ $t != moving_folder:: ] && continue
+              (cd crates/squeal-engine && "$program" $t --include-ignored --test-threads=2) > "$RUNNER_TEMP/said" 2>&1 || { all=1; grep -E "FAILED|panicked" -A4 "$RUNNER_TEMP/said" | cut -c1-2000 | head -40; }
+              echo "FOCUS $t $(grep 'test result' "$RUNNER_TEMP/said")"
+            done
+          done
+          PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked -p squeal-cli --test cli -- rests:: --ignored --test-threads=1 > "$RUNNER_TEMP/said" 2>&1 || { all=1; grep -E "FAILED|panicked|^error" -A4 "$RUNNER_TEMP/said" | head -40; }
+          echo "FOCUS cli rests $(grep 'test result' "$RUNNER_TEMP/said" | tail -1)"
+          exit $all
+      - name: The scenes of the second review many times
+        if: matrix.part == 'scenes'
+        working-directory: rust
+        run: |
+          set -uo pipefail; red=0
+          cargo test --locked -p squeal-cli --test cli --no-run
+          for n in $(seq 8); do
+            PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked -p squeal-cli --test cli -- rests::folder --ignored --nocapture --test-threads=2 > "$RUNNER_TEMP/said" 2>&1 || { red=$((red+1)); grep -E "FAILED|panicked" -A8 "$RUNNER_TEMP/said" | cut -c1-900 | head -40; }
+            grep -E "^\[|Some\(" "$RUNNER_TEMP/said" | grep -oE '\[.*' | cut -c1-120
+          done; echo "SCENES red $red of 8"; [ $red = 0 ]
+      - name: Checks
+        if: matrix.part == 'checks'
+        working-directory: rust
+        run: |
+          set -o pipefail
+          cargo fmt --all --check; cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tail -5
+          cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings 2>&1 | tail -5
+          cargo test --locked --no-fail-fast -p squeal-watch -p squeal-engine 2>&1 | grep -E "test result|FAILED|panicked"
