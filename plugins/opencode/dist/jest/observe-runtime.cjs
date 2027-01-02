@@ -433,7 +433,16 @@ const transformHook = (holder, original) =>
     if (typeof filename === "string" && fs.existsSync(filename)) {
       add(readsMap(), holder.testPath, filename);
     }
-    return paused(holder.testPath, () => original.call(this, filename, ...rest));
+    const from = Date.now();
+    const done = () => (globalThis[Symbol.for("squeal.transformSpans")] ??= []).push([from, Date.now()]);
+    let result;
+    try {
+      result = paused(holder.testPath, () => original.call(this, filename, ...rest));
+      return result;
+    } finally {
+      if (typeof result?.then === "function") result.then(done, done);
+      else done();
+    }
   };
 
 /** A resolution: run with the mark paused. */
@@ -507,6 +516,7 @@ class SquealObservingRuntime extends Runtime {
     this.__squealPrevious = currentMark();
     if (observing) {
       globalThis[STARTED] = Date.now();
+      globalThis[Symbol.for("squeal.transformSpans")] = [];
       setMark(testPath);
       onSetupFailure(args[CONFIG_ARG], () => this.__squealEnded());
     }

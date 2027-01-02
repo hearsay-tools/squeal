@@ -463,9 +463,10 @@ function install(settings) {
   const isTimed = (abs) => {
     current();
     const start = globalThis[STARTED] ?? since;
+    const spans = globalThis[Symbol.for("squeal.transformSpans")] ?? [];
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time > start && time <= now() && time % 1000 !== 0) return true;
+        if (time > start && time <= now() && time % 1000 !== 0 && !spans.some(([from, to]) => time >= from && time <= to)) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
