@@ -1,4 +1,4 @@
-name: Review 1425 scenes
+name: Review 1425 timeout
 on:
   push:
     branches: [probe/review-1425-scenes]
@@ -10,32 +10,54 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
 jobs:
-  scenes:
+  timeout:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, path: probe}
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, path: line, ref: f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed}
+        with: {persist-credentials: false, path: stable, ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe}
       - uses: actions/checkout@v4
         with: {persist-credentials: false, path: checked, ref: e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: checked/package.json}
       - uses: actions/setup-node@v4
         with: {node-version-file: checked/.node-version}
-      - name: Build both
+      - name: Install
         run: |
           (cd checked && pnpm install --frozen-lockfile)
-          for tree in line checked; do
-            (cd $tree/rust && git rev-parse HEAD && rustup toolchain install && cargo build --locked -p squeal-cli && git status --short)
-          done
           mkdir -m700 "$RUNNER_TEMP/r"
           echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
-      - name: Scenes
+      - name: Probe
+        run: |
+          sed '/^if MODE !=/,$d' probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py > "$TMPDIR/test.py"
+          cat >> "$TMPDIR/test.py" <<'PY'
+          p = Project(BASE, True)
+          try:
+              p.seed()
+              print('seeded')
+              p.switch(False, 'stuck')
+              print('runner in resolve')
+              print(p.run('status'))
+              for ms in [2500, 0, 1, 5, 10, 12, 14, 16, 18, 20, 22, 25, 30, 250]:
+                  r, elapsed = p.run('status','--wait',str(ms),'--json')
+                  d = json.loads(r.stdout)
+                  print(ms, r.returncode, elapsed, d.get('unconfirmedImports'), d.get('wait'), r.stderr.strip()[:400])
+              print(p.run('status','--wait','1'))
+              print(p.run('status','--wait','250',TEST))
+          finally:
+              print(p.run('stop'))
+          PY
+      - name: Stable
         working-directory: checked
-        run: python3 -u ../probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py "$GITHUB_WORKSPACE/line/rust/target/debug/squeal" "$PWD/rust/target/debug/squeal" scenes
-      - name: Pairs
+        run: |
+          CLI="$GITHUB_WORKSPACE/stable/plugins/claude-code/dist/cli/squeal.mjs"
+          "$CLI" --version
+          python3 -u "$TMPDIR/test.py" "$CLI" stable
+      - name: Merge
         if: always()
         working-directory: checked
-        run: python3 -u ../probe/docs/specifications/032-rust-core/research/probes/row-1425/waits.py "$GITHUB_WORKSPACE/line/rust/target/debug/squeal" "$PWD/rust/target/debug/squeal" measure
+        run: |
+          (cd rust && git rev-parse HEAD && rustup toolchain install && cargo build --locked -p squeal-cli && git status --short)
+          python3 -u "$TMPDIR/test.py" "$PWD/rust/target/debug/squeal" merge
