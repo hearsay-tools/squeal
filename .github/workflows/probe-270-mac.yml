@@ -1,0 +1,56 @@
+name: Probe 270 mac projects
+on: {push: {branches: ['probe/270-mac-projects']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [line1, line2, old1, old2]
+        part: [projects]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          case ${{ matrix.what }} in
+            line*) git checkout -q --detach 1b24ba4f09f25216b9cbd382683503026ec7760a;;
+            old*) git checkout -q --detach 1d12f53e0c415cae38bbedbb648e54ade37375d2;;
+          esac
+          git rev-parse HEAD; git status --short
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        working-directory: rust
+        shell: bash
+        run: |
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          c="-p squeal-cli --test cli"; t=status_wait::readers::projects::two_projects_are_told_apart; n=40; w=1
+          cargo test --locked $c --no-run
+          red=0; done=0; sysctl -n machdep.cpu.brand_string hw.ncpu; end=$((SECONDS+1800))
+          for i in $(seq $n); do [ $SECONDS -lt $end ] || break
+            done=$((done+1))
+            cargo test --locked $c -- $t --include-ignored --test-threads=$w > "$RUNNER_TEMP/said" 2>&1 || { red=$((red+1)); grep -E "FAILED|panicked|No verdict|assertion" -A3 "$RUNNER_TEMP/said" | cut -c1-2500 | head -20; }
+            grep "test result" "$RUNNER_TEMP/said"
+          done; echo "MANY ${{ matrix.what }} red $red of $done"
