@@ -10,6 +10,13 @@ impl Listing {
         (folder.hidden, folder.checked) = (true, u64::MAX);
         self.restless.0.insert(dir, folder);
     }
+    /// One that was last found as it is now.
+    pub(in crate::listing) fn hide_still(&mut self, name: &str, dir: Directory, now: u64) {
+        let mut folder = Folder::new(now);
+        folder.hidden = true;
+        folder.seen = now_read(&Root::open(&self.repo.root).unwrap(), name).unwrap();
+        self.restless.0.insert(dir, folder);
+    }
 }
 
 const QUICK: u64 = PATIENCE_MS;

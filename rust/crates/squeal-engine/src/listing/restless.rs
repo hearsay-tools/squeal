@@ -82,12 +82,18 @@ struct Folder {
 pub(super) struct Found {
     dir: Directory,
     read: Option<Read>,
+    /// The look listed a hidden one again. At its end the folder can have stood still
+    /// for long enough though it had not when the look came there.
+    again: bool,
 }
 
 impl Found {
     pub fn new(dir: Directory, read: Read) -> Self {
-        let read = Some(read);
-        Self { dir, read }
+        Self {
+            dir,
+            read: Some(read),
+            again: false,
+        }
     }
 }
 
@@ -188,9 +194,10 @@ impl Restless {
         now: Option<u64>,
     ) -> io::Result<(Read, Found)> {
         let read = now_read(root, name)?;
-        let free = now.is_some_and(|now| self.0[&dir].still(read.as_ref(), now));
-        let shown = read.clone().filter(|_| free);
-        Ok((shown.unwrap_or_else(Read::unlisted), Found { dir, read }))
+        let again = now.is_some_and(|now| self.0[&dir].still(read.as_ref(), now));
+        let shown = read.clone().filter(|_| again);
+        let found = Found { dir, read, again };
+        Ok((shown.unwrap_or_else(Read::unlisted), found))
     }
 }
 
@@ -221,12 +228,12 @@ impl Listing {
         (patience, lost, cut): (u64, u64, bool),
         mut own: impl FnMut(&Path) -> bool,
     ) {
-        let frees = std::mem::take(&mut self.frees);
+        self.frees = false;
         let folders = &mut self.restless.0;
         folders.values_mut().for_each(|f| f.news = false);
-        for Found { dir, read } in std::mem::take(&mut pass.observed.found) {
+        for Found { dir, read, again } in std::mem::take(&mut pass.observed.found) {
             let folder = folders.entry(dir).or_insert_with(|| Folder::new(now));
-            if folder.hidden && frees && folder.still(read.as_ref(), now) {
+            if again {
                 folder.free(now);
             }
             // A look that was not accepted finds the same move again.

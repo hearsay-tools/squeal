@@ -1,6 +1,11 @@
 //! Watch updates take effect at stage, not writer ack. A discarded comparison
 //! can change the subscription, so never infer it from accepted listing rules.
+use super::inspect::NOFOLLOW;
 use super::*;
+use rustix::{
+    fs::{FileType, statat},
+    io::Errno,
+};
 use std::path::PathBuf;
 
 pub(super) struct Synced {
@@ -34,31 +39,40 @@ pub(crate) fn repeats(hints: &Hints, e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::WouldBlock && !hints.reconcile && hints.lost.is_none()
 }
 
-/// So many ignored folders may come in hidden ones before the watch is told.
-const MORE: usize = 64;
-
 impl Synced {
-    /// 032-1394. Ignored folders come and go in a folder that moves all the time.
-    /// To tell the watch of each would end it each time. It may tell too much
-    /// without that, and never too little: git lists nothing in what it leaves out.
-    fn excludes(
-        &self,
-        listing: &Listing,
-        ledger: &Ledger,
+    /// 032-1394. What git ignores comes and goes in a folder that moves all the time.
+    /// Another watch for each would end it each time, so the live one gets these rules.
+    /// False: only another will do. Git names nothing in a folder that is there and no
+    /// longer ignored before a file comes that it lists, and no watch is on it.
+    pub(super) fn follow(
+        &mut self,
+        watch: &mut Watch,
+        root: &Root,
         now: &BTreeSet<PathBuf>,
-        members: &[PathId],
-    ) -> bool {
-        let hidden = |dir: &&PathBuf| listing.is_hidden_in(ledger, dir);
-        let listed = |dirs: &[&PathBuf]| {
-            let mut names = members.iter().filter_map(|&id| ledger.paths().resolve(id));
-            !dirs.is_empty() && names.any(|name| dirs.iter().any(|dir| path(name).starts_with(dir)))
-        };
+    ) -> io::Result<bool> {
+        if self.excluded == *now {
+            return Ok(true);
+        }
         let left: Vec<_> = self.excluded.difference(now).collect();
-        self.excluded == *now
-            || now.difference(&self.excluded).take(MORE + 1).count() <= MORE
-                && now.difference(&self.excluded).all(|dir| hidden(&dir))
-                && left.iter().all(hidden)
-                && !listed(&left)
+        let stays = |name: &PathBuf| {
+            let below = name.ancestors().skip(1).any(|dir| now.contains(dir));
+            let folder = || match statat(&root.fd, name, NOFOLLOW) {
+                Ok(stat) => FileType::from_raw_mode(stat.st_mode).is_dir(),
+                Err(e) => !matches!(e, Errno::NOENT | Errno::NOTDIR),
+            };
+            !below && folder()
+        };
+        if left.iter().any(|name| stays(name)) {
+            return Ok(false);
+        }
+        for name in now.difference(&self.excluded) {
+            watch.exclude(name, true)?;
+        }
+        for name in left {
+            watch.exclude(name, false)?;
+        }
+        self.excluded.clone_from(now);
+        Ok(true)
     }
     pub(super) fn new(
         listing: &Listing,
@@ -81,14 +95,14 @@ impl Synced {
         listing: &Listing,
         ledger: &Ledger,
         excluded: &BTreeSet<PathBuf>,
-        members: &[PathId],
         rules: &Rules,
         listed: &BTreeSet<PathId>,
     ) -> bool {
         // Changing extras always replaces registration, even on a revert.
         Arc::ptr_eq(&self.registration, &listing.registration)
             && Arc::ptr_eq(&self.owner, ledger.owner())
-            && self.excludes(listing, ledger, excluded, members)
+            && (self.excluded.symmetric_difference(excluded))
+                .all(|name| listing.is_hidden_in(ledger, name))
             && self.links == rules.links
             && self.folders == rules.folders
             && self.listed == *listed

@@ -222,6 +222,20 @@ impl Tree {
         assert!(differ.is_empty(), "{differ:?} missed after {what}");
         // The look may have asked for another because the watch changed.
         self.follow();
+        let git = Status::read(&self.listing.repo.tree().unwrap()).unwrap();
+        let synced = self.listing.synced.as_ref().unwrap();
+        assert_eq!(synced.excluded, git.excluded, "left out after {what}");
+        for name in git.excluded.iter().map(PathBuf::as_path) {
+            assert!(!self.watch.covers(&name.join("any")), "{name:?} {what}");
+        }
+        for name in FOLDERS.map(Path::new) {
+            let out = name.ancestors().any(|dir| git.excluded.contains(dir));
+            assert_eq!(
+                self.watch.covers(&name.join("any")),
+                !out,
+                "{name:?} {what}"
+            );
+        }
     }
 }
 
@@ -271,7 +285,12 @@ fn rounds(name: &str, mut seed: u64, hidden: &[&str]) -> io::Result<()> {
             }
         };
         let asks = format!("mkdir -p {here}; printf %0{}d 0 > {here}/later", 90 + round);
-        let first = [change(), change(), asks].join("\n");
+        let ignores = match round % 6 {
+            2 => "printf 'out/\n*.tmp\n*.dir/\n' > .gitignore",
+            5 => "printf 'f/\nlater\nx/\nd/\n' > .gitignore",
+            _ => "",
+        };
+        let first = [&change(), ignores, &change(), &asks].join("\n");
         // The first is one that a look notices: a name comes there.
         let mut during = vec![format!("{}\ntouch {here}/{round}", change())];
         during.extend((0..round % 5).map(|_| change()));
@@ -345,18 +364,136 @@ fn what_git_no_longer_ignores_is_told_in_a_hidden_folder() -> io::Result<()> {
         paths.iter().any(|path| path == Path::new(name))
     };
     assert!(!told(&mut tree, "a/out.dir/file"));
-    let full = |tree: &Tree| tree.listing.synced.as_ref().unwrap().excluded.clone();
-    let before = full(&tree);
     sh(
         &root,
-        "rmdir a/old.dir; mkdir a/new.dir; touch a/new.dir/file",
+        "sleep 0.012; rmdir a/old.dir; mkdir a/new.dir; touch a/new.dir/file",
     );
-    tree.follow();
-    assert_eq!(full(&tree), before);
+    let hints = tree.hints().unwrap();
+    assert!(!hints.reconcile, "{hints:?}");
+    let (ledger, watch) = (&mut tree.ledger, &mut tree.watch);
+    let pass = (tree.listing).stage_attached(ledger, watch, &hints, tree.now, wall())?;
+    tree.listing.accept(ledger, pass)?;
+    // The watch goes on, so it asks for no look at everything.
+    let asks = tree.hints().is_some_and(|hints| hints.reconcile);
+    assert!(!asks && !told(&mut tree, "a/new.dir/file"));
     sh(&root, "printf 'out/\n*.tmp\n' > .gitignore");
     tree.follow();
-    assert_ne!(full(&tree), before);
     assert!(told(&mut tree, "a/out.dir/file"));
     tree.check("another list of ignored files");
+    Ok(())
+}
+
+/// Git names nothing below a folder that holds only ignored files, or that is not
+/// there. So nobody but the watch tells of the first file that it does not ignore.
+#[test]
+fn the_first_file_that_git_lists_in_a_hidden_folder_is_told() -> io::Result<()> {
+    let mut missed = vec![];
+    let keeps = "printf 'out/\n*.tmp\n' > .gitignore";
+    let back = "mkdir -p a/b/out.dir";
+    // What is ignored at first, how that ends, and what comes before the file.
+    for (n, (ignored, ends, then)) in [
+        ("", keeps, ""),
+        // Another list of git says so.
+        (
+            "echo '*.dir/' > a/.gitignore; echo > .gitignore",
+            "echo '*.tmp' > a/.gitignore",
+            "",
+        ),
+        (
+            "echo '*.dir/' > .git/info/exclude; echo '*.tmp' > .gitignore",
+            "echo > .git/info/exclude; touch a/x/other",
+            "",
+        ),
+        (
+            "echo '*.dir/' > ../global; git config core.excludesFile $PWD/../global; echo '*.tmp' > .gitignore",
+            "echo > ../global; touch a/x/other",
+            "",
+        ),
+        // The folder is away meanwhile.
+        ("", "rm -r a/b/out.dir; touch a/b/o", &format!("{keeps};{back}")),
+        ("", &format!("rm -r a/b/out.dir; {keeps}"), back),
+        ("", &format!("mv a/b/out.dir aside; {keeps}"), "mv aside a/b/out.dir"),
+        ("", "mv a/b/out.dir a/b/plain; mkdir a/b/out.dir; touch a/b/o", "rmdir a/b/out.dir; mv a/b/plain a/b/out.dir; echo > .gitignore"),
+        // One above it is ignored first.
+        ("", "echo b/ >> .gitignore; touch a/o", &format!("{keeps};{back}")),
+        // Another branch.
+        (
+            "git add .gitignore; git commit -qm 1; git checkout -qb other; echo '*.tmp' > .gitignore; git commit -qam 2; git checkout -q -",
+            "git checkout -q other",
+            "",
+        ),
+        // A repository of its own.
+        ("echo '*.tmp' > .gitignore; git init -q a/b/out.dir", "rm -r a/b/out.dir/.git; touch a/x/other", ""),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut tree = Tree::new(&format!("first-file-{n}"))?;
+        let root = tree.dir.join("repo");
+        let sh = |script: &str| sh(&root, &format!("sleep 0.012; {script}; sleep 0.012"));
+        sh("git config user.name a; git config user.email a@b.c");
+        sh(ignored);
+        sh("mkdir -p a/b/out.dir; touch a/b/out.dir/first.tmp");
+        tree.follow();
+        let dir = tree.ledger.intern(b"a")?;
+        if std::env::var_os("CONTROL").is_none() { tree.listing.hide(Some(dir)); } else { let _ = dir; }
+        tree.watch.request_reconcile();
+        tree.follow();
+        let out = |tree: &Tree| {
+            let synced = tree.listing.synced.as_ref().unwrap();
+            synced.excluded.contains(Path::new("a/b/out.dir"))
+        };
+        assert!(out(&tree), "{n} {:?}", tree.listing.synced.as_ref().unwrap().excluded);
+        sh(ends);
+        tree.follow();
+        if !then.is_empty() {
+            sh(then);
+            tree.follow();
+        }
+        sh("echo x > a/b/out.dir/new.test.js");
+        let hints = tree.hints();
+        let name = Path::new("a/b/out.dir/new.test.js");
+        let told = hints.as_ref().is_some_and(|h| h.reconcile || h.paths.iter().any(|p| p == name));
+        if !told {
+            missed.push(format!("{n} {ends}; {then}: {hints:?}"));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+    Ok(())
+}
+
+/// A look takes its time. One that began too soon to list the folder did not list it,
+/// though it stands still for long enough at the end.
+#[test]
+fn a_look_lists_a_folder_again_or_leaves_it_hidden() -> io::Result<()> {
+    for (began, lists) in [(1_180, false), (1_200, true)] {
+        let mut tree = Tree::new(&format!("straddles-{began}"))?;
+        let dir = Some(tree.ledger.intern(b"a")?);
+        tree.listing.hide_still("a", dir, 1_000);
+        tree.watch.request_reconcile();
+        tree.follow();
+        tree.listing.set_frees(true);
+        let none = Hints {
+            paths: vec![],
+            reconcile: false,
+            lost: None,
+        };
+        let (ledger, watch) = (&mut tree.ledger, &mut tree.watch);
+        let mut pass = tree
+            .listing
+            .stage_attached(ledger, watch, &none, began, wall())?;
+        let moves = (0, 0, false);
+        tree.listing
+            .note_moves(ledger, &mut pass, 1_245, moves, |_| false);
+        tree.listing.accept(ledger, pass)?;
+        let listed = tree.listing.views[&dir]
+            .as_ref()
+            .is_some_and(|read| read.listed());
+        assert_eq!(
+            (listed, tree.listing.restless.hides(dir)),
+            (lists, !lists),
+            "{began}"
+        );
+    }
     Ok(())
 }
