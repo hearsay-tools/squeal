@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::{beside, disturb, groups, lists, machine};
+use super::{beside, disturb, first, groups, lists, machine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -103,6 +103,9 @@ pub fn create(root: &Path) {
     put(root, "near.test.mjs", &test(import));
     if beside::asked() {
         beside::create(root);
+    }
+    if first::asked() {
+        first::create(root);
     }
     ignored(root);
 }
