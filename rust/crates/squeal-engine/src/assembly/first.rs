@@ -330,7 +330,13 @@ impl WorktreeEngine {
         let changed = |p: &PathId| {
             (self.changed.contains(p) || self.first.changed.contains(p)) && !late.contains(p)
         };
-        let open = self.first.is_open(&self.scheduler);
+        let mut open = self.first.is_open(&self.scheduler);
+        // A run that ended well counts as open up to its judgement, but these had
+        // their turn. The next ones take their places.
+        let ended = self.flights.iter().filter(|f| f.ended_well());
+        for id in ended.flat_map(|f| &f.tier.files) {
+            open.remove(id);
+        }
         let ids = self.affected.iter().chain(&self.first.affected);
         let ids: HashSet<_> = ids.chain(&open).copied().collect();
         let mut read: Vec<_> = ids
