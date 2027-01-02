@@ -44,6 +44,7 @@ mod machine;
 mod steps;
 mod walks;
 mod world;
+mod writes;
 
 type Keys = BTreeMap<String, String>;
 type Observed = Vec<(String, String)>;
@@ -103,7 +104,15 @@ impl Hunt {
                 h.machine.clone(),
             ));
             let files = world::truth(root).len();
-            assert!(h.trees[i].settle(files), "HUNT no start");
+            let settled = h.trees[i].settle(files);
+            let engine = h.trees[i].engine();
+            let open = engine.status().files.into_iter().filter(|f| !f.current);
+            let open: Vec<_> = open.map(|f| f.file.path).collect();
+            let failed = engine.failed_runners();
+            assert!(
+                settled,
+                "HUNT no start: {files} files, open {open:?}, {failed:?}"
+            );
             let pin = h.agent(&h.trees[i].id);
             h.agents.push(pin);
         }
@@ -433,6 +442,7 @@ fn random_steps() {
     let all = STEPS.iter().chain(extra::STEPS);
     let all = all.chain(groups::asked().then_some(groups::STEP));
     let all = all.chain(first::asked().then_some(first::STEP));
+    let all = all.chain(first::asked().then_some(writes::STEP));
     let all = all.chain(lists::asked().then_some(lists::STEP));
     let steps: Vec<&Step> = all.filter(named).collect();
     assert!(!steps.is_empty(), "no step is named {only}");
@@ -474,6 +484,11 @@ fn random_steps() {
     assert!(
         !lists::asked() || lists::were_shared(&h.repo),
         "HUNT shared no list"
+    );
+    // Without one the hunt says nothing of the order of an edit's tests.
+    assert!(
+        settled("step burst") < 3 || settled("first parts") > 0,
+        "HUNT had no first part"
     );
     eprintln!("HUNT CLEAN seed {seed}, {count} steps: {:#?}", h.counts);
     assert!(
