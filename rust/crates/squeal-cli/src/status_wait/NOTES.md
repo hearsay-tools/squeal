@@ -34,7 +34,8 @@ are of the whole worktree, so beside many tests each result of another file move
 them. `own_proof.rs` (032-1395) then proves the named test files alone: the daemon
 compares the tree with the disk and says key and verdict of each, and the store's
 rows, holds and revision are read once more. It asks only if nothing else is in
-the way, not twice about the same rows, and for 500 ms in all. Sources and folders have no such proof: their set would need one too.
+the way, not twice about the same rows, and in rounds of 500 ms with a pause of three
+rounds after each. A round that one comparison fills is twice as long the next time. Sources and folders have no such proof: their set would need one too.
 `selection` uses exact
 project/path pairs, and `walks` reads the frozen closures and compressed walks
 when the daemon cannot name a source's readers unambiguously. The daemon names
