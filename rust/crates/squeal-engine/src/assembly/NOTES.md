@@ -796,12 +796,18 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   writes all the time would hold up the listing and the edits of others.
 - **A folder that moves between the looks** (032-1394). These looks succeed, but
   each ends the listing under way, and a run is judged by a look that finds
-  nothing moved. After three moves in a row the folder is hidden (`restless.rs`
-  here and in `listing/`): `unlisted` in each look, until it was still for a
-  while. What a test writes where it lists does not hide it, so note each run that
+  nothing moved. After three in a row that each held somebody up (a listing, the
+  end of a run, an edit), or twelve that did not, the folder is hidden
+  (`restless.rs` here and in `listing/`): `unlisted` in each look, until it was
+  still for a while. What a test writes where it lists does not hide it, so note each run that
   was open since the last look, also one that began and ended between two.
   A folder is listed again only when no listing and no judgement is under way.
   Its readers had no key meanwhile, which also ends the rest of their refused runs.
+  So a rest must not hide who writes there: a move during the test's own run counts
+  as its own, and no event tells of a name that git ignores. While a test rests its
+  folders are looked at (`listing/restless/rests.rs`), and what moves then hides them.
+  A request waits for the release (`FolderWait`), but only for as long as the writing
+  can have ended before it came: a program that goes on must not hold it.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

@@ -302,6 +302,21 @@ fn the_end_ends_a_rest(folder: &str) {
     bed.e.shutdown().unwrap();
 }
 
+/// Each look for an edit finds the folder moved. Else its test would go on to
+/// run beside the edits, and one that cut it would let it wait for 20 s after the
+/// last of them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn edits_hide_a_folder_that_moves() {
+    let mut bed = Bed::new(false, false);
+    let writer = Writer::new(&bed.t);
+    bed.edits(3, 15);
+    bed.until("the folder is hidden", 2, Bed::hides);
+    drop(writer);
+    bed.until("its turn", 30, |b| b.now("a.test.mjs") == PASS);
+    bed.e.shutdown().unwrap();
+}
+
 /// 032-1318: what it says is told, however often it writes there.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
