@@ -52,3 +52,79 @@ def soak():
   a.hook(r,s,'user-prompt-submit'); assert p.wait(4)==0 and not p.stderr.read()
  print('released',stats(pid));a.stop()
 if __name__=='__main__' and sys.argv[1]=='soak':soak()
+
+def turn(a,r,s):
+ wt=hashlib.sha256(str(r).encode()).hexdigest()[:16]
+ with sqlite3.connect(a.db) as c:
+  rows=c.execute("select value from meta where key like 'turn:%' and key like ?",('%'+wt+'%',)).fetchall()
+  return next((json.loads(v).get(s+'\nmain') for v, in rows),None)
+def gate(a,r,label,method='edit'):
+ path=a.d/label; sock=socket.socket(socket.AF_UNIX);sock.bind(str(path));sock.listen(8);sock.settimeout(20)
+ body=f"""import test from 'node:test';import net from 'node:net';
+test('gated',async()=>{{await new Promise((ok,fail)=>net.connect('{path}').on('end',ok).on('error',fail).resume());throw Error('{label}')}});"""
+ (a.d/'next').write_text(body);(a.d/'next').replace(r/'x.test.mjs')
+ try: peer,_=sock.accept()
+ except Exception:
+  print('gate failed',a.v,method,a.cli(r,'status','--full').stdout[-1200:]);raise
+ sock.settimeout(0.25)
+ def repeat():
+  while True:
+   try: conn,_=sock.accept();conn.close()
+   except TimeoutError:continue
+   except OSError:return
+ threading.Thread(target=repeat,daemon=True).start()
+ return peer,sock
+
+def triggered(a,r,s,label,method,ver=None,more=None):
+ a.hook(r,s,'user-prompt-submit'); peer,sock=gate(a,r,label,method);a.hook(r,s,'post-tool-batch')
+ if method in ('stable-stop','late','empty','external'):
+  p=a.hook(r,s,'waiter','Stop' if method=='late' else 'UserPromptSubmit',ver,more,12000)
+  time.sleep(0.85)
+  if method=='stable-stop':
+   print('stable before',turn(a,r,s));print('TS Stop',a.hook(r,s,'stop',ver='stable')[:200]);print('stable after',turn(a,r,s))
+  elif method=='external':
+   wt=hashlib.sha256(str(r).encode()).hexdigest()[:16]
+   with sqlite3.connect(a.db) as c:
+    key=c.execute("select key from test_file_keys where worktree_id=? and path='x.test.mjs'",(wt,)).fetchone()[0]
+    k,v=c.execute("select key,value from meta where key like 'turn:%' and key like ?",('%'+wt+'%',)).fetchone(); row=json.loads(v);row[s+'\nmain']=dict(turn='idle',testFiles=['app\0x.test.mjs'],newTestFiles=False,keys={'app\0x.test.mjs':key});c.execute('update meta set value=? where key=?',(json.dumps(row),k))
+  elif method=='empty':assert not a.hook(r,s,'stop')
+ else:
+  assert not a.hook(r,s,'stop'); p=a.hook(r,s,'waiter','Stop',ver,more,12000);time.sleep(0.50)
+ if method in ['kill','restart']:
+  if method=='kill':os.kill(int(a.daemon().name),signal.SIGKILL);time.sleep(.35)
+  else:a.cli(r,'stop')
+  a.cli(r,'start')
+ state=turn(a,r,s); wchan=Path(f'/proc/{p.pid}/wchan'); channel=wchan.read_text() if wchan.exists() else 'exited'
+ t=now();peer.close()
+ try:rc=p.wait(14)
+ except sp.TimeoutExpired:p.terminate();rc=p.wait(4)
+ ms=round((now()-t)*1000);err=p.stderr.read();out=p.stdout.read();sock.close()
+ after=a.hook(r,s,'post-tool-batch');ok=rc==2 and label in err and not out and label not in after
+ print('RESULT',a.v,len(a.roots),label,method,ver,channel,rc,ms,'ok' if ok else 'MISS', 'duplicate' if label in after and label in err else '', '' if ok else (state,err[:360],out[:140],after[:300]))
+ return ms if ok else None
+
+def mixed():
+ for i,(daemon,hook,method) in enumerate([('base','base','stable-stop'),('head','head','stable-stop'),('base','base','external'),('head','head','external'),('head','stable','normal'),('compat','old','empty'),('old','compat','empty'),('head','old','normal'),('old','head','normal')]):
+  a=Scene(daemon,1);r=a.roots[0];s='session';a.open(r,s);time.sleep(1)
+  try:triggered(a,r,s,'mixed'+str(i),method,hook)
+  finally:a.stop()
+
+def pair(n,methods):
+ scenes={v:Scene(v,n) for v in ['base','head']}; sessions={}; counts=collections.defaultdict(list)
+ for v,a in scenes.items():
+  for i,r in enumerate(a.roots):
+   s=f'session{i}';a.open(r,s);a.hook(r,s,'stop');sessions[v,i]=a.hook(r,s,'waiter','Stop')
+ for method in methods:
+  for j in range(20):
+   for v,a in scenes.items():
+    i=j%n;r=a.roots[i];s=f'session{i}';a.hook(r,s,'user-prompt-submit');p=sessions[v,i];assert p.wait(4)==0,(p.returncode,p.stderr.read())
+    val=triggered(a,r,s,method+str(j),method);counts[v,method].append(val);a.hook(r,s,'stop');sessions[v,i]=a.hook(r,s,'waiter','Stop')
+  for v in scenes:
+   sample=counts[v,method];good=[t for t in sample if t];print('SUMMARY',v,n,method,len(good),statistics.median(good) if good else None,max(good,default=None),sample)
+ for v,a in scenes.items():
+  for i,r in enumerate(a.roots):a.hook(r,f'session{i}','user-prompt-submit');assert sessions[v,i].wait(4)==0
+  a.stop()
+if __name__=='__main__':
+ m=sys.argv[1]
+ if m=='mixed':mixed()
+ if m.startswith('pair'):pair(int(m.split('-')[1]),m.split('-')[2:])
