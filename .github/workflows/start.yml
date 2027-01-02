@@ -1,5 +1,5 @@
 name: Probe 1413 start
-on: {push: {branches: ['probe/1413-same*']}}
+on: {push: {branches: ['probe/1413-early*']}}
 permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
@@ -11,7 +11,7 @@ jobs:
   start:
     name: Where the time of a start with new worktrees goes
     runs-on: ubuntu-24.04
-    strategy: {fail-fast: false, max-parallel: 3, matrix: {round: [1, 2, 3, 4]}}
+    strategy: {fail-fast: false, max-parallel: 3, matrix: {round: [1]}}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -44,11 +44,9 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
-          r=${{ matrix.round }}
-          case $r in 2|4) export ORDER="270 268 268 270 270 268 268 270";; *) export ORDER="268 270 270 268 268 270 270 268";; esac
-          export VERSIONS=$RUNNER_TEMP/betas STORES=$RUNNER_TEMP/stores PERF=; mkdir $STORES
-          node probe706/start.mjs both $RUNNER_TEMP/now $O/both-$r.json > $O/both-$r.txt 2>&1 || rc=1
-          echo "=== READ order $ORDER"; python3 probe706/rows.py $O/both-$r.json; grep -v '^note' $O/both-$r.txt | cut -c1-3000 | tail -20
+          export VERSIONS=$RUNNER_TEMP/betas STORES=$RUNNER_TEMP/stores ORDER="268 270 stable" KNOWN=test/delivery/format.test.ts; mkdir $STORES
+          mkdir $VERSIONS/stable; git archive squeal--v0.1.812 plugins/claude-code | tar x -C $VERSIONS/stable --strip-components=2
+          node probe706/start.mjs both $RUNNER_TEMP/now $O/early.json 2>&1 | tee $O/early.txt || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

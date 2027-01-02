@@ -191,10 +191,12 @@ function more(n) {
 }
 
 
-/** Both versions use the same worktrees. Each has a store of its own, which takes its place while it runs. */
+
+/** Every version uses the same worktree. Each has a store of its own, which takes its place while it runs. */
 const aside = (v) => join(process.env.STORES, v);
 let present = null;
-function use268or270(v) {
+function take(v) {
+  side.name = v === "stable" ? "stable" : "beta";
   if (present === v) return;
   if (present && existsSync(state)) renameSync(state, aside(present));
   if (existsSync(aside(v))) renameSync(aside(v), state);
@@ -202,37 +204,53 @@ function use268or270(v) {
   symlinkSync(join(process.env.VERSIONS, v), install);
   present = v;
 }
-const tell = (v, k, what, value) => kit.note(`ROW ${JSON.stringify({ v, k, what, value })}`);
 
-/** Starts it, and ends the whole run with what it says if it does not. */
-async function begin(cwd) {
-  const reply = await side.squeal(["start"], { cwd });
-  const logs = join(state, "logs");
-  if (reply.code === 0 && existsSync(logs)) return;
-  const text = existsSync(logs) ? readdirSync(logs).map((f) => readFileSync(join(logs, f), "utf8").slice(-1500)).join("\n") : "no logs";
-  throw new Error(`squeal start in ${cwd}: ${reply.code} ${reply.text.slice(0, 600)} | ${text}`.replaceAll("\n", " / "));
-}
+const folder = `${out}.answers`;
+mkdirSync(folder, { recursive: true });
+const WAIT = ["status", "--wait", "120000"];
 
-async function four(v, k) {
-  const from = now();
-  for (const [n, cwd] of trees.entries()) {
-    await side.start(cwd);
-    tell(v, k, `four: hook session start ${n + 1}`, side.took);
-    await begin(cwd);
-    tell(v, k, `four: squeal start ${n + 1} returned after s`, seconds(from));
+/** What the store holds for a test file at this moment. */
+function stored(path) {
+  try {
+    return use((db) => {
+      const key = db.prepare("SELECT k.* FROM test_file_keys k JOIN worktrees w ON w.id = k.worktree_id WHERE w.root = ? AND k.path = ?").all(first, path);
+      const results = db.prepare("SELECT r.* FROM results r JOIN checks c ON c.id = r.check_id WHERE c.test_path = ? ORDER BY r.recorded_at DESC LIMIT 3").all(path);
+      return JSON.stringify({ key, results }, (_, v) => (v instanceof Uint8Array ? Buffer.from(v).toString("hex").slice(0, 16) : v)).slice(0, 1500);
+    });
+  } catch (error) {
+    return `not read: ${error.message}`;
   }
-  await Promise.all(trees.map(listed));
-  tell(v, k, "four: all listed after s", seconds(from));
 }
 
-async function ask(v, k) {
-  await side.start(first);
-  tell(v, k, "ask: hook session start", side.took);
-  await side.prompt(first);
-  tell(v, k, "ask: prompt right after", side.took);
-  const reply = await side.squeal(["status", "--wait", "120000", MODULE], { cwd: first, ms: 150_000 });
-  tell(v, k, "ask: status --wait file, s", side.took / 1000);
-  tell(v, k, "ask: its answer", `${reply.code} ${reply.text.slice(0, 160)}`);
+function groups(json) {
+  const by = new Map();
+  for (const f of json?.selection?.testFiles ?? []) {
+    const name = `${f.state} | ${f.phase ?? "-"} | ${f.reason ?? "no reason"}`.slice(0, 400);
+    const of = by.get(name) ?? [];
+    of.push(f.testPath ?? f.path);
+    by.set(name, of);
+  }
+  return [...by].map(([name, of]) => `${of.length} x ${name}: ${of.slice(0, 4).join(", ")}`);
+}
+
+let n = 0;
+async function asks(v, k, when, path, kind) {
+  const json = kind === "json";
+  const reply = await side.squeal([...WAIT, path, ...(json ? ["--json"] : [])], { cwd: first, ms: 150_000 });
+  const name = `${String(++n).padStart(2, "0")}-${v}-${k}-${when}-${kind}-${path.split("/").pop()}`;
+  writeFileSync(join(folder, name), reply.text);
+  console.log(`\n##### ${v} restart ${k}, ${when}, ${kind}, ${path}: code ${reply.code} after ${(side.took / 1000).toFixed(1)} s`);
+  if (!json) return console.log(reply.text.slice(0, 2600));
+  try {
+    const all = JSON.parse(reply.out);
+    const { testFiles, ...rest } = all.selection ?? {};
+    console.log("wait", JSON.stringify(all.wait ?? null).slice(0, 700));
+    console.log("selection", JSON.stringify(rest).slice(0, 900));
+    console.log("counts", JSON.stringify(all.testFileCounts), JSON.stringify(all.testFilesByPhase), "not confirmed", all.unconfirmedImports);
+    for (const line of groups(all)) console.log("  ", line);
+  } catch (error) {
+    console.log("no JSON", error.message, reply.text.slice(0, 600));
+  }
 }
 
 async function told(broken) {
@@ -245,49 +263,53 @@ async function told(broken) {
   }
   return null;
 }
-async function fail(v, k) {
-  const from = now();
-  await side.start(first);
-  tell(v, k, "break: hook session start", side.took);
-  tell(v, k, "break: until the failure is told, s", await told(true));
-  tell(v, k, "break: from the start until it is told, s", seconds(from));
-  tell(v, k, "break: repair until told, s", await told(false));
-  kit.git(first, "checkout", "-q", "--", MODULE);
-  await side.toolCall("Bash", "x", first);
-  await sleep(8000);
+
+async function calm() {
+  let last = kit.meter.seconds();
+  for (let i = 0, quietly = 0; i < 60 && quietly < 3; i++) {
+    await sleep(3000);
+    const next = kit.meter.seconds();
+    quietly = next - last < 0.15 ? quietly + 1 : 0;
+    last = next;
+  }
 }
+
+/** An imported test file whose only inputs are ordinary imports. */
+const KNOWN = process.env.KNOWN;
 
 setUp();
 await kit.measure(async () => {
-  more(3);
-  const order = process.env.ORDER.split(" ");
-  for (const v of [...new Set(order)]) {
-    use268or270(v);
+  const versions = process.env.ORDER.split(" ");
+  for (const v of versions) {
+    take(v);
     const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
-    if (taken.code !== 0) kit.wrong("import", taken.text);
     console.log(`set up ${v}`, taken.code, taken.text.slice(0, 200));
-    await begin(first);
+    const begun = await side.squeal(["start"], { cwd: first });
+    console.log(`start ${v}`, begun.code, begun.text.slice(0, 400));
     await listed(first);
-    for (const cwd of trees.slice(1)) {
-      await side.start(cwd);
-      await begin(cwd);
-    }
-    await Promise.all(trees.map(listed));
-    let last = kit.meter.seconds();
-    for (let n = 0, calm = 0; n < 60 && calm < 3; n++) {
-      await sleep(3000);
-      const next = kit.meter.seconds();
-      calm = next - last < 0.15 ? calm + 1 : 0;
-      last = next;
-    }
+    await calm();
     await stopAll();
   }
-  for (const [k, v] of order.entries()) {
-    use268or270(v);
-    for (const scene of [four, ask, fail]) {
-      await scene(v, k + 1);
+  // 1: the probe's own test never ran. 2: it has run. 3: a file with an imported result is asked for first.
+  for (const k of [1, 2, 3])
+    for (const v of k === 2 ? [...versions].reverse() : versions) {
+      take(v);
+      await side.start(first);
+      const path = k === 3 ? KNOWN : MODULE;
+      const kinds = k === 2 ? ["json", "text"] : ["text", "json"];
+      for (const kind of kinds) await asks(v, k, "at once", path, kind);
+      console.log("store, probe test", stored(TEST));
+      console.log("store, known test", stored(KNOWN));
+      await sleep(30_000);
+      for (const kind of kinds) await asks(v, k, "30 s later", path, kind);
+      if (k === 1) {
+        console.log(v, "break told after", await told(true), "repair told after", await told(false));
+        kit.git(first, "checkout", "-q", "--", MODULE);
+        await side.toolCall("Bash", "x", first);
+        await sleep(8000);
+        await asks(v, k, "after its run", MODULE, "json");
+      }
       await stopAll();
     }
-  }
 });
 if (!kit.record.finished) process.exitCode = 1;
