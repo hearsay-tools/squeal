@@ -3,7 +3,7 @@ name: D17 table
 # Stable beside a beta on one machine: the table of D17 of spec 032, or one scene. bench/d17/README.md. bench/d17/run.sh starts it.
 on:
   push:
-    branches: ["probe/d17-*"]
+    branches: ["probe/review-269-b-cost-*"]
 
 permissions:
   contents: read
