@@ -9,6 +9,8 @@ on:
       parts: {default: "none"}
       adapter: {default: ""}
       only: {default: ""}
+      before: {default: ""}
+      cli: {default: ""}
       filter: {default: "test_news ledger"}
       shards: {default: "registration boundary"}
 permissions: {contents: read, actions: read}
@@ -125,7 +127,16 @@ jobs:
           t() { n=$1; shift; echo "=== $n"; timeout 2400 cargo test -q --locked --no-fail-fast "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|panicked|^ *(left|right):|test result: [^0]*[1-9][0-9]* passed|test result: FAILED|^  *--> crates" -A3 "$RUNNER_TEMP/out" | cut -c1-600 | head -${L:-90}; return $r; }
           E="-p squeal-engine"; D="-p squeal-daemon --features dev-harness --lib"; I="--ignored --test-threads=2"
           if [ -n "${{ inputs.only }}" ]; then
-            for n in $SQUEAL_NODE $FLOOR_NODE; do SQUEAL_NODE=$n t "${{ inputs.only }}, $n" $E --test assembly -- $I ${{ inputs.only }} || { rc=1; tail -60 $RUNNER_TEMP/out | cut -c1-900; }; done
+            for n in $SQUEAL_NODE $FLOOR_NODE; do SQUEAL_NODE=$n t "${{ inputs.only }}, $n" $E --test assembly -- $I --show-output ${{ inputs.only }} || { rc=1; tail -60 $RUNNER_TEMP/out | cut -c1-900; }; grep -A9 ": rested" $RUNNER_TEMP/out | cut -c1-300 | head -90; done
+            if [ -n "${{ inputs.cli }}" ]; then
+              cargo build -q --locked -p squeal-cli && export SQUEAL_BIN=$PWD/target/debug/squeal
+              t "cli" -p squeal-cli -- --ignored --test-threads=1 shared_walks || { rc=1; tail -60 $RUNNER_TEMP/out | cut -c1-900; }
+            fi
+            if [ -n "${{ inputs.before }}" ]; then
+              git restore --source=${{ inputs.before }} --worktree -- crates/squeal-engine/src; git diff --stat -- crates | tail -1
+              t "BEFORE, ${{ inputs.only }}" $E --test assembly -- $I ${{ inputs.only }} && { echo "NOT RED"; rc=1; }; grep -A12 "an old walk" $RUNNER_TEMP/out | head -40
+              git checkout -q -- crates
+            fi
             exit $rc
           fi
           t "engine, unit" $E --lib || rc=1
