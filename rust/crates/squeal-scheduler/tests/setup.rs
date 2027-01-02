@@ -51,6 +51,22 @@ fn queued(s: &Scheduler) -> Vec<u32> {
     s.queued().map(|w| w.id.path).collect()
 }
 
+/// The rest of an edit waits for two quiet minutes, but who asks does not.
+#[test]
+fn a_file_that_somebody_asks_for_gets_its_start_at_once() {
+    let mut s = scheduler();
+    (0..2).for_each(|n| s.enqueue(0, work(n, FAST), Origin::Edit));
+    (2..6).for_each(|n| s.enqueue(0, work(n, FAST), Origin::EditCatchUp));
+    let tier = next(&mut s, 0).unwrap();
+    fails(&mut s, &tier);
+    assert!(s.held_by_setup().eq((0..6).map(id)));
+    let mut again = work(4, FAST);
+    again.forced = true;
+    s.enqueue(1, again, Origin::Backlog);
+    assert!(s.request(id(4), "k4"));
+    assert_eq!(next(&mut s, 1).expect("a start").files, [id(4)]);
+}
+
 #[test]
 fn a_broken_setup_starts_once_for_each_change() {
     let mut s = scheduler();

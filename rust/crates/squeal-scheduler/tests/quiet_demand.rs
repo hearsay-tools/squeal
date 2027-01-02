@@ -159,3 +159,18 @@ fn a_slot_lane_never_waits_and_states_nothing() {
     );
     assert_eq!(s.quiet_demand(100_000), (0, None));
 }
+
+/// 032-1415: an edit reached more files than one run takes, and somebody asks
+/// for one of the others. It waits for no quiet; the rest still does.
+#[test]
+fn a_file_that_somebody_asks_for_does_not_wait_for_quiet() {
+    let mut s = Scheduler::new(Policy::new(4, 2, None));
+    caught_up(&mut s, 0, 0, 0..4);
+    assert_eq!(step(&mut s, 1), Step::Idle(Some(120_000)));
+    let id = work(2).id;
+    assert!(s.request(id, "k2"));
+    let tier = start(&mut s, 1);
+    assert_eq!(tier.files, [id]);
+    complete(&mut s, &tier);
+    assert_eq!(step(&mut s, 2), Step::Idle(Some(120_000)));
+}

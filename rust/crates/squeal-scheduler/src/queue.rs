@@ -43,7 +43,9 @@ impl Quiet {
         let backlog = (kind == Kind::Backlog)
             .then(|| self.backlog.get(lane))
             .flatten();
-        let caught = (e.origin == Origin::CatchUp && matches!(kind, Kind::Backlog | Kind::Turn))
+        // Somebody waits for a file that was asked for (032-1415).
+        let rest = e.origin == Origin::CatchUp && !e.requested;
+        let caught = (rest && matches!(kind, Kind::Backlog | Kind::Turn))
             .then(|| self.catch_up.get(lane))
             .flatten();
         if let Some(&end) = backlog.max(caught).filter(|&&end| end > now) {
