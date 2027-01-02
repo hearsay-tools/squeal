@@ -137,6 +137,14 @@ struct Answer {
     as_of: Option<Duration>,
 }
 
+pub(super) fn sq_trace(t: &str) {
+    use std::io::Write;
+    if let Some(p) = option_env!("SQ_TRACE_FILE")
+        && let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(p)
+    {
+        let _ = f.write_all(format!("{t}\n").as_bytes());
+    }
+}
 fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let start = Instant::now();
     let Some(end) = start.checked_add(opts.wait.unwrap_or(SETTLE)) else {
@@ -395,6 +403,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 selected: &selected,
                 status: &status,
             };
+            sq_trace(&format!(" own? agrees {} denied-or-left {:?}", look.agrees(), own.state()));
             let now = own.proves(
                 &look,
                 by,
@@ -409,6 +418,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 selected.unanswered.clear();
             }
         }
+        sq_trace(&format!("{} look: pass {} call {} ready {} synced {synced} still {still:?} checked {checked} selready {:?} counts {} cur {:?}", start.elapsed().as_millis(), pass.elapsed().as_millis(), call.as_millis(), yes(&obs["ready"]), selected.ready, status["testFileCounts"].to_string(), selected.files.iter().map(|f| (f.state == Validity::Current, f.verdict)).collect::<Vec<_>>()));
         // An answer, also in a look that does not count as an edit came meanwhile.
         if !selected.readers_pending {
             unanswered = None;
