@@ -1,5 +1,46 @@
 # 032-1424, second half: a temporary folder whose name holds the time
 
+## Round 2
+
+**PASS** `706f5a901f1c4fa386932ab86bea690490d8bfb5`, against `1b24ba4f09`. Only the repair was reviewed: `b22b772572..706f5a901f` without the merged line.
+
+In Jest the bound is the start of the test file now, told by `observe-runtime.cjs`. Elsewhere it is the last call before the first one for the file, and no name from the time counts once the process or thread has worked for another file. A whole second counts never.
+
+### What ran
+
+| Check | Result |
+| --- | --- |
+| Blockers 1 to 3 ([53280116541](https://github.com/hearsay-tools/squeal/actions/runs/53280116541)): Vitest 5, Vitest 4, Jest | each a wrong pass on `b22b772572`; none on the head or the base |
+| The gain, same run | one run, exit 0, in each of its scenes: the time taken in the test, at the top of the file, before a `require`, in a hook, with callbacks, promises, coverage, threads, fake timers, two files. The base, asked for a few of them, needs three runs and says unknown. Not with a fresh stamp from Jest's `globalSetup` or a `mkdir` with a mode, as on the base |
+| The folder around it, same run: gone, a new worktree, several deep, a file in its place | the test runs again and the failure is told |
+| 32 new scenes on head, base and stable, same run; 8 late ones for Vitest ([53281115266](https://github.com/hearsay-tools/squeal/actions/runs/53281115266)) | the third limit below |
+| `test/runners/observe` and `test/keys` ([53280120798](https://github.com/hearsay-tools/squeal/actions/runs/53280120798)) | Node 22.19.0: 1,127 passed, 2 expected failures. Node 26.13.0: 1,126 passed, 1 failed, see "One red test" |
+| That test again, three times, and mutants ([53281654545](https://github.com/hearsay-tools/squeal/actions/runs/53281654545)) | the test green three times; each of eight mutants red, without one 694 passed |
+| Random test, `beside=true`, 28 steps, seeds 95 to 98 ([53280961157](https://github.com/hearsay-tools/squeal/actions/runs/53280961157)) | clean |
+
+The mutants, with the tests that they make red: no lower bound (15), whole seconds allowed (1), no start of the file from Jest in the recorder (4) or in its runtime (2), a second file of a worker allowed (2), no last call before the file (1), no reset (1), the search for the topmost new folder broken (16). The proof that the `mkdir` made the folder was tried in round 1.
+
+Refused on the head, with a stamp that the next run has again: one from a child process (`sh` and Node), a worker thread, a timer, a clock set to a stored time, a file read by `process.loadEnvFile`, an event of Jest's environment, and a property on a core module that Jest's files share.
+
+### The third limit, accepted by the coordinator
+
+**A tool outside the test keeps the stamp and hands it over while the file runs.** The base refuses these; stable 0.1.812 has the same wrong pass.
+
+- **Jest's transform cache**, on by default. A transform writes `Date.now()` into the code, in the test or in a module that it loads. The transform runs after the file started, so the time counts as the file's own, and the next run gets the same text from the cache. A transform whose cache key changes with the stamp should not be hit (read, not run).
+- **A Vitest plugin** that keeps a stamp of its own and serves it as a module, if the test imports that after its first `fs` call. With a static import it is refused, and so is a transform with Vitest's `fsModuleCache`.
+
+Accepted on 2 January 2027: such a test fails for its owner from the second run on. Also still wrong, as accepted in round 1: `node:sqlite` (now also through a Jest environment) and a server of `globalSetup`. `vmThreads`, two files of which one counts the folders, and a listing in Jest's `globalSetup` are as in round 1.
+
+For after stable: I tried to refuse every time that lies within a transform, from its first to its last millisecond (`probe/review3-1424-span`). It closes the three Jest scenes and costs the gain in 22 of 24 scenes with the time at the top of the file or before a `require`, probably as a transform ends or begins in the same millisecond. So not that. Better: refuse a time whose 13 digits stand in the transformed text of a module that the file loaded, looked up only when a folder has such a name. Not tried. It does not help with a Vitest plugin, which runs in another process.
+
+### One red test, not of this change
+
+`test/keys/validity/compare.test.ts`, "passes a summary-only change and lists the wording", was red once on Node 26.13.0. It compares two runs of one recorder, and the case "directories that mkdir made new, found, or could not make" has two `mkdir` of `g/h` at once. Now and then neither is told as made. Run alone here on Node 26.13.0: 30 of 1,029 runs on the base, 23 of 1,023 on the head. So the test can be red in about one of twenty runs, with or without this change. The case is of 032-1329; it needs the two calls in a row, or a comparison without them.
+
+### Not tested in round 2
+
+macOS, containers, CI results with such names, another machine, node:test, Vitest browser mode, the scenes on Node 22.19.0, a benchmark. The engine tests: they are in the author's run 53278792018, whose engine job had not ended at 11:11 Warsaw; this verdict does not cover it.
+
 ## Round 1
 
 **FAIL** `b22b772572c99a0346518d30d4695fb507a4b1ec`, against `0ea2f8a781`. Blocking findings: 3. In each the head saves a pass, the same test then fails by hand, and the base does not save it. Stable 0.1.812 has all three. The product code is that of `51d0110f65`, where the scenes ran; the commit between them changes one test case.
