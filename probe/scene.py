@@ -109,13 +109,35 @@ scene('pairboth', files=S['pairlist']['files'], config='fileParallelism:false', 
 ROUND2 = ['gain', 'gaincov', 'gainimport', 'gainsetupmk', 'threadsgain', 'edit', 'list', 'nlink', 'textin', 'symlinked', 'nmcache', 'nmlink', 'rmparent', 'rmparentclean', 'tree2', 'tree2clean', 'tree2out'] + [c for c in S if '-' in c] + ['file', 'stay', 'nmread', 'pairboth']
 scene('symlinked', before='const prev=fs.existsSync("out/latest");', after='if(!prev)fs.symlinkSync(d.slice(4),"out/latest");' + LEFT('prev'))
 
+# The repair: runs on another machine (an ssh of our own, as in the random test) and results of a CI.
+# machine: 'all', or 'second' (only the second worktree). ci: recorded and exported in r, imported in a clone.
+KEEPMK = 'fs.mkdirSync("out",{recursive:true});'
+for m in ('all', 'second'):
+    scene(f'm-{m}-tree', later='tree', machine=m); scene(f'm-{m}-mk', before=KEEPMK, later='tree', machine=m)
+    scene(f'm-{m}-treeout', later='treeout', machine=m)
+    scene(f'm-{m}-tracked', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/.keep', ignore='fix/t-*/\n', later='tree', machine=m)
+scene('m-all-rm', later='rm', machine='all'); scene('m-all-mkrm', before=KEEPMK, later='rm', machine='all')
+scene('m-all-nlink', before=KEEPMK, after=LEFT('fs.statSync("out").nlink>2'), later='tree', machine='all')
+scene('ci-tree', later='ci'); scene('ci-treeout', later='ciout'); scene('ci-clean', after=CLEAN, later='ci')
+scene('ci-mk', before=KEEPMK, later='ci'); scene('ci-rm', later='cirm'); scene('ci-nlink', after=LEFT('fs.statSync("out").nlink>3'), later='ciout')
+# The rest of the repair.
+scene('clean-stay', after=CLEAN, later='stay'); scene('clean-sibling', after=CLEAN, later='sibling')
+scene('mode', later='mode'); scene('linkparent', later='linkparent')
+scene('fixtracked', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/.keep', ignore='fix/t-*/\n', later='stay')
+scene('fixtracked-rm', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/.keep', ignore='fix/t-*/\n', later='rm:fix')
+scene('two', make=MAKE + 'const q=fs.mkdtempSync("out/a/b/q-");fs.writeFileSync(q+"/f","1");fs.readFileSync(q+"/f");', setup='out/a/b', later='rm:out/a')
+scene('two-stay', make=S['two']['make'], setup='out/a/b', later='stay')
+scene('back', later='back')
+REPAIR = ROUND2 + [c for c in S if c.startswith(('m-', 'ci-'))] + ['clean-stay', 'clean-sibling', 'mode', 'linkparent', 'fixtracked', 'fixtracked-rm', 'two', 'two-stay', 'back']
+SSH = '#!/bin/sh\nset -eu\nHOME="%s" PATH="$PATH:/usr/bin:/bin"\nexport HOME PATH\ncd "$HOME"\nfor cmd; do :; done\necho x >> "%s"\nexec sh -c "$cmd"\n'
+
 def one(which, runner, case):
     s = S[case]; jest = runner == 'jest'; ext = 'cjs' if jest else 'mjs'
     folder = P(tempfile.mkdtemp(prefix=f'{which}-{case}-', dir=T)); r = folder / 'r'; home = folder / 'h'
     r.mkdir(); home.mkdir()
     src = T / f'{which}-src'; bundle = src / 'plugins/claude-code/dist/cli/squeal.mjs'
     sq = ['node', str(bundle)] if which == 'stable' else [str(T / which)]
-    env = dict(HOME=str(home), TMPDIR=str(folder), PATH=f'{NODE}:/usr/bin:/bin', GIT_NO_REPLACE_OBJECTS='1',
+    env = dict(HOME=str(home), TMPDIR=str(folder), PATH=f'{folder}/bin:{NODE}:/usr/bin:/bin', GIT_NO_REPLACE_OBJECTS='1',
                SQUEAL_RUNNER_HOST=str(bundle), NO_COLOR='1', GIT_CONFIG_NOSYSTEM='1', RAYON_NUM_THREADS='2')
     def run(cmd, cwd=r):
         return sp.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=90)
@@ -143,14 +165,20 @@ def one(which, runner, case):
         hand = ['node', 'node_modules/vitest/vitest.mjs', 'run']; pre = PRE
     put('squeal.config.json', json.dumps(cfg))
     name = f'b.test.{ext}'
-    body = pre + s['top'] + f'it("probe",{s.get("options", "")}async()=>{{' + s['before'] + s['make'] + s['read'] + s['after'] + 'if(!ok)throw Error("edit");});\n'
+    body = pre + s['top'] + f'it("probe",{s.get("options", "")}async()=>{{' + f'fs.appendFileSync({json.dumps(str(folder / "count"))},"x");' + s['before'] + s['make'] + s['read'] + s['after'] + 'if(!ok)throw Error("edit");});\n'
     put(name, body)
     if jest: put(name, body.replace('vi.', 'jest.'))
     for c in (['init', '-q'], ['add', '.'], ['-c', 'user.email=t@example.com', '-c', 'user.name=p', 'commit', '-qm', 'i']):
         assert run(['git', *c]).returncode == 0
     def left(at=r): return sum(1 for d in ('out', 'fix', 'out/run', 'out/a/b', 'out/new', '.') for x in (at / d).glob('*') if x.is_dir() and x.name not in ('run', 'a', 'new', 'out', 'node_modules', '.git', 'tmp', 'fix'))
+    def ran(): return len((folder / 'count').read_text()) if (folder / 'count').exists() else 0
+    def machine():
+        (folder / 'bin').mkdir(); m = folder / 'm'; m.mkdir(); ssh = folder / 'bin/ssh'
+        ssh.write_text(SSH % (m, folder / 'calls')); ssh.chmod(0o755); (m / 'node_modules').symlink_to(r / 'node_modules')
+        lane = dict(target='fake', runners=['jest' if jest else 'vitest'], lanes='all', start='eager', planning='remote', environmentMode='remote-key', whenLost='not-run', diskCheck=dict(enabled=False))
+        (home / '.config/squeal').mkdir(parents=True); (home / '.config/squeal/pools.json').write_text(json.dumps(dict(repositories={str(r): lane})))
     def status(at=r):
-        c = run(sq + ['status', '--json', '--wait', '20000'] + ([] if s.get('both') else [name]), at)
+        c = run(sq + ['status', '--json', '--wait', '20000', name] + (['aa.test.mjs'] if s.get('both') else []), at)
         try: sel = json.loads(c.stdout).get('selection', {})
         except ValueError: sel = {'result': (c.stdout + c.stderr)[-200:]}
         return c.returncode, sel.get('result'), left(at)
@@ -160,7 +188,14 @@ def one(which, runner, case):
         return c.returncode, why, '' if c.returncode == 0 or why != '-' else t[-500:]
     out = []
     try:
-        run(sq + ['start']); code, res, dirs = status(); out.append(f'status={code}/{res} folders={dirs}')
+        later = s.get('later') or ''
+        if s.get('machine') == 'all': machine()
+        if later.startswith('ci'):
+            put('.gitignore', (r / '.gitignore').read_text() + 'squeal-parts\n*.json.gz\n'); run(['git', 'add', '.']); run(['git', '-c', 'user.email=t@example.com', '-c', 'user.name=p', 'commit', '-qm', 'ci'])
+            env['CI'] = 'true'; c = run(sq + ['ci', 'record', '--', *hand]); e = run(sq + ['ci', 'export', '--out', str(folder / 'x.json.gz')]); env.pop('CI')
+            code, res = c.returncode, 'ci'; out.append(f'record={c.returncode} export={e.returncode}' + ('' if e.returncode == 0 else ' ' + (e.stdout + e.stderr)[-200:]))
+        else:
+            run(sq + ['start']); code, res, dirs = status(); out.append(f'status={code}/{res} folders={dirs} runs={ran()}')
         for _ in range(s.get('times', 1) - 1):
             put('src.cjs', 'module.exports=true;//2'); time.sleep(1); code, res, dirs = status(); out.append(f'again={code}/{res} folders={dirs}')
         if s.get('edit'):
@@ -169,17 +204,29 @@ def one(which, runner, case):
         at = r; first = None
         if s.get('later'):
             first = by_hand()[0]
-            had = left()
+            had = ran()
+            if s.get('machine') == 'second': run(sq + ['stop']); machine()
             if s['later'].startswith('rm'): shutil.rmtree(r / (s['later'][3:] or 'out')); time.sleep(1)
             elif s['later'] == 'file': shutil.rmtree(r / 'out'); (r / 'out').write_text(''); time.sleep(1)
             elif s['later'] == 'sibling': put('out/other', 'x'); time.sleep(1)
             elif s['later'] == 'stay': time.sleep(1)
+            elif s['later'] == 'mode': (r / 'out').chmod(0o500); time.sleep(1)
+            elif s['later'] == 'linkparent': (r / 'out').rename(folder / 'o'); (r / 'out').symlink_to(folder / 'gone'); time.sleep(1)
+            elif s['later'] == 'back':
+                (r / 'out').rename(folder / 'o'); time.sleep(1); out.append('away=%s/%s' % status()[:2]); (folder / 'o').rename(r / 'out'); time.sleep(1); had = ran()
+            elif s['later'].startswith('ci'):
+                at = folder / 'r2'; assert run(['git', 'clone', '-q', str(r), str(at)], folder).returncode == 0
+                (at / 'node_modules').symlink_to(r / 'node_modules'); home2 = folder / 'h2'; home2.mkdir(); env['HOME'] = str(home2)
+                if s['later'] != 'ci': (at / 'out').mkdir(); (at / 'out/old').write_text('old')
+                c = run(sq + ['import', str(folder / 'x.json.gz')], at); out.append(f'import={c.returncode}:' + ' '.join((c.stdout + c.stderr).split())[:70])
+                run(sq + ['start'], at)
+                if s['later'] == 'cirm': out.append('first=%s/%s' % status(at)[:2]); had = ran(); shutil.rmtree(at / 'out'); time.sleep(1)
             else:
                 at = folder / 'r2'; assert run(['git', 'worktree', 'add', '-q', str(at), 'HEAD']).returncode == 0
                 (at / 'node_modules').symlink_to(r / 'node_modules')
                 if s['later'] == 'treeout': (at / 'out').mkdir(); (at / 'out/old').write_text('old')
                 run(sq + ['start'], at)
-            code, res, _ = status(at); out.append(f'later={code}/{res}' + (f' ranagain={left() - had}' if s['later'] in ('stay', 'sibling') else ''))
+            code, res, _ = status(at); out.append(f'later={code}/{res}' + f' ranagain={ran() - had}' + (f' calls={len((folder / "calls").read_text())//2}' if (folder / 'calls').exists() else ''))
             if at != r: run(sq + ['stop'], at)
     finally:
         run(sq + ['stop'])
@@ -190,7 +237,7 @@ def one(which, runner, case):
 if __name__ == '__main__':
     which, runner, *cases = sys.argv[1:]
     skip = {'metaglob', 'configlist', 'globalsetup', 'setupstat', 'gainsetupmk', 'mocktemp', 'urllist', 'retry', 'retryblind', 'gainimport', 'snapshot', 'filesnapshot'}
-    if cases == ['round2']: cases = [c for c in ROUND2 if runner != 'jest' or (c not in skip and not S[c].get('config') and not S[c].get('files') and not S[c].get('coverage'))]
+    if cases in (['round2'], ['repair']): cases = [c for c in (ROUND2 if cases == ['round2'] else REPAIR) if runner != 'jest' or (c not in skip and not S[c].get('config') and not S[c].get('files') and not S[c].get('coverage'))]
     if not cases: cases = [c for c, s in S.items() if runner != 'jest' or (c not in skip and not s.get('config') and not s.get('files') and not s.get('coverage') and not s.get('options'))]
     with cf.ThreadPoolExecutor(3) as pool:
         for f in [(c, pool.submit(one, which, runner, c)) for c in cases]:
