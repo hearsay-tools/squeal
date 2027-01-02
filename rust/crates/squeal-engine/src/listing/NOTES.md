@@ -155,6 +155,24 @@
   loss, rearm, moving reads, a link, a nested boundary or an unknown view.
   Where there was no folder, the visit must find the same. If a way moves
   during the visits, the folders on it are read and the others are not.
+  A folder that somebody writes in all the time is hidden (`restless.rs`, 032-1394):
+  its view is `unlisted`, and the checks at the end of a look want the same device
+  and inode, not the same times. So its files and the folders below prove
+  themselves, and its own names prove nothing. An event of an unknown name in it is
+  kept for the next look, never dropped.
+  The watch has a rule of its own before that (032-1385): a name in an ignored
+  folder is news only if the folder is in `WatchSpec::listed`, the exact inputs that
+  have a view. That one asks what the tests read, hiding asks what moves, so a name
+  has to pass both. A hidden folder keeps its view (`unlisted`) and stays `listed`:
+  the watch goes on telling of it. What is below it only as a part of a listed tree
+  has no view meanwhile and leaves `listed`. At the release it comes back, which
+  changes the rules of the watch, and the whole look that must follow such a change
+  finds what came before the watch told of it again.
+  What git ignores there can change with each look, and the live watch gets those
+  rules (`Synced::follow`). A folder that is there and no longer ignored counts as one
+  that came just now: git names nothing in it yet, so nobody else would tell of the
+  first file. Never a whole new watch for it: ignored folders that come and go all the
+  time would end the watch with each look.
   A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
   limit: 2,000,000 entries. The view keeps only identity, digests and the names

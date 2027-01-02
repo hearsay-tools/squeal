@@ -293,6 +293,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         edits = Some(p);
                     } else {
                         sel.overlay(&p, named_wait);
+                        if named_wait {
+                            sel.hold_for_folders(&p);
+                        }
                     }
                 }
                 Err(_) => {

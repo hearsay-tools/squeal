@@ -228,6 +228,11 @@ impl Native {
         Ok(false)
     }
 
+    /// The stream is for the whole tree, so nothing has to be added.
+    pub fn came(&mut self, _: &Path, _: &mut Feed) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Its events come on a thread of the system, which rings here for them.
     pub fn input(&self) -> Option<BorrowedFd<'_>> {
         Some(self.inbox.kq.as_fd())

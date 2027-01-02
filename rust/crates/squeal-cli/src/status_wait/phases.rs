@@ -26,6 +26,9 @@ pub(super) enum Phase {
     /// It has a result, found by an import list that its runner has not
     /// confirmed since the daemon started (032-1425). Only for such a file.
     Confirms,
+    /// For a folder that its test lists, in which somebody writes (032-1394).
+    /// `true`: it has a key meanwhile, so a run can be asked for.
+    Folder(bool),
 }
 
 pub(super) struct EditMove {
@@ -46,6 +49,8 @@ pub(super) struct Phases {
     pub moves: Vec<(TestFileRef, EditMove)>,
     files: HashMap<(String, String), (String, Phase)>,
     unconfirmed: HashSet<(String, String)>,
+    /// Somebody writes in a folder that these list. The key that each has now.
+    folders: HashMap<(String, String), String>,
 }
 
 impl Phases {
@@ -62,6 +67,12 @@ impl Phases {
         let file = || (f.project.clone(), f.path.clone());
         !self.unconfirmed.is_empty() && self.unconfirmed.contains(&file())
     }
+    /// While the folder is hidden its key is none that the store has.
+    pub fn awaits_folder(&self, row: &KeyRow) -> Option<Phase> {
+        let f = &row.test_file;
+        let key = self.folders.get(&(f.project.clone(), f.path.clone()))?;
+        (row.revision == self.revision).then(|| Phase::Folder(row.key.as_ref() == Some(key)))
+    }
 }
 
 /// Read bounded detail pages at `revision` until all `total` rows arrive.
@@ -77,6 +88,7 @@ pub(super) fn collect(
         moves: vec![],
         files: HashMap::new(),
         unconfirmed: HashSet::new(),
+        folders: HashMap::new(),
     };
     let mut seen = 0u32;
     let mut fence = None;
@@ -139,6 +151,10 @@ pub(super) fn collect(
                         pending: matches!(phase, Some(Phase::Queued | Phase::Running)),
                     },
                 ));
+            }
+            if phase.is_none() && !row["awaitsFolder"].is_null() {
+                let name = (s(&row["project"]).into(), s(&row["path"]).into());
+                phases.folders.insert(name, s(&row["key"]).into());
             }
             let Some(phase) = phase else { continue };
             let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;
