@@ -563,7 +563,11 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
 /// run leaves what it made there.
 #[test]
 fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() {
-    let t = Tree::new("by-chance", "tmp/\n", &["tmp/nested/old", "tmp/nested/deep/old", "a"]);
+    let t = Tree::new(
+        "by-chance",
+        "tmp/\n",
+        &["tmp/nested/old", "tmp/nested/deep/old", "a"],
+    );
     std::thread::sleep(std::time::Duration::from_millis(100));
     let launch = t.launch();
     let of = |dir: &str, made: &[&str], random: bool, unshown: bool| {
