@@ -30,7 +30,29 @@ source, folder, two names, the new source, no name), then `run --all`, status an
   0.5 s later in 23 and earlier in 29. Six waits race for the first answer. The last answer of a pair:
   median -1 ms, at most +862 ms (one macOS scene).
 
+53283129170, the same scenes wider.
+
+| Job | Scenes | Base right | Head right | Wrong on the head |
+| --- | ---: | ---: | ---: | --- |
+| Remote beside a branch switch (20), hooks with a slow resolver (8), CI results that arrive while lists are open (12) | 40 | 35 | 35 | 5 Stop hooks at 1,803 to 1,804 ms (base 2) |
+| Two worktrees after an update, kill within 1.7 s of a start, worktree made again or moved, setup edit | 46 | 46 | 46 | none |
+| Vitest 4.1.10 | 54 | 43 | 49 | 0 wrong passes, 5 without an answer |
+| Node 22.19.0, Vitest 5.0.3 | 54 | 44 | 49 | 0 wrong passes, 5 without an answer |
+| Vitest 3.2.4 | 14 | 0 | 0 | both programs refuse: `vitest.standalone is not a function` |
+| macOS | 29 | 26 | 25 | 3 without an answer (base 1), 1 Stop hook at 1,810 ms (base 1 at 1,811) |
+
+- CI results that arrive while lists are open (1427 with 1425): right on the head in all 18 scenes. The
+  base gave a wrong pass in every one of those where the import had moved to a failing file.
+- The sleeping remote: 32 of 32 right on both programs, so the one scene without an answer in the
+  first run did not come back in 12 repeats of its kind.
+- Of the 10 scenes without an answer on Vitest 4 and Node 22.19, 6 are the same on the base (a
+  changed setup file with two names) and 4 are `route` after an update, where the base gives a
+  wrong verdict instead.
+- Time without the slow resolver: 1,036 waits in 180 pairs. Median difference 0 ms, head more than
+  0.5 s later in 21 and earlier in 71; last answer of a pair: median -1 ms, at most +1,009 ms.
+
 ## Open
 
-Being repeated in 53283129170: the Stop hook at its limit while lists are open, and the folder wait beside
-a remote without an answer.
+Being repeated in 53286131947: how often the Stop hook reaches its limit on each program, the same in a
+project of 600 test files right after an update, and the macOS waits without an answer in a moved
+worktree.
