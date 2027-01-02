@@ -66,6 +66,9 @@ Read in the code, except where a run is named.
    Its job `installer` in `rust-parity.yml` is left out: it expects exactly 68 tests, and `rust.yml`
    has the job. Since that branch, the tests of `install-sh-rust.test.ts` that need the Rust program
    are skipped unless `SQUEAL_BIN` names it. So both steps in `rust.yml` that run them now name it.
+   One consequence: 0.1.812 has the recorder 7, node:test 12 and Vitest 3, and the betas have 10, 14
+   and 4. So on this branch the test cannot ask for the raise to 11 that row 032-1424 needs. That
+   raise must be in the line of the betas before it comes here, as the checklist below says.
 
 These fit together: `--recover` in both languages knows the way back `rollback/0.1.812`; the release
 line's changes to `record_switch` go through the journal of row 1229; Codex runtimes that only
