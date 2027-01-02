@@ -155,6 +155,9 @@ consumer hears once. Each is made before the line is printed, for the calls that
 run at once. If the write fails, the call removes its mark again (`untell`), so
 the next call says it. An install registers its session with such an output. A
 hook killed between the mark and the write has used it up.
+`untell` removes the mark by its name and does not look whose it is. If another
+call of the same session has marked a newer daemon while the first one still
+stood on its closed output, that mark goes too, and the sentence comes twice.
 
 ## Lifecycle (109 and offline end)
 
