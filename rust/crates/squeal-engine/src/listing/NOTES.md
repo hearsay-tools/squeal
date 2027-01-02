@@ -275,7 +275,9 @@ No row tells these, as with every other input: what gets at the disk past `fs` (
 what the runner's own process lists (`globalSetup`, `import.meta.glob`). For a made-up
 name or one from the time (below) that is also one that the test itself keeps in
 `node:sqlite` and takes again in the next run, or that a server hands it which `globalSetup`
-started. The TypeScript engine has the same limit.
+started, or that a tool outside the test keeps and hands over while the file runs: a transform
+whose text Jest has in its cache, or a Vitest plugin. By hand such a test fails from the second
+run on. The TypeScript engine has the same limit.
 
 *A name from the time.* `out/run-${process.pid}-${Date.now()}`, made with `mkdir`, is such a
 name too: no run that begins later has that millisecond. The recorder takes the 13 digits
@@ -287,9 +289,6 @@ each file starts (`squeal.testFileStarted`). For Vitest and `node:test` it is th
 that the process made before its first one for the file. There a module can take a time for
 all files of a worker (`isolate: false`) after any of them started, so once a process or a
 thread has worked for another file, no name from the time counts.
-A limit: a Jest transformer that writes the current time into the code (a build stamp) keeps
-it in Jest's cache. A test that names a folder by that stamp counts as one that names it anew,
-and by hand it fails from the second run on. 0.1.812 answers the same.
 A whole second is none either: a time rounded to a second, a minute or a day comes again. So
 one name in a thousand costs a run more.
 Another process can have such a name in the same second, so it counts only for a folder that
