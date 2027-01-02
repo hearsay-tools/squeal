@@ -1,0 +1,61 @@
+name: Review 1395 tests
+on:
+  push:
+    branches: [probe/review-1395-d311-tests]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  SHA: c539dc3470512faeccb98d5293595f652f9e0852
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      matrix:
+        primary: [dev, floor]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c539dc3470512faeccb98d5293595f652f9e0852
+          fetch-depth: 5
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$SHA"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short; git diff --exit-code --stat
+          primary=$(command -v node); peer=$FLOOR
+          if [ '${{ matrix.primary }}' = floor ]; then peer=$primary; primary=$FLOOR; fi
+          echo "SQUEAL_NODE=$primary" >> "$GITHUB_ENV"
+          echo "SQUEAL_PEER_NODE=$peer" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust; rustup toolchain install
+      - name: Named and registration
+        working-directory: rust
+        run: |
+          export PATH="${SQUEAL_NODE%/*}:$PATH" SQUEAL_BIN="$PWD/target/debug/squeal"
+          node -v; "$SQUEAL_PEER_NODE" -v
+          cargo build --locked -p squeal-cli
+          rc=0
+          cargo test --locked --no-fail-fast -p squeal-cli -- status_wait:: --include-ignored --test-threads=1 || rc=1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test store_and_engine --test hooks_and_settlement --test daemon_service --test hook_protocol -- registration:: --include-ignored --test-threads=1 || rc=1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test registration_hosted --test registration_root_lock -- --include-ignored --test-threads=1 --skip host_pool_child || rc=1
+          git status --short; exit "$rc"
+      - if: always() && matrix.primary == 'dev'
+        run: pnpm run lint && pnpm run typecheck
