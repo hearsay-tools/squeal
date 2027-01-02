@@ -62,3 +62,28 @@ could already have been known when the unnamed wait began.
 **Not tested here:** macOS, parity, full suites (CI 53238739221 and Rust
 53238736831 pending when checked), standard benchmark, remote runners or a
 config that rewrites on every load. The last case was withdrawn with 1366.
+
+## Follow-up: did both waits beat the slow test?
+
+53242560991 rotated all three builds on one machine per scene, six passes
+and six failures each. Five waits began when `t00` started its 10 s sleep.
+In `drop`, `t23` lost its import then. A round counts only if both `t22` and
+`small.mjs` answered before `t00` finished.
+
+| Scene | beta.267 | `c42d032e1d` | `80183bd233` |
+| --- | ---: | ---: | ---: |
+| `five` | 11/12 | 11/12 | 12/12 |
+| `drop` | 7/12 | 10/12 | 11/12 |
+
+Only beta.267 `five` round 3 split: `t22` answered early, but the source
+also needed `t23`, in `t00`'s batch. Of nine late `t22` answers, seven runs
+started after `t00` finished. Two shared its batch (`c42d032e1d`, `five` 3
+and `drop` 5). The test processes exited at 340 and 330 ms, but the daemon
+recorded the batches ending at 10,030 and 10,085 ms. No separate completed
+`t22` run waited for a look. The two extra `t23` selections in `drop` did
+not change the verdicts.
+
+The earlier pair (53242140445) also showed no increase: beta.267 versus
+`c42d032e1d` was 12/12 versus 11/12 in `five`, 9/12 versus 11/12 in `drop`.
+The hunt repair `bb305ebc0e` passed seed 3722 unchanged in 53242247552
+(28 steps, 1,962 comparisons).
