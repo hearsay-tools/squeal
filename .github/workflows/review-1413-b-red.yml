@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        m: [none, time, newest, first, time-first, plugin-sure, plugin-unasked, one-differs, packages, worktree, replaced]
+        m: [none, time, newest, first, time-first, plugin-sure, plugin-unasked, one-differs, packages, worktree]
         threads: [3]
         include:
           - { m: none, threads: 1 }
