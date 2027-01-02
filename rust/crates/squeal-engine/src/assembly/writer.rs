@@ -612,19 +612,27 @@ impl WorktreeEngine {
     }
     /// An edit during the first listing: no key names a reader yet, but the
     /// hosts can be told. Anything else than new bytes starts them again, but
-    /// not the first look at a directory or at a file as the store has it.
-    fn first_edit(&self, pass: &Pass, look: bool) -> Option<Impact> {
+    /// not the first look at a directory or at a file as the store has it. A
+    /// file that was written as it was does so once: the configuration can
+    /// write it at each load, and that had no end (032-1366).
+    fn first_edit(&mut self, pass: &Pass, look: bool) -> Option<Impact> {
         let rev = pass.revision();
-        let moved = !pass.moved().is_empty() || !rev.touched().is_empty();
-        if moved != look || !look && rev.changes().is_empty() {
+        let touched = if look { &[][..] } else { rev.touched() };
+        let known = self.looks.rewritten.len();
+        self.looks.rewritten.extend(touched);
+        if self.looks.rewritten.len() > known {
             return None;
         }
-        let invalidations = rev
-            .changes()
-            .iter()
-            .map(|c| {
-                (c.old_hash.is_some() && c.new_hash.is_some()).then_some(())?;
-                let name = self.ledger.paths().require(c.path).ok()?;
+        if !look && (!pass.moved().is_empty() || rev.changes().is_empty() && touched.is_empty()) {
+            return None;
+        }
+        let edited = |c: &crate::revision::Change| {
+            (c.old_hash.is_some() && c.new_hash.is_some()).then_some(c.path)
+        };
+        let invalidations = (rev.changes().iter().map(edited))
+            .chain(touched.iter().copied().map(Some))
+            .map(|id| {
+                let name = self.ledger.paths().require(id?).ok()?;
                 Some(InvalidatedPath {
                     path: str::from_utf8(name).ok()?.into(),
                     kind: squeal_wire::runner::Change::Change,
