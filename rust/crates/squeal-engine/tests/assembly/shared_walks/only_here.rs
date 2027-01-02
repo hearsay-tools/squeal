@@ -232,7 +232,10 @@ fn what_only_this_worktree_has_is_seen_or_asked_for() {
         is(differ == (case.walks != Taken), format!("differ {differ}"));
 
         let (here, left, said) = listed(&b, Some(&store), case.walks);
-        is(here == own, "the lists are not those of this worktree".into());
+        is(
+            here == own,
+            "the lists are not those of this worktree".into(),
+        );
         let all = said.all();
         let taken = all.iter().any(|l| l.contains("6 taken over from"));
         let whole = matches!(case.walks, Taken | AskedFor);
