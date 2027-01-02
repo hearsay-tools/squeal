@@ -12,7 +12,7 @@ use std::{
 };
 
 /// The real daemon serving this clone (`--serve-live-inherited <common dir>`).
-pub(super) fn daemon_pid(common: &Path) -> String {
+pub(crate) fn daemon_pid(common: &Path) -> String {
     let by = Instant::now() + Duration::from_secs(8);
     loop {
         for entry in fs::read_dir("/proc").unwrap().flatten() {
@@ -37,7 +37,7 @@ pub(super) fn daemon_pid(common: &Path) -> String {
     }
 }
 
-pub(super) fn signal(pid: &str, name: &str) {
+pub(crate) fn signal(pid: &str, name: &str) {
     let ok = Command::new("kill")
         .args([&format!("-{name}"), pid])
         .status()

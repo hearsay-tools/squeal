@@ -57,7 +57,7 @@ pub(super) fn stands(
 ) -> bool {
     let same = |now: Value| {
         let same = ["revision", "withdrawals", "conflict", "problem"];
-        same.iter().all(|k| now[*k] == obs[*k])
+        same.iter().all(|k| now[*k] == obs[*k]) && same_lists(obs, &now)
     };
     obs["revision"] == status["revision"]
         && store.moved_on(cut, status) == Some(false)

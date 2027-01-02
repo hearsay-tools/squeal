@@ -106,7 +106,7 @@ pub fn format_status(result: &Object, o: &FormatOptions<'_>) -> Result<JsString,
         lines.push(squeal_text::js![
             "Known failures: ",
             failure_count_text(&current),
-            not_current_text(&v.not_current)
+            not_current_text(&v.not_current, cmd)
         ]);
     }
     let validities: Vec<_> = v.known_failures.iter().map(|f| f.validity).collect();
