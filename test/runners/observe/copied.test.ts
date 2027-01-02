@@ -27,8 +27,8 @@ const run = (body: string, files: Record<string, string> = FILES) => {
     "main.mjs",
     { links: LINKS },
   );
-  const { paths = [], directories = [], absent = [], rewritten = [], ...rest } = inputs[0] ?? {};
-  return { paths, directories, absent, rewritten, gitKind: rest.gitKind, gitLook: rest.gitLook };
+  const { paths = [], directories = [], absent = [], rewritten = [] } = inputs[0] ?? {};
+  return { paths, directories, absent, rewritten };
 };
 const IN = ["data/file", "data/none", "data/sub/deep", "data/value"];
 
@@ -70,7 +70,7 @@ describe("observedInputs: a folder that the test copies", { timeout: 60_000 }, (
     `await fs.promises.cp(".", to, { recursive: true, ${LEFT_OUT} });`,
     `await new Promise((r) => fs.cp(".", to, { recursive: true, ${LEFT_OUT} }, r));`,
   ])("has what a filter lets pass, and of the rest only the names: %s", (body) => {
-    const { paths, directories, gitKind, gitLook } = run(
+    const { paths, directories } = run(
       `const to = fs.mkdtempSync(tmpdir() + "/copy-"); ${body} rmSync(to, { recursive: true });`,
       {
         ...FILES,
@@ -78,10 +78,9 @@ describe("observedInputs: a folder that the test copies", { timeout: 60_000 }, (
       },
     );
     expect(paths).toEqual(expect.arrayContaining(["data/value", "other/o", "src/a"]));
-    expect(paths).not.toContain("data/sub/deep");
+    for (const path of [".git", "data/sub/deep"]) expect(paths).not.toContain(path);
     expect(directories).toEqual(expect.arrayContaining(["", "data", "other", "src"]));
     expect(directories).not.toContain("data/sub");
-    expect([gitKind, gitLook]).toEqual([undefined, undefined]);
   });
 
   it.each(["", "folder", "file"])("the same if the copy also follows links: %s", (out) => {
