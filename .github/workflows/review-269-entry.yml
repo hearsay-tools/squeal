@@ -1,0 +1,47 @@
+name: Review 269 directory entry
+on:
+  push:
+    branches: [probe/review-269-a-entry]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/probe}
+      - uses: actions/checkout@v4
+        with: {path: base, persist-credentials: false, ref: 1d12f53e0c415cae38bbedbb648e54ade37375d2}
+      - uses: actions/checkout@v4
+        with: {path: head, persist-credentials: false, ref: 1b24ba4f09f25216b9cbd382683503026ec7760a}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: head/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: head/.node-version}
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - name: Paired clean trees
+        run: |
+          for side in base head; do
+            (cd "$side"
+             git rev-parse HEAD
+             pnpm install --frozen-lockfile
+             (cd rust && rustup toolchain install && cargo build --locked -p squeal-cli --bin squeal)
+             git status --short; git diff --exit-code
+             python3 -u ../probe/.github/probe/scene.py
+             git status --short)
+          done
+      - name: Candidate checks
+        if: always()
+        working-directory: head
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short; git diff --exit-code
