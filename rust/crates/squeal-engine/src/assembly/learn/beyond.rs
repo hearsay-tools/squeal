@@ -46,6 +46,9 @@ impl WorktreeEngine {
 
     /// The modules that the key of this file had by its walk when the run was
     /// sent. None if that key is not the published one, or not surely true.
+    /// An edit during the run is no doubt (032-1417): such a run has no result that
+    /// a name could be missing for, and the next one says what it reads. If the
+    /// run wrote the file itself, its result can count.
     fn imported(
         &self,
         flight: usize,
@@ -58,7 +61,7 @@ impl WorktreeEngine {
         let key = index.get(&self.ledger, file)?;
         let ran = self.scheduler.selected(f.tier.id, id)?;
         if f.bar_all
-            || f.moved_key(id)
+            || f.by_run.contains(&id)
             || ran.key != key.key
             || self.tentative_inventory()
             || self.walks.unconfirmed.has(file)
