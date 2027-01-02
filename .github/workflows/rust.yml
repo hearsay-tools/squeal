@@ -8,6 +8,7 @@ on:
       marks: {default: ""}
       parts: {default: "none"}
       adapter: {default: ""}
+      only: {default: ""}
       filter: {default: "test_news ledger"}
       shards: {default: "registration boundary"}
 permissions: {contents: read, actions: read}
@@ -240,6 +241,7 @@ jobs:
             git log --oneline -1; sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" ../package.json
             cargo build -q --locked --release --target "$T" -p squeal-cli
             [ -d $P/$n ] || cp -a $P/base $P/$n
+            (cd ../plugins/claude-code && find dist -type f) | while read -r f; do [ ! -f "$P/$n/$f" ] || cmp -s "../plugins/claude-code/$f" "$P/$n/$f" || { echo "new: $f"; cp "../plugins/claude-code/$f" "$P/$n/$f"; }; done
             cp target/$T/release/squeal $P/$n/bin/squeal; $P/$n/bin/squeal --version
           done
       - uses: actions/checkout@v4
@@ -259,6 +261,14 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
+          if [ -n "${{ inputs.only }}" ]; then
+            for a in stable now; do
+              timeout 3000 node probe706/only.mjs $a $P/$a $O/only-$a.json > $O/only-$a.txt 2>&1 || { rc=1; tail -12 $O/only-$a.txt | cut -c1-600; }
+              sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true
+              grep -hE "^CASE|never|error" $O/only-$a.txt || true
+            done
+            exit $rc
+          fi
           r=0
           for order in "now stable" "stable now"; do r=$((r+1)); for a in $order; do
             echo "== $a round $r $(date -u +%T)"; export PERF=; [ $r = 2 ] || PERF=4
