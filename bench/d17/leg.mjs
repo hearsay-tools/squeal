@@ -14,6 +14,8 @@ const QUIET_CALLS = 30;
 const NEWS_CALLS = 10;
 const REST_MS = 60_000;
 /** What the agent does after an edit: it waits with a name or without, or works on and is told. Three breaks each. */
+/** Milliseconds between two calls of an agent that waits to be told. With 250 the cell showed the step (032-1422). */
+const TOLD_STEP = 20;
 const WAITS = ["the test", "the source file", "no name", "told by a hook"];
 
 const kit = new Kit({ arm, install, lane, out, total: files + 1 }); // and the probe
@@ -68,7 +70,7 @@ async function edit(i, broken, way) {
   let after = () => {};
   if (way === "told by a hook") {
     while (!told && seconds(from) < 60) {
-      await sleep(250);
+      await sleep(TOLD_STEP);
       told = said(await side.toolCall("Read", path, first), broken);
     }
     if (told) took = seconds(from);
