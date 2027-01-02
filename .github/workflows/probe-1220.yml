@@ -1,0 +1,43 @@
+name: Probe 1442
+on: {push: {branches: ['probe/first-stat-1442']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_DEBUG: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [line, repair]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - if: matrix.what == 'line'
+        run: git checkout -q 91758520c0 -- rust
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Seed 4
+        working-directory: rust
+        shell: bash
+        run: |
+          set -uo pipefail
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > $RUNNER_TEMP/built || exit 1
+          b=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' $RUNNER_TEMP/built | tail -1)
+          cd crates/squeal-daemon; export SQUEAL_NODE=$(command -v node) HUNT_LISTS=1 HUNT_SHADOW=1 HUNT_STEPS=28 HUNT_SEED=4; bad=0
+          for i in 1 2 3 4; do $b hunt::random_steps --exact --ignored --nocapture > $RUNNER_TEMP/o 2>&1 || bad=$((bad+1)); grep -aE "HUNT (FOUND|CLEAN)" $RUNNER_TEMP/o | cut -c1-200; done
+          echo "CHECKS ${{ matrix.what }} red $bad of 4"; [ $bad = 0 ]
