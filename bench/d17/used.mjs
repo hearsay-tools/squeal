@@ -105,7 +105,7 @@ await kit.measure(async () => {
   await sleep(15_000);
   await side.squeal(["stop"], { cwd: first });
   await sleep(3000);
-  // Before a first start an import can fit no result to the worktree, and none ever counts (032-1427).
+  // Before a first start an import cannot fit CI's results to the worktree (032-1427).
   const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
   kit.cell("import of the CI results after the first listing", taken.ms / 1000);
   if (taken.code !== 0) kit.wrong("import", taken.text);
