@@ -1,0 +1,60 @@
+name: Review 268 builds and liveness
+on: {push: {branches: [probe/review-268-build]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: 11feca8f070a2c3bf547d218b6aaa466f64eb065}
+          - {which: base, rev: 42c5c4bf2f27b14638229819ff1e3c0a6238b37d}
+    env:
+      WHICH: ${{ matrix.which }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, sparse-checkout: .github}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', persist-credentials: false, path: subject}
+      - uses: actions/checkout@v4
+        if: matrix.which == 'head'
+        with: {ref: squeal--v0.1.812, persist-credentials: false, path: stable, sparse-checkout: plugins/claude-code}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: subject/.node-version, cache: pnpm, cache-dependency-path: subject/pnpm-lock.yaml}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Pinned release build
+        working-directory: subject/rust
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$TMPDIR/bins"
+          cp target/release/squeal "$TMPDIR/bins/$WHICH"
+          sha256sum "$TMPDIR/bins/$WHICH"
+          git status --short
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair-${{ matrix.which }}
+          path: ${{ runner.temp }}/bins
+          retention-days: 2
+      - name: Liveness
+        if: matrix.which == 'head'
+        run: |
+          git -C stable rev-parse HEAD
+          python3 -u .github/live.py
+      - name: Source checks
+        if: always() && matrix.which == 'head'
+        working-directory: subject
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code --stat
