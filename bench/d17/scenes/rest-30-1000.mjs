@@ -100,6 +100,10 @@ export const scene = (worktrees, folders, more = {}) => ({
     s.row("the sessions begin within, s", (Date.now() - began) / 1000);
     const look = new Look(s);
     const halves = more.halves ?? 24;
+    if (more.onlyTurn) {
+      for (const one of agents) await one.prompt();
+      return timeline(s, look, "D in a turn", halves);
+    }
     more.phase?.(s, "A");
     await timeline(s, look, "A begun", halves);
     more.phase?.(s, "B");
