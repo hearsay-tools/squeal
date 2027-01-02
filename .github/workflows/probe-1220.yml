@@ -1,0 +1,32 @@
+name: Probe a group under edits
+on: { push: { branches: ["probe/group-1397"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd rust; rustup toolchain install; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2
+      - uses: actions/upload-artifact@v4
+        with: { name: squeal-trace, path: rust/target/debug/squeal, retention-days: 5 }
+  group:
+    needs: build
+    strategy: { fail-fast: false, matrix: { n: [1600, 5000] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-trace }
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP; R=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"; nproc; mkdir -p $RUNNER_TEMP/v1
+          mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s; printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable; chmod +x out/squeal-stable
+          for i in 1 2; do RH=$R K=3 timeout 400 python3 t1397x.py new$i ${{ matrix.n }} - $PWD/out/squeal .8; RH= K=3 timeout 400 python3 t1397x.py stable$i ${{ matrix.n }} - $PWD/out/squeal-stable .8; done; true
+      - uses: actions/upload-artifact@v4
+        with: { name: "trace-${{ matrix.n }}", path: "${{ runner.temp }}/v1", retention-days: 5 }
