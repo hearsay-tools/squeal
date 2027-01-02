@@ -34,6 +34,7 @@ use steps::{STEPS, Step};
 
 mod beside;
 mod extra;
+mod first;
 mod groups;
 mod known;
 mod life;
@@ -427,6 +428,7 @@ fn random_steps() {
     };
     let all = STEPS.iter().chain(extra::STEPS);
     let all = all.chain(groups::asked().then_some(groups::STEP));
+    let all = all.chain(first::asked().then_some(first::STEP));
     let all = all.chain(lists::asked().then_some(lists::STEP));
     let steps: Vec<&Step> = all.filter(named).collect();
     assert!(!steps.is_empty(), "no step is named {only}");
