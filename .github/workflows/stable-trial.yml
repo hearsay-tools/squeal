@@ -1,0 +1,63 @@
+name: Unheard start
+on:
+  push:
+    branches: ["probe/unheard-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  static:
+    name: fmt, clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: rustup toolchain install && cargo fmt --check
+        working-directory: rust
+      - if: always()
+        run: cargo clippy --locked --features squeal-daemon/dev-harness -p squeal-daemon -p squeal-cli --all-targets -- -D warnings
+        working-directory: rust
+  tests:
+    name: hook tests ${{ matrix.tree }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [with the repair, other hook tests]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - if: matrix.tree == 'without it'
+        run: git checkout HEAD~1 -- . && git checkout HEAD~2 -- rust/crates/squeal-cli/src rust/crates/squeal-daemon/src && git diff --stat HEAD
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - if: matrix.tree != 'other hook tests'
+        working-directory: rust
+        run: |
+          SQUEAL_NODE=$(command -v node) cargo test --locked --no-fail-fast -p squeal-cli --test cli -- daemon::sessions daemon::hung
+      - if: matrix.tree == 'other hook tests'
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked --no-fail-fast -p squeal-cli --test cli -- hook daemon::together daemon::restart daemon::after_crash daemon::deadline
+          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-daemon -- waiter invocation hook
