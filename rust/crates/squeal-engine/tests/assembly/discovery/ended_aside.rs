@@ -1,7 +1,7 @@
 //! 032-1384. A run that no edit cut ends while the edit's listing goes on, and the
 //! next edit ends that listing. The run still waits for a whole listing. Under edits
 //! that come faster than one, no edit's own test ran until they stopped.
-use super::busy::{now, ready};
+use super::busy::{file, now, ready};
 use super::cut_aside::{Seen, did, start_files};
 use super::*;
 use squeal_engine::outcomes::{Check, Known, Provenance, State};
@@ -106,12 +106,8 @@ fn an_edit_has_its_own_part_after_it_ended_the_run_of_an_earlier_one() {
     });
     assert!(e.active_tiers().all(|tier| tier.id != run));
     assert_eq!(did(&t, "slow"), 2);
-    assert!(
-        e.status().files.iter().all(|f| f.current),
-        "{:?}",
-        e.status()
-    );
     for name in ["slow", "other", "r0", "r1", "r2", "r3", "r4"] {
+        assert!(file(&e, &format!("{name}.test.mjs")).current, "{name}");
         assert_eq!(seen.runs(name), 1, "{name}");
     }
     e.shutdown().unwrap();
