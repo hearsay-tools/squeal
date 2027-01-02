@@ -1,8 +1,8 @@
 //! 032-1394. Somebody writes all the time in a folder that a test lists. Each
-//! new name there would end the listing of all tests, so none could end. After
-//! a few that did so the folder counts as one that nobody can list: its readers
-//! get no key, and the others wait no longer. It is listed again once it stands
-//! still.
+//! new name there would end the listing of all tests, so none could end. Once
+//! that has held somebody up for ten seconds, with no result meanwhile, the folder
+//! counts as one that nobody can list: its readers get no key, and the others wait
+//! no longer. It is listed again as soon as it stands still.
 mod rests;
 
 use super::{
@@ -20,8 +20,9 @@ use std::{
 };
 
 /// So long a folder holds somebody up before it is hidden: each look that it
-/// ended was for a listing, an edit or a run that ended. A build that ends sooner
-/// hides nothing, and who waits has the answer as soon as it has ended.
+/// ended was for a listing, an edit or a run that ended, and no result was saved.
+/// A build that ends sooner hides nothing, and who waits has the answer as soon as it
+/// has ended.
 const HELD_MS: u64 = 10_000;
 /// Two moves with more than this between them are not in a row, or more than a
 /// listing takes that they can end.
@@ -32,7 +33,7 @@ const STILL_MS: u64 = 200;
 const MOST_STILL_MS: u64 = 1_000;
 /// For a folder that a run may have left somebody behind in, see `rests.rs`.
 const LONGEST_MS: u64 = 30_000;
-/// The looks at a hidden folder: one directory each, and no listing. Who asks, or
+/// The looks at a watched folder: one directory each, and no listing. Who asks, or
 /// has just lost the folder, sees the end at once.
 const LOOK_MS: u64 = 50;
 const LATER_MS: u64 = 500;

@@ -797,22 +797,30 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 - **A folder that moves between the looks** (032-1394). These looks succeed, but
   each ends the listing under way, and a run is judged by a look that finds
   nothing moved. Once such moves in a row have held somebody up for ten seconds (a
-  listing, the end of a run, an edit) the folder is hidden (`restless.rs` here and in
-  `listing/`): `unlisted` in each look, until it was still for a moment, 0.2 to 1 s by
-  the gaps in this writing. A build that ends sooner hides nothing. What a test
-  writes where it lists does not hide it, so note each run that was open since the
-  last look, also one that began and ended between two.
+  listing, the end of a run, an edit) and no result was saved meanwhile, the folder is
+  hidden (`restless.rs` here and in `listing/`): `unlisted` in each look, until it was
+  still for a moment, 0.2 to 1 s by the gaps in this writing. A build that ends sooner
+  hides nothing. What a test writes where it lists does not hide it, so note each run
+  that was open since the last look, also one that began and ended between two.
   A folder is listed again only when no listing and no judgement is under way.
-  Its readers had no key meanwhile, which also ends the rest of their refused runs.
-  So a rest must not hide who writes there: a move during the test's own run counts
-  as its own, and no event tells of a name that git ignores. While a test rests its
-  folders are looked at (`listing/restless/rests.rs`), and what moves then hides them.
-  That is one round, however many tests list the folder. What a run left behind can
+  A look that took half a second is no time in which the folder stood still: its
+  moment is the end of the look.
+  `look_for_still_folders` reads each watched folder by itself, every 50 ms for a minute
+  after it began or somebody asked, then every 500 ms. Without such a folder there is
+  no wake for it.
+- **A test that rests because of somebody else** (032-1394). A move during its own run
+  counts as its own, and no event tells of a name that git ignores. So while it rests
+  its folders are looked at (`listing/restless/rests.rs`). If one moves, the test waits
+  for its end and then starts anew (`try_now`), however many refused runs it had. The
+  folder is listed as before, so an edit or a request meanwhile has its runs as ever.
+  If none moved in the first two looks, one run tells whether the test did it itself:
+  the last write can have come with the third run. That is instead of the first rest.
+  One wait is one round, however many tests list the folder. What a run left behind can
   write after each, so the rounds in a row are counted, up to ten, and each after the
   first takes a longer pause. A saved result of such a test, a move between the runs
   and a request (`somebody_asks`, from the daemon's `control`) end that.
-  A request waits for the release as it does for a listing, to its own limit
-  (`FileView::awaits_folder`).
+  A request waits for the end as it does for a listing, to its own limit
+  (`FileView::awaits_folder`), also for the first two looks, when nobody knows yet.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

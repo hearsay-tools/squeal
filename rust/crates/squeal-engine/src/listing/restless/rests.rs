@@ -1,7 +1,9 @@
 //! A test rests after a few refused runs. What moved during its own run it can
 //! have moved itself, and no event tells of a name that git ignores. So somebody
 //! who writes in a folder that it lists is not seen, nor is the end of that. Its
-//! folders are looked at while it rests: what moves then, somebody else moves.
+//! folders are looked at while it rests: what moves then, somebody else moves. The
+//! test waits until the folder stands still, and then it runs. The folder is listed
+//! as before, so an edit or a request has the runs that it had without this.
 use super::*;
 
 /// The first look, and the pause after it. Each later one is twice as long.
