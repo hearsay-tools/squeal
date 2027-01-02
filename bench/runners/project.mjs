@@ -139,6 +139,7 @@ export function project(runner, files, docker) {
     modulePath,
     moduleText,
     dataPath,
+    testPath,
     setup,
     newTest,
     write,

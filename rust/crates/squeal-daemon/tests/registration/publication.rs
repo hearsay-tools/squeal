@@ -1,5 +1,5 @@
 use super::*;
-use crate::late::beside_edit;
+use crate::late::{beside_edit, told};
 
 /// The looks at the disk that found nothing new. macOS can tell of an edit after
 /// a read that has it already: the engine looks once more, and says "ask again"
@@ -149,7 +149,8 @@ fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
         let _ = h.fresh(short());
         let _ = h.refresh(false, short());
     }
-    let proof = h.fresh(end()).unwrap();
+    // macOS can still tell of the files that were written before the start.
+    let proof = beside_edit(|| h.fresh(end()));
     assert!(proof.fresh && proof.files.len() > FILES);
     assert!(!h.retire(end()).unwrap().failed);
 }
@@ -158,6 +159,11 @@ fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
 /// changes after the pass that closes the listing, and is as it was before the
 /// next pass. Once is an edit like any other (032-550). The second time at the
 /// same revision the step fails, and the flag tells that it did.
+///
+/// It edits until a step fails. So the news of one edit must not come during the
+/// next: a look then finds that one in time, no step fails, and this edits again,
+/// without end. FSEvents is that late once a listing takes less than the news
+/// (032-1366), so this waits for it before the look.
 fn failing_first_keys(
     repo: &Repo,
     files: usize,
@@ -172,6 +178,7 @@ fn failing_first_keys(
     let source = repo.root.join("wide.mjs");
     const WIDE: &str = "export {};\n";
     fs::write(&source, WIDE).unwrap();
+    let root = repo.root.clone();
     let moved = std::sync::atomic::AtomicBool::new(false);
     let imports = format!("import './wide.mjs';\n{}", fixture::journal::PASS);
     fs::write(repo.root.join("wide0.test.mjs"), imports).unwrap();
@@ -183,6 +190,7 @@ fn failing_first_keys(
         let e = j.engine();
         if matches!(cut, Cut::BeforePoll) && moved.swap(false, Ordering::SeqCst) {
             fs::write(&source, WIDE).unwrap();
+            told(&root);
         }
         if !matches!(cut, Cut::Published) || seen.load(Ordering::SeqCst) {
             return;
@@ -225,7 +233,7 @@ fn hooks_that_keep_coming_do_not_restart_a_listing_after_a_failed_step() {
         let _ = h.fresh(Instant::now() + Duration::from_millis(15));
     }
     assert!(failed.load(Ordering::SeqCst), "no step failed");
-    assert!(h.fresh(end()).unwrap().fresh);
+    assert!(beside_edit(|| h.fresh(end())).fresh);
     assert!(!h.retire(end()).unwrap().failed);
 }
 
