@@ -1,0 +1,52 @@
+name: Review 269 a scenes
+on:
+  push:
+    branches: ["probe/review-269-a-s*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  BUILD: "53277739200"
+  BUILD2: "53291783367"
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs: { jobs: "${{ steps.x.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: x
+        run: echo "jobs=$(node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync("probe/jobs.json","utf8")))')" >> $GITHUB_OUTPUT
+  scene:
+    needs: list
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.os || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: { job: "${{ fromJSON(needs.list.outputs.jobs) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.job.node || '26.13.0' }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ runner.os }}-base", run-id: "${{ env.BUILD }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/a" }
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ runner.os }}-head", run-id: "${{ env.BUILD2 }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/b" }
+      - name: Scenes
+        env: { LINES: "${{ matrix.job.lines }}", PAR: "${{ matrix.job.par || '1' }}", V: "${{ matrix.job.v || '5' }}", ONLY: "${{ matrix.job.only }}", OLD: "${{ matrix.job.old || 'older' }}" }
+        run: |
+          R=$(cd "$RUNNER_TEMP" && pwd -P); export ARMS=$R/arms WORK=$R/w TEMPLATE=$R/t PNPM_STORE=$R/store TMPDIR=$R/tmp
+          mkdir -p $ARMS $WORK $TEMPLATE $TMPDIR; tar -C $ARMS -xzf $R/a/arm.tgz; tar -C $ARMS -xzf $R/b/arm.tgz; git fetch -q --depth 1 origin refs/tags/squeal--v0.1.812; mkdir -p $ARMS/stable $R/st; git archive FETCH_HEAD plugins/claude-code | tar -x -C $R/st; printf '#!/bin/sh\nexec %s/st/plugins/claude-code/bin/squeal "$@"\n' "$R" > $ARMS/stable/squeal; chmod +x $ARMS/stable/squeal; ls $ARMS; for a in $ARMS/*; do $a/squeal --version; done
+          npm i -g pnpm@10.32.0 >/dev/null
+          bash probe/template.sh $V
+          (cat /proc/cpuinfo 2>/dev/null || true) | grep -m1 "model name" || true; uname -sr
+          cd probe; printf '%s\n' "$LINES" > $R/lines; i=0
+          while read -r line; do [ -n "$line" ] || continue; i=$((i+1)); echo "$(printf %03d $i) $line"; done < $R/lines > $R/jobs; wc -l $R/jobs
+          mkdir -p $R/o; xargs -P "$PAR" -L 1 sh -c 'n=$0; node --disable-warning=ExperimentalWarning "$@" > '$R'/o/$n 2>&1' < $R/jobs || true
+          for f in $R/o/*; do grep -h "^== " $f || { echo "== NOTHING $(basename $f)"; tail -5 $f; }; done
+          echo "-- details"; for f in $R/o/*; do cut -c1-900 $f | sed 's/^== /-- /'; done > $R/details.txt; wc $R/details.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "o-${{ strategy.job-index }}", path: "${{ runner.temp }}/details.txt", retention-days: 5 }

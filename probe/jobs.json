@@ -1,0 +1,29 @@
+[
+{
+"name": "steady 1",
+"lines": "steady.mjs mix update 5000 8 601\nsteady.mjs route stop 5000 8 602\nsteady.mjs plain live 5000 8 603"
+},
+{
+"name": "steady 2",
+"lines": "steady.mjs busy stop 5000 8 604\nsteady.mjs mix live 5000 8 605\nsteady.mjs route update 5000 8 606"
+},
+{
+"name": "restarts",
+"lines": "scene.mjs edit pass fail stop none 607\nscene.mjs edit fail pass stop none 608\nscene.mjs branch pass fail stop none 609\nscene.mjs branch fail pass stop none 610\nscene.mjs package pass fail stop none 611\nscene.mjs package fail pass stop none 612\nscene.mjs route pass fail stop none 613\nscene.mjs route fail pass stop none 614\nscene.mjs edit pass fail update none 615\nscene.mjs edit fail pass update none 616\nscene.mjs branch pass fail update none 617\nscene.mjs branch fail pass update none 618\nscene.mjs package pass fail update none 619\nscene.mjs package fail pass update none 620\nscene.mjs route pass fail update none 621\nscene.mjs route fail pass update none 622\nscene.mjs edit pass fail kill none 623\nscene.mjs edit fail pass kill none 624\nscene.mjs branch pass fail kill none 625\nscene.mjs branch fail pass kill none 626\nscene.mjs package pass fail kill none 627\nscene.mjs package fail pass kill none 628\nscene.mjs route pass fail kill none 629\nscene.mjs route fail pass kill none 630\nscene.mjs edit pass fail stop second 631\nscene.mjs edit fail pass stop second 632\nscene.mjs edit pass fail stop crowd 633\nscene.mjs edit fail pass stop crowd 634\nscene.mjs edit pass fail stop setup 635\nscene.mjs edit fail pass stop setup 636\nscene.mjs edit pass fail update second 637\nscene.mjs edit fail pass update second 638\nscene.mjs edit pass fail update crowd 639\nscene.mjs edit fail pass update crowd 640\nscene.mjs edit pass fail update setup 641\nscene.mjs edit fail pass update setup 642\nimport.mjs route fail 643\nimport.mjs edit fail 644\nremote.mjs vitest local late pass branch 645\nremote.mjs vitest local late fail branch 646\nremote.mjs vitest local late pass edit 647\nremote.mjs vitest local late fail edit 648"
+},
+{
+"name": "hooks from 268",
+"only": "head",
+"old": "base",
+"lines": "hooks.mjs same update 600 649\nhooks.mjs edit update 600 650\nhooks.mjs same update 600 651\nhooks.mjs edit stop 600 652\nhooks.mjs route stop 12 653\nhooks.mjs route update 12 654\nhooks.mjs heal update 12 655\nhooks.mjs setup kill 12 656"
+},
+{
+"name": "unheard and HEAD",
+"lines": "unheard.mjs other 657\nunheard.mjs hung 658\nunheard.mjs fail 659\nunheard.mjs other 660\nunheard.mjs hung 661\nunheard.mjs fail 662\nhead.mjs 40 663\nhead.mjs 40 664\nback.mjs 12 stop pass 665\nback.mjs 12 stop fail 666"
+},
+{
+"name": "mac",
+"os": "macos-15",
+"lines": "unheard.mjs other 667\nunheard.mjs hung 668\nunheard.mjs fail 669\nhead.mjs 20 670\nsteady.mjs mix stop 5000 6 671\nscene.mjs edit pass fail stop none 672\nscene.mjs edit fail pass stop none 673\nscene.mjs branch pass fail stop none 674\nscene.mjs branch fail pass stop none 675\nscene.mjs route pass fail stop none 676\nscene.mjs route fail pass stop none 677\nscene.mjs edit pass fail update none 678\nscene.mjs edit fail pass update none 679\nscene.mjs branch pass fail update none 680\nscene.mjs branch fail pass update none 681\nscene.mjs route pass fail update none 682\nscene.mjs route fail pass update none 683\nhooks.mjs edit update 12 684\nhooks.mjs heal stop 12 685"
+}
+]
