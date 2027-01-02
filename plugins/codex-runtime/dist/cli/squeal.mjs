@@ -35205,6 +35205,7 @@ function recordedFile(recorded2, file) {
     entry4 = {
       paths: /* @__PURE__ */ new Set(),
       listed: /* @__PURE__ */ new Set(),
+      shown: /* @__PURE__ */ new Set(),
       recursive: /* @__PURE__ */ new Set(),
       written: /* @__PURE__ */ new Set(),
       direct: /* @__PURE__ */ new Set(),
@@ -35250,6 +35251,7 @@ function addLine(recorded2, value, repeated2) {
   }
   addAll(entry4.paths, value.f);
   addAll(entry4.listed, value.l);
+  addAll(entry4.shown, value.p);
   addAll(entry4.recursive, value.r);
   addAll(entry4.written, value.w);
   addAll(entry4.direct, value.d);
@@ -35347,6 +35349,7 @@ function observedInputs(recorded2, completed2, paths) {
         ])
       ].sort(compare);
       const temporary = among2(entry4.temporary);
+      const unshown = temporary.length > 0 && entry4.shown.size === 0;
       const made = among2(madeAlone(testFile));
       const proven2 = (abs) => entry4.verified?.has(abs) === true && !entry4.missed.has(abs) && !entry4.modules.has(abs) && [...entry4.temporary].every((top3) => !abs.startsWith(`${top3}${sep10}`) || proven2(top3));
       const verifiedScratch = entry4.recursive.size > 0 ? [] : rewritten.filter((path) => proven2(paths.toAbsolute(path)));
@@ -35365,6 +35368,7 @@ function observedInputs(recorded2, completed2, paths) {
         ...recursive.length > 0 ? { recursive } : {},
         ...written2.length > 0 ? { written: written2 } : {},
         ...temporary.length > 0 ? { temporary } : {},
+        ...unshown ? { unshown } : {},
         ...made.length > 0 ? { made } : {},
         ...absent4.length > 0 ? { absent: absent4 } : {},
         ...rewritten.length > 0 ? { rewritten } : {},

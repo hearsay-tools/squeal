@@ -8,6 +8,8 @@ export interface RecordedFile {
   readonly paths: Set<AbsolutePath>;
   /** Listed. */
   readonly listed: Set<AbsolutePath>;
+  /** The worktree, if the test can know what an earlier run left beside a made-up name (032-1424). */
+  readonly shown: Set<AbsolutePath>;
   /** Listed with `recursive: true`, each in `listed` too (task 001-139). */
   readonly recursive: Set<AbsolutePath>;
   /** Written, created or removed. */
@@ -170,6 +172,7 @@ export function recordedFile(
     entry = {
       paths: new Set(),
       listed: new Set(),
+      shown: new Set(),
       recursive: new Set(),
       written: new Set(),
       direct: new Set(),
@@ -193,7 +196,7 @@ export function recordedFile(
 type Recorded = Partial<
   Record<
     | ("t" | "f" | "l" | "r" | "w" | "d" | "m" | "g" | "k" | "h")
-    | ("c" | "e" | "u" | "n" | "b" | "a" | "o" | "v" | "y" | "x"),
+    | ("c" | "e" | "u" | "n" | "b" | "a" | "o" | "p" | "v" | "y" | "x"),
     unknown
   >
 >;
@@ -230,6 +233,7 @@ function addLine(
   }
   addAll(entry.paths, value.f);
   addAll(entry.listed, value.l);
+  addAll(entry.shown, value.p);
   addAll(entry.recursive, value.r);
   addAll(entry.written, value.w);
   addAll(entry.direct, value.d);

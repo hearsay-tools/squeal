@@ -552,12 +552,10 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
     };
     let a = verified("a");
     let check = |launch: &Launch| t.own(launch, std::slice::from_ref(&a));
-    let mut unproved = row("a", &[], &[], &[dir, path])
-        .as_object()
-        .unwrap()
-        .clone();
-    unproved.insert("temporary", array![dir]);
-    assert!(t.own(&launch, &[Value::Object(unproved)]).is_empty());
+    assert!(
+        t.own(&launch, &[row("a", &[], &[], &[dir, path])])
+            .is_empty()
+    );
     assert_eq!(check(&launch), [format!("a {dir}"), format!("a {path}")]);
     assert!(t.own(&launch, &[a.clone(), verified("b")]).is_empty());
     let guest = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
@@ -565,6 +563,74 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
     let overlap = t.scratch(&launch, &[verified("b")]);
     launch.share(&overlap);
     assert!(check(&launch).is_empty());
+}
+
+/// 032-1424. Nobody looks into a folder below an ignored one before a run, and the
+/// run leaves what it made there.
+#[test]
+fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() {
+    let t = Tree::new(
+        "by-chance",
+        "tmp/\n",
+        &["tmp/nested/old", "tmp/nested/deep/old", "a"],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let launch = t.launch();
+    let of = |dir: &str, made: &[&str], random: bool, unshown: bool| {
+        let (path, none) = (format!("{dir}/t-Ab/out"), format!("{dir}/t-Ab/none"));
+        put(&t.root(), &path);
+        let row = row("a", &[&none], &[dir], &[&path]);
+        let mut fields = row.as_object().unwrap().clone();
+        let names = |all: &[&str]| all.iter().map(|&p| Value::from(p)).collect::<Vec<_>>();
+        let named = format!("{dir}/t-Ab");
+        fields.insert("made", names(made));
+        let temporary = random.then_some(named.as_str());
+        fields.insert("temporary", names(temporary.as_slice()));
+        if unshown {
+            fields.insert("unshown", Value::from(true));
+        }
+        let scratch = t.scratch(&launch, &[Value::Object(fields)]);
+        let own = scratch.files.into_values().flatten();
+        let own = own.inspect(|(_, own)| {
+            // No run makes the folder where the one around it is missing.
+            assert!(!own.may_stay || own.input.as_deref() == Some(dir));
+        });
+        let mut own: Vec<_> = own.map(|(p, own)| (p, own.top, own.may_stay)).collect();
+        own.sort();
+        own.into_iter()
+            .map(|(p, top, stays)| (p == none, top.to_str().unwrap().to_owned(), stays))
+            .collect::<Vec<_>>()
+    };
+    let all = |top: &str, stays| {
+        vec![
+            (true, top.to_owned(), stays),
+            (false, top.to_owned(), stays),
+        ]
+    };
+    assert_eq!(of("tmp", &[], true, true), all("tmp/t-Ab", true));
+    // No launch looks there, but what `tmp/nested` has is older than this one.
+    assert_eq!(
+        of("tmp/nested/deep", &[], true, true),
+        all("tmp/nested/deep/t-Ab", true)
+    );
+    assert_eq!(
+        of("tmp/nested", &[], true, true),
+        all("tmp/nested/t-Ab", true)
+    );
+    // Now it has changed.
+    assert_eq!(of("tmp/nested/deep", &[], true, true), []);
+    // The run may have listed the folder that it is in.
+    assert_eq!(of("tmp/nested", &[], true, false), []);
+    assert_eq!(of("tmp", &[], true, false), all("tmp/t-Ab", false));
+    // The name alone says nothing, nor does it of a folder that is new as well, whether or
+    // not the row says so.
+    assert_eq!(of("tmp/nested", &[], false, true), []);
+    assert_eq!(of("tmp/nested/new", &["tmp/nested/new"], true, true), []);
+    assert_eq!(of("tmp/nested/more", &[], true, true), []);
+    assert_eq!(
+        of("tmp/new", &["tmp/new"], true, true),
+        all("tmp/new", false)
+    );
 }
 
 /// 032-1220. Of a run on another machine only a random part says who made a name.
