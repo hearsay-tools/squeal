@@ -14,6 +14,8 @@ struct Late {
     gets: Files,
     /// A new file beside the edit has every test file listed again.
     whole: bool,
+    /// Its list gets a mark. Otherwise the next daemon asks anyway.
+    marked: bool,
 }
 
 const BUILT: &str = "import {one} from '../src/core';export default one;";
@@ -27,6 +29,7 @@ const CASES: [Late; 5] = [
         has: &[("src/built.ts", BUILT)],
         gets: &[("src/built.js", "export default 2;")],
         whole: false,
+        marked: true,
     },
     Late {
         what: "a build writes index.js beside index.ts",
@@ -34,6 +37,7 @@ const CASES: [Late; 5] = [
         has: &[("built/index.ts", BUILT)],
         gets: &[("built/index.js", "export default 2;")],
         whole: false,
+        marked: true,
     },
     Late {
         what: "a build writes index.mjs beside index.js",
@@ -41,6 +45,7 @@ const CASES: [Late; 5] = [
         has: &[("built/index.js", BUILT)],
         gets: &[("built/index.mjs", "export default 2;")],
         whole: false,
+        marked: true,
     },
     Late {
         what: "a nearer node_modules folder",
@@ -58,6 +63,7 @@ const CASES: [Late; 5] = [
             ("src/node_modules/own/index.js", "export default 2;"),
         ],
         whole: false,
+        marked: false,
     },
     Late {
         what: "a tool writes the tsconfig that ours extends",
@@ -73,6 +79,7 @@ const CASES: [Late; 5] = [
             r#"{"compilerOptions":{"verbatimModuleSyntax":true}}"#,
         )],
         whole: true,
+        marked: false,
     },
 ];
 
@@ -101,7 +108,7 @@ fn within(seconds: u64, mut ready: impl FnMut() -> bool) -> bool {
 fn what_the_runner_did_not_hear_of_is_asked_for_by_the_next_daemon() {
     let mut wrong = vec![];
     for (n, late) in CASES.iter().enumerate() {
-        let (t, store) = (worktree(&format!("late-{n}")), Arc::new(Store::default()));
+        let (t, store) = (plain(&format!("late-{n}")), Arc::new(Store::default()));
         let ignored = "node_modules\nsrc/*.js\nbuilt/*.js\nbuilt/*.mjs\ndist/\n";
         // The index that is there from the start is not ignored.
         let own = "!built/index.js\n";
@@ -121,6 +128,8 @@ fn what_the_runner_did_not_hear_of_is_asked_for_by_the_next_daemon() {
         let (mut e, said) = start(&t, Some(&store));
         let old = confirmed(&mut e);
         until_in(10, || said.all().iter().any(|l| l.contains("as made here")));
+        let marked = if late.marked { 6 } else { 5 };
+        said.has(&format!("{marked} of 6 marked as made here"));
         put(&t, late.gets);
         std::thread::sleep(Duration::from_millis(100));
         t.write("src/core.ts", "export const one=1;// edited");

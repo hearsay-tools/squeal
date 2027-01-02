@@ -3,6 +3,11 @@ use super::*;
 
 /// This worktree's first daemon has made or confirmed all walks, and ended.
 fn ended(t: &Scratch, store: &Arc<Store>) -> (BTreeMap<String, String>, Said) {
+    let (keys, said) = ended_once(t, store);
+    said.has("6 of 6 marked as made here");
+    (keys, said)
+}
+fn ended_once(t: &Scratch, store: &Arc<Store>) -> (BTreeMap<String, String>, Said) {
     let (mut e, said) = start(t, Some(store));
     let keys = confirmed(&mut e);
     // Not only at the rest: a daemon can end before.
@@ -11,7 +16,6 @@ fn ended(t: &Scratch, store: &Arc<Store>) -> (BTreeMap<String, String>, Said) {
         said.all().iter().any(|line| line.contains("as made here"))
     });
     e.shutdown().unwrap();
-    said.has("6 of 6 marked as made here");
     (keys, said)
 }
 
@@ -41,7 +45,7 @@ fn knows(t: &Scratch, store: &Arc<Store>) -> BTreeMap<String, String> {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_second_daemon_asks_for_no_walk_again() {
     let store = Arc::new(Store::default());
-    let (a, b) = (worktree("marks-first"), worktree("marks-second"));
+    let (a, b) = (plain("marks-first"), plain("marks-second"));
     let (keys, said) = ended(&a, &store);
     said.has("6 of 6 stored for other worktrees");
     assert_eq!(knows(&a, &store), keys);
@@ -56,11 +60,30 @@ fn a_second_daemon_asks_for_no_walk_again() {
     assert_eq!(knows(&a, &store), keys);
 }
 
+/// Of a project with an alias each daemon asks for all of them again.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_project_with_an_alias_has_no_marks() {
+    let (t, store) = (worktree("marks-alias"), Arc::new(Store::default()));
+    for taken in [0, 6] {
+        let (mut e, said) = start(&t, Some(&store));
+        confirmed(&mut e);
+        until_in(10, || {
+            pump(&mut e, 0);
+            said.all().iter().any(|line| line.contains("as made here"))
+        });
+        e.shutdown().unwrap();
+        said.has(&format!("{taken} taken over from other worktrees"));
+        said.has("0 of those taken over were made here before");
+        said.has("0 of 6 marked as made here");
+    }
+}
+
 /// Vitest is the same by the lockfile, but not by its manifest.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_package_that_changed_meanwhile_has_every_walk_confirmed() {
-    let (t, store) = (worktree("marks-vitest"), Arc::new(Store::default()));
+    let (t, store) = (plain("marks-vitest"), Arc::new(Store::default()));
     let (keys, _) = ended(&t, &store);
     let manifest = t.0.join("repo/node_modules/vitest/package.json");
     let text = fs::read_to_string(&manifest).unwrap();
@@ -79,7 +102,7 @@ fn a_package_that_changed_meanwhile_has_every_walk_confirmed() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_that_no_daemon_saw_is_walked() {
-    let (t, store) = (worktree("marks-edit"), Arc::new(Store::default()));
+    let (t, store) = (plain("marks-edit"), Arc::new(Store::default()));
     ended(&t, &store);
     t.write("src/new.mjs", "export default 2;");
     t.write(
@@ -100,7 +123,7 @@ fn an_edit_that_no_daemon_saw_is_walked() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_list_that_changed_in_the_store_is_found() {
-    let (t, store) = (worktree("marks-list"), Arc::new(Store::default()));
+    let (t, store) = (plain("marks-list"), Arc::new(Store::default()));
     let (keys, _) = ended(&t, &store);
     for (_, _, walk) in store.rows.lock().unwrap().iter_mut() {
         if walk.test_file.path == "t0.test.mjs" {
@@ -124,7 +147,7 @@ fn a_list_that_changed_in_the_store_is_found() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_confirmed_list_that_turns_back_is_told() {
-    let (t, store) = (worktree("marks-back"), Arc::new(Store::default()));
+    let (t, store) = (plain("marks-back"), Arc::new(Store::default()));
     ended(&t, &store);
     for (_, _, walk) in store.rows.lock().unwrap().iter_mut() {
         if walk.test_file.path == "t0.test.mjs" {
@@ -151,14 +174,18 @@ fn a_confirmed_list_that_turns_back_is_told() {
 }
 
 /// Two worktrees that nothing we compare tells apart: the second one has put its
-/// lists in the place of those that the first one made.
+/// lists in the place of those that the first one made. Those three were led to
+/// another file than their text names, so they have no mark in either.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_list_of_another_worktree_in_its_place_is_not_believed() {
     let store = Arc::new(Store::default());
     let (a, b) = (picks("marks-one", "one"), picks("marks-two", "two"));
-    let (one, _) = ended(&a, &store);
-    let (two, _) = ended(&b, &store);
+    no_alias(&a);
+    no_alias(&b);
+    let (one, said) = ended_once(&a, &store);
+    said.has("3 of 6 marked as made here");
+    let (two, _) = ended_once(&b, &store);
     assert_ne!(one, two);
     let (mut e, said) = start(&a, Some(&store));
     let again = confirmed(&mut e);

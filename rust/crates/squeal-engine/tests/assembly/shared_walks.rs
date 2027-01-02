@@ -57,6 +57,29 @@ fn worktree(name: &str) -> Scratch {
     t
 }
 
+/// Without an alias: one that can have marks.
+fn plain(name: &str) -> Scratch {
+    let t = worktree(name);
+    no_alias(&t);
+    t
+}
+fn no_alias(t: &Scratch) {
+    let config = fs::read_to_string(t.0.join("repo/vitest.config.mjs")).unwrap();
+    let (start, end) = (
+        config.find("resolve:{alias:{").unwrap(),
+        config.find("}},").unwrap(),
+    );
+    t.write(
+        "vitest.config.mjs",
+        &format!("{}{}", &config[..start], &config[end + 3..]),
+    );
+    for n in 0..TESTS {
+        let path = t.0.join(format!("repo/t{n}.test.mjs"));
+        let text = fs::read_to_string(path).unwrap();
+        t.write(&format!("t{n}.test.mjs"), &text.replace("'~/", "'./src/"));
+    }
+}
+
 type Row = (WalkScope, WalkPrint, Closure);
 
 fn same(c: &Closure) -> Closure {

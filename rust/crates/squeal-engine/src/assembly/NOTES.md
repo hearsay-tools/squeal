@@ -627,10 +627,8 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - the walk is not stored for others. The next daemon takes it over again and
     confirms it again.
   - the worktree does not rest.
-- **Switched off** (`BELIEVED` in `shared_walks/marks.rs`): a mark cannot tell each
-  file that could lead an import elsewhere. So no mark is made or believed, and
-  each start confirms its walks. With marks, a confirmation is remembered
-  (032-1413). The next
+- **A confirmation is remembered** (032-1413; `BELIEVED` in `shared_walks/marks.rs`
+  switches it off alone). The next
   daemon takes the walk over and asks nobody. A mark is one digest of all that
   the confirmation rests on. So a change of any of it, also while no daemon ran,
   gives another mark, and the walk is confirmed again:
@@ -642,7 +640,14 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - the `WalkScope` and the `WalkPrint` as read here now: the version of Squeal,
     of Vitest and of the adapter, the settings, the lockfile, linked packages and
     the bytes of each file;
+  - each place where Vite looks for an import of the walk before the one that it
+    found (`print::Proof`);
   - the list itself, as it is in the store now.
+  Only a few kinds of import are known to the end (`print/named.rs`). A walk with
+  any other one has a print, but no proof and so no mark, and so has a walk that
+  the runner led elsewhere than these rules say. Never add a kind without reading
+  the oldest and the newest Vite for what can come before it. The print stays as
+  it was: it is for the walks of other worktrees, which are confirmed.
   A mark only proves what is compared. So a project whose own plugin runs after
   the settings were read (`Project::doubted`) has none and uses none, and once a
   walk differs, the marks of all others fall too.
