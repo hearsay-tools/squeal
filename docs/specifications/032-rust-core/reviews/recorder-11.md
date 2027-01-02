@@ -1,6 +1,6 @@
 # The raise to recorder 11: copied and moved folders, names in `node_modules` (032-1424, 032-1437)
 
-Commits `4611a6cac8`, `4cb06870f2`, `10c35341e4`, `ee8900609c`, `4f9102c822`, `8a035ee246`. Everything ran on `4f9102c822`; `8a035ee246` changes only tests and was read. **FAIL so far: one blocker.** The cost is at the end.
+Commits `4611a6cac8`, `4cb06870f2`, `10c35341e4`, `ee8900609c`, `4f9102c822`, `8a035ee246`. Everything ran on `4f9102c822`; `8a035ee246` changes only tests and was read. FAIL on that head for one blocker. **PASS `b6fef9d67dac8e4556c1051616043b35f6d2be8c` after the repair**, see the second look. The cost is at the end.
 
 ## Blocker
 
@@ -22,6 +22,21 @@ Two smaller forms. A tracked log that the filter leaves out runs the test again 
 
 Repair: no walk when `options.filter` is a function. With a filter Node asks for each name by `fs` itself, and the row has the right ones. Tried on the recorder alone with Node 26.15.1 and 22.19.0: seven copies with a filter (sync, promise, async filter, whole project, an unreadable folder left out, three in a left folder) give the names of recorder 10, and the two that list no folder around their own are no longer marked as unsafe. Not tried: a filter together with `dereference`.
 
+## Second look: the repair, `80f2e7d6bb` and `b6fef9d67d`
+
+`isFiltered(options)` leaves the walk out when `filter` is a function. `b6fef9d67d` changes one test file after that; it was read, and it still fails when the walk comes back. My failing scene ran first. 31 scenes beside `bbc8a66670` and stable, 134 to 136 answers for each version and runner ([53289377777](https://github.com/hearsay-tools/squeal/actions/runs/53289377777)): **0 wrong passes on Vitest 5, Vitest 4 and Jest.**
+
+| Scene | repaired head | recorder 10 | stable |
+| --- | --- | --- | --- |
+| The test copies its project with a `filter`, 8 steps | 8 right, 3 runs | 8 right, 3 runs | 8 right, 3 runs |
+| A tracked log that the filter leaves out is new or changes | no new run | no new run | no new run |
+| `filter` with `dereference`, sync and promise, the link left out | 5 right, 3 runs | the same | the same |
+| `filter` with `dereference`, sync and promise, the link kept | no result in 5 steps, 20 runs | the same | right, 6 runs |
+| `filter`, the copy stays | 4 right, 5 runs | no answer in 2 steps, 11 runs | 4 right, 5 runs |
+| The update from recorder 10 | once more for each file, then 0 runs | | |
+
+The fourth line is no fault of the raise: recorder 10 gives no result there either, and a test without one is never told as passed. Both daemon versions run it four times for each question. The recorder alone (Node 26.15.1 and 22.19.0) gives the names of recorder 10 for every form of `filter`, with and without `dereference`. The five plugin bundles are equal to a build of the source.
+
 ## Runs
 
 | Run | Result |
@@ -42,7 +57,7 @@ Repair: no walk when `options.filter` is a function. With a filter Node asks for
 
 ## Not tested
 
-A filter with `dereference`, native addons, a copy of the worktree by a program, containers, a remote machine, macOS.
+Native addons, a copy of the worktree by a program, containers, a remote machine, macOS.
 
 ## Cost
 
