@@ -1,4 +1,5 @@
 //! One nonblocking read per step. No reader thread or userspace event queue.
+use super::watched::{Below, Names};
 use super::{Feed, Loss, MAX_PATH, Rules, came::local, mounts::Mounts, native::Root};
 use rustix::fs::{
     Dir, FileType,
@@ -27,8 +28,8 @@ pub(super) struct Native {
     pub root: Root,
     path: PathBuf,
     fd: OwnedFd,
-    // Watch descriptors are per inotify instance. Hard links share one.
-    names: BTreeMap<u32, Vec<PathBuf>>,
+    // Watch descriptors are per inotify instance.
+    names: Names,
     /// Folders of `names` behind a link. Only exact inputs in them are news.
     behind: BTreeSet<PathBuf>,
     /// The user has no watch left (ENOSPC): `names` is a part of the tree.
@@ -70,7 +71,7 @@ impl Native {
             root: Root::open(path)?,
             path: path.to_owned(),
             fd: init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
-            names: BTreeMap::new(),
+            names: Names::default(),
             behind: BTreeSet::new(),
             refused: false,
             shared: false,
@@ -93,7 +94,8 @@ impl Native {
     /// All that decides what is told, but for the moments.
     #[cfg(test)]
     pub fn told(&self) -> [BTreeSet<PathBuf>; 6] {
-        let names = self.names.values().flatten().cloned().collect();
+        let names = self.names.iter().flat_map(|(_, names)| names);
+        let names = names.map(|name| name.to_path_buf()).collect();
         let since = self.since.keys().cloned().collect();
         let [behind, closed] = [&self.behind, &self.closed].map(Clone::clone);
         [
@@ -113,8 +115,8 @@ impl Native {
         let names = self
             .names
             .iter()
-            .flat_map(|(wd, of)| of.iter().map(|n| (*wd, n)));
-        let there = |path: &PathBuf| match self.behind.contains(path) {
+            .flat_map(|(wd, of)| of.iter().map(move |n| (wd, &**n)));
+        let there = |path: &Path| match self.behind.contains(path) {
             true => Ok(std::fs::File::open(self.path.join(path))?.into()),
             false => self.root.directory(path).map(|dir| dir.fd),
         };
@@ -125,8 +127,8 @@ impl Native {
             let now = inotify::add_watch(&self.fd, pinned, Mask::MASK_ADD | Mask::MODIFY);
             now.map(|now| now as u32) != Ok(*wd)
         });
-        let nameless = self.names.values().filter(|names| names.is_empty());
-        let astray = astray.map(|(_, path)| path.clone());
+        let nameless = self.names.iter().filter(|(_, names)| names.is_empty());
+        let astray = astray.map(|(_, path)| path.to_owned());
         astray.chain(nameless.map(|_| "?".into())).collect()
     }
 
@@ -179,13 +181,8 @@ impl Native {
             wd => wd.map_err(|e| io::Error::other(format!("inotify {}: {e}", path.display())))?,
         };
         self.shared |= !local(file);
-        let names = self
-            .names
-            .entry(u32::try_from(wd).map_err(io::Error::other)?)
-            .or_default();
-        if !names.iter().any(|name| name == path) {
-            names.push(path.to_owned());
-        }
+        let wd = u32::try_from(wd).map_err(io::Error::other)?;
+        self.names.add(wd, path);
         Ok(())
     }
 
@@ -207,10 +204,8 @@ impl Native {
         let Ok(wd) = add_watch(&self.fd, pinned, mask) else {
             return false;
         };
-        let names = self.names.entry(wd as u32).or_default();
-        if !names.iter().any(|name| name == path) {
+        if self.names.add(wd as u32, path) {
             // Another folder than the one before, whose end is still to be told.
-            names.push(path.to_owned());
             self.since.remove(path);
             self.fresh.push(path.to_owned());
             self.noted.insert(path.to_owned());
@@ -276,11 +271,9 @@ impl Native {
             }
         }
         // Who only gets more events from the watch that it has knew all names.
-        let noted = self
-            .names
-            .iter()
-            .flat_map(|(wd, names)| names.iter().map(|n| (n, *wd)));
-        let noted: Vec<_> = (noted.filter(|(name, _)| self.noted.contains(*name)))
+        let noted = self.noted.iter();
+        let noted = noted.flat_map(|name| self.names.watches(name).map(move |wd| (name, wd)));
+        let noted: Vec<_> = noted
             .filter_map(|(name, wd)| Some((name.clone(), wd, *self.since.get(name)?)))
             .collect();
         let mut budget = 2_000_000;
@@ -290,7 +283,6 @@ impl Native {
         // Also after an error: a later moment would hide that one of them went.
         self.stamp(at);
         for (name, wd, before) in noted {
-            let same = |(id, names): (&u32, &Vec<PathBuf>)| *id == wd || !names.contains(&name);
             if self.noted.contains(&name) {
                 // The way to it can lead to another folder now.
                 let there = match self.root.directory(&name) {
@@ -300,7 +292,7 @@ impl Native {
                 if !there {
                     self.since.remove(&name);
                 }
-            } else if self.names.iter().all(same) {
+            } else if self.names.watches(&name).all(|id| id == wd) {
                 self.since.insert(name, before);
             }
         }
@@ -331,9 +323,7 @@ impl Native {
     fn follow_links(&mut self, spec: &Rules) -> io::Result<()> {
         let before = std::mem::take(&mut self.behind);
         self.outside.clear();
-        for names in self.names.values_mut() {
-            names.retain(|name| !before.contains(name));
-        }
+        before.iter().for_each(|name| self.names.forget(name));
         let links = self.links.clone();
         let done = links
             .iter()
@@ -459,14 +449,15 @@ impl Native {
                 feed.report_loss(Loss::Dropped);
             } else if let Ok(id) = u32::try_from(event.wd()) {
                 if flags.intersects(Event::IGNORED | Event::DELETE_SELF | Event::MOVE_SELF) {
-                    for path in self.names.get(&id).into_iter().flatten() {
-                        self.since.remove(path);
+                    for path in self.names.get(id) {
+                        self.since.remove(&**path);
                     }
                 }
                 if flags.contains(Event::IGNORED) {
-                    self.names.remove(&id);
-                } else if let Some(paths) = self.names.get(&id) {
-                    for dir in paths {
+                    self.names.remove(id);
+                } else {
+                    for dir in self.names.get(id) {
+                        let dir = &**dir;
                         if let Some(name) = event.file_name() {
                             let path = dir.join(OsStr::from_bytes(name.to_bytes()));
                             if flags.intersects(Event::CREATE | Event::MOVED_TO) {
@@ -492,7 +483,7 @@ impl Native {
                                 feed.hint(feed.now, dir);
                             }
                             if name.to_bytes() == b".git" && !dir.as_os_str().is_empty() {
-                                changed.insert(dir.clone());
+                                changed.insert(dir.to_owned());
                             } else if (flags.contains(Event::ISDIR) || above)
                                 && flags.intersects(MOVED)
                                 || self.shut.contains(&path)
@@ -521,7 +512,7 @@ impl Native {
     }
 
     fn drop_nameless(&mut self) -> io::Result<()> {
-        for (wd, _) in self.names.extract_if(.., |_, names| names.is_empty()) {
+        while let Some(wd) = self.names.take_bare() {
             match inotify::remove_watch(&self.fd, wd as i32) {
                 Ok(()) | Err(Errno::INVAL) => (), // already removed by the kernel
                 Err(e) => return Err(e.into()),
@@ -533,17 +524,15 @@ impl Native {
     fn refresh(&mut self, changed: BTreeSet<PathBuf>, feed: &mut Feed) -> io::Result<()> {
         // Remove moved-out watches (including their children) before following
         // the current tree. Rename cookies may span reads or lack a peer.
-        let stays = |p: &PathBuf| !p.ancestors().any(|a| changed.contains(a));
-        self.names
-            .values_mut()
-            .for_each(|names| names.retain(stays));
+        for top in &changed {
+            self.names.forget_below(top);
+            let sets = [&mut self.behind, &mut self.links, &mut self.closed];
+            for set in sets.into_iter().chain([&mut self.shut, &mut self.noted]) {
+                set.forget_below(top);
+            }
+            self.since.forget_below(top);
+        }
         self.drop_nameless()?;
-        self.behind.retain(stays);
-        self.links.retain(stays);
-        self.closed.retain(stays);
-        self.shut.retain(stays);
-        self.noted.retain(stays);
-        self.since.retain(|p, _| stays(p));
         let mut budget = 65536;
         for path in changed {
             self.add_tree(path, &feed.spec, &mut budget)?;
