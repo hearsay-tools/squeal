@@ -54,6 +54,7 @@ test('writes',async()=>{fs.appendFileSync('../starts','x');fs.writeFileSync('mad
 }
 
 #[test]
+#[ignore = "requires SQUEAL_NODE"]
 fn a_test_that_writes_its_declared_file_runs_once_and_tells_its_failure() {
     for (created, there) in [(true, true), (false, true), (true, false)] {
         let told = writes(created, there);
