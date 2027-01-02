@@ -82,6 +82,7 @@ impl WorktreeEngine {
                 if let Some(lane) = self.fast_lane(self.inventory.part(id), owner)
                     && !lanes.contains(&lane)
                     && let Some(key) = index.get(&self.ledger, &file)
+                    && !writes_itself(key, path)
                     && (self.imports_directly(key, &file, path)
                         || if hint {
                             self.ledger.paths().lookup(file.path.as_bytes()) == Some(path)
@@ -164,6 +165,13 @@ impl WorktreeEngine {
         }
         Ok(())
     }
+}
+
+/// The project declares this file as one that the test writes. Its bytes are not
+/// in the test's key, so no work follows from them. If they ended the run, the
+/// next one would write them again, and the test would never have a result.
+fn writes_itself(key: &crate::keying::FileKey, path: PathId) -> bool {
+    key.excluded.contains(&path) || key.created.contains(&path)
 }
 
 /// Those of a new list that a change since the last one has added.
