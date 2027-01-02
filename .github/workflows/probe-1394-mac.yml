@@ -1,0 +1,66 @@
+name: Probe 1394 mac
+on: {push: {branches: ['probe/1394-mac']}}
+permissions: {contents: read}
+
+jobs:
+  cargo:
+    name: Cargo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustc --version && cargo clippy --version
+      - name: Cache the cargo registry and rust/target
+        uses: actions/cache@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: cargo fmt --check
+      - name: Check shipping binaries and normal dependencies
+        shell: bash
+        run: |
+          # The target cache can contain an earlier test harness.
+          rm -f target/debug/squeal-dev
+          cargo build --locked -p squeal-cli
+          test -x target/debug/squeal
+          test ! -e target/debug/squeal-dev
+          cargo build --locked --features squeal-daemon/daemon-allocator
+          test ! -e target/debug/squeal-dev
+          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
+          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
+            exit 1
+          fi
+      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      # On macOS the job below runs them.
+      - name: Test the Rust workspace
+        if: runner.os == 'Linux'
+        # Every test program runs, also after one failed: a timing test must not hide the rest.
+        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
+        env: {SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run}
+      - &not-run
+        name: Count the tests without the packer or Node
+        if: always()
+        working-directory: .
+        run: |
+          test -e /tmp/tests-not-run || exit 0
+          sort -u /tmp/tests-not-run
+          echo "::notice title=Tests of squeal update that did nothing here, without the packer or Node::$(sort -u /tmp/tests-not-run | wc -l)"
+
+  # The installer's tests that need the Rust program (032-1260), and the ones
+  # of `squeal update` that need the TypeScript packer: here none may be left out.
