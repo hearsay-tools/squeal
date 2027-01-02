@@ -20,8 +20,8 @@ fn the_daemon_is_asked_once_when_the_named_result_is_there() {
     assert!(own.at > released, "{}", told.why);
 }
 
-/// As with a tree that takes long to compare: the wait goes on without the answer,
-/// does not ask again, and ends when nothing else moves, as before.
+/// As with a tree that takes long to compare: the wait goes on without the answer. It
+/// asks again after a pause, with twice the time, and ends when nothing else moves.
 #[test]
 fn a_slow_comparison_does_not_hold_the_answer() {
     let r = with(PASS);
@@ -35,11 +35,17 @@ fn a_slow_comparison_does_not_hold_the_answer() {
     let (child, _) = spawn_via(&r, &relay, &["--wait=20000", FILE]);
     let told = ended(child, &relay);
     told.ends(0, "pass");
-    let [own] = told.own()[..] else {
-        panic!("{}", told.why)
-    };
-    let next = told.calls.iter().find(|c| c.at > own.at).unwrap();
-    let held = next.at - own.at;
-    let (least, most) = (Duration::from_millis(400), Duration::from_millis(1400));
-    assert!(held > least && held < most, "{held:?} {}", told.why);
+    let own = told.own();
+    assert_eq!(own.len(), 2, "{}", told.why);
+    let mut round = Duration::from_millis(500);
+    let mut free = Duration::ZERO;
+    for own in own {
+        assert!(own.at >= free, "{free:?} {}", told.why);
+        let next = told.calls.iter().find(|c| c.at > own.at).unwrap();
+        let held = next.at - own.at;
+        let (least, most) = (round * 4 / 5, round + Duration::from_millis(900));
+        assert!(held > least && held < most, "{held:?} {}", told.why);
+        free = own.at + round * 7 / 2;
+        round *= 2;
+    }
 }
