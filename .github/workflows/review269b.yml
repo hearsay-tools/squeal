@@ -1,0 +1,73 @@
+name: Review 269 b mac
+on: {push: {branches: [probe/review-269-b-mac]}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  checks:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: 1b24ba4f09f25216b9cbd382683503026ec7760a}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code --stat && test -z "$(git status --short)" && echo TREE CLEAN
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arm: repair, rev: 1b24ba4f09f25216b9cbd382683503026ec7760a}
+          - {arm: base, rev: 1d12f53e0c415cae38bbedbb648e54ade37375d2}
+    runs-on: macos-26
+    timeout-minutes: 50
+    env: {ARM: '${{ matrix.arm }}', REV: '${{ matrix.rev }}', T: aarch64-apple-darwin}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '${{ matrix.rev }}'}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile >/dev/null
+          (cd rust && rustup toolchain install && rustup target add $T && cargo build --locked -q --release --target $T -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target $T --binary rust/target/$T/release/squeal --out "$RUNNER_TEMP/p" --version "$(node -p 'require("./package.json").version')" --commit "$REV"
+          ls "$RUNNER_TEMP/p"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'mac-${{ matrix.arm }}', path: '${{ runner.temp }}/p', retention-days: 3}
+  scenes:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy: {fail-fast: false, max-parallel: 1, matrix: {what: [vitest-5, jest]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: squeal--v0.1.812, path: stable812, sparse-checkout: plugins/claude-code}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'mac-*', path: dl}
+      - run: |
+          set -euo pipefail
+          export PACKAGES=$RUNNER_TEMP/packages DEPS=$RUNNER_TEMP/deps
+          for a in repair base; do mkdir -p "$PACKAGES/$a"; tar xzf dl/mac-$a/*.tar.gz -C "$PACKAGES/$a"; done
+          mkdir -p "$PACKAGES/stable"; cp -R stable812/plugins/claude-code/. "$PACKAGES/stable/"
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/peer" node@22.19.0
+          export SQUEAL_PEER_NODE=$RUNNER_TEMP/peer/node_modules/node/bin/node
+          for one in vitest-5:vitest@5.0.3 jest:jest@30.2.0; do
+            mkdir -p "$DEPS/${one%%:*}"; echo '{"name":"p","private":true}' > "$DEPS/${one%%:*}/package.json"
+            (cd "$DEPS/${one%%:*}" && npm install --silent --no-audit --no-fund "${one#*:}")
+          done
+          for a in repair base stable; do "$PACKAGES/$a/bin/squeal" --version; done
+          python3 -u .github/observe.py '${{ matrix.what }}' 'leave;restarts;copy;uuid;count;links;latest link;whole tree;fixed parent;setup makes;setup makes, test counts;prune;places'
