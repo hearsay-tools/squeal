@@ -232,6 +232,28 @@ function more(n) {
   return made;
 }
 
+/** An edit as an agent makes it, and the wait for the one test of it. The file itself is an input of all the tests that read the sources. */
+async function broke(broken) {
+  const said = (reply) => (broken ? /FAIL/ : /recovered|PASS/).test(reply);
+  put(first, MODULE, text(broken));
+  const began = now();
+  const hook = (kind, path) => side.toolCall(kind, path, first);
+  let told = said(await hook("Edit", MODULE)) ? now() - began : null;
+  const watch = (async () => {
+    while (told === null && now() - began < 120_000) {
+      await sleep(250);
+      if (said(await hook("Read", MODULE))) told ??= now() - began;
+    }
+  })();
+  let reply;
+  do {
+    reply = await side.status(first, ["--wait", "120000", TEST]);
+  } while (reply.code === 3 && now() - began < 120_000);
+  const ms = now() - began;
+  await watch;
+  return { ok: reply.code === (broken ? 1 : 0), exit: reply.code, outcome: reply.text.slice(0, 300).replaceAll("\n", " / "), ms, told };
+}
+
 /** What a person waits for after a restart: the first hooks, `start`, `status`, all results, and an edit. */
 async function felt(name, rounds) {
   const cell = (what, ms) => kit.cell(`${name} | ${what}`, ms);
@@ -240,7 +262,7 @@ async function felt(name, rounds) {
     return json?.testFileCounts?.current ?? 0;
   };
   await kit.quiet(first, 300_000);
-  const all = (await shown(first)) - 5;
+  const all = Math.max(1, (await shown(first)) - 5);
   kit.note(`${name}: ${all + 5} current results at rest`);
   for (let n = 0; n < rounds; n++) {
     await stopAll();
@@ -270,7 +292,7 @@ async function felt(name, rounds) {
     await side.start(first);
     const again = trees.map((cwd) => side.squeal(["start"], { cwd }));
     for (const broken of [true, false]) {
-      const edit = await side.edit(first, MODULE, () => put(first, MODULE, text(broken)), broken);
+      const edit = await broke(broken);
       const what = broken ? "6 a break at once" : "7 its fix";
       if (!edit.ok) kit.wrong(`${name}: ${what}`, `${edit.exit} ${edit.outcome}`);
       cell(`${what}, until its result, ms`, edit.ms);
