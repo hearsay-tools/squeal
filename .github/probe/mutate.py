@@ -2,6 +2,10 @@
 import sys
 R='rust/crates/squeal-engine/src/assembly/shared_walks/'
 M={
+ 'time':[(R+'mod.rs','let old = changed.max(tree.newest) < asked.runner;','let _ = changed.max(tree.newest); let old = true;')],
+ 'newest':[(R+'mod.rs','let old = changed.max(tree.newest) < asked.runner;','let _ = tree.newest; let old = changed < asked.runner;')],
+ 'first':[(R+'mod.rs','.is_some_and(same)','.is_some_and(|f| same(f) || true)')],
+ 'time-first':[(R+'mod.rs','let old = changed.max(tree.newest) < asked.runner;','let _ = changed.max(tree.newest); let old = true;'),(R+'mod.rs','.is_some_and(same)','.is_some_and(|f| same(f) || true)')],
  'none':[],
  'plugin-sure':[(R+'marks.rs','projects.iter().filter(|p| !p.doubted)','projects.iter().filter(|_| true)')],
  'plugin-unasked':[(R+'mod.rs','doubted: aliases::is_doubted(&walks.settings),','doubted: false,')],
