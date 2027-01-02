@@ -1,5 +1,5 @@
 name: Probe 1413 start
-on: {push: {branches: ['probe/1413-wayout-start*']}}
+on: {push: {branches: ['probe/1413-kinds-start*']}}
 permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
@@ -35,7 +35,7 @@ jobs:
           git worktree add -q --detach $RUNNER_TEMP/line $BASE; cd $RUNNER_TEMP/line/rust
           rustup toolchain install && rustup target add "$T"
           for n in before after; do
-            case $n in before) git checkout -qf 1d12f53e0c415cae38bbedbb648e54ade37375d2;; after) git checkout -qf e0118c6254984cad09ad19956b314a61978683b2;; esac
+            case $n in before) git checkout -qf e0118c6254984cad09ad19956b314a61978683b2;; after) git checkout -qf cc776425881338c25a3d34a2d89b7a6b2e35fcf0;; esac
             git log --oneline -1; git checkout -qf -- ../package.json; sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" ../package.json
             cargo build -q --locked --release --target "$T" -p squeal-cli
             [ -d $P/$n ] || cp -a $P/base $P/$n
