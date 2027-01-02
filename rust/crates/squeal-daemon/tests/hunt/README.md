@@ -35,6 +35,8 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   processes ran such tests and how many of them ran more than one batch. Use it for a change to what runs
   the files of a named check.
 - `parallel`: how many seeds run at the same time.
+- `disturb`: `true` has a program write each millisecond, for about half a second, in the folder that one
+  test lists, after each step that changes files. The names and the verdicts stay the same (032-1385, 032-1394).
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 

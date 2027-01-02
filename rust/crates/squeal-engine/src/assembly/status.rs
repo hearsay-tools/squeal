@@ -335,6 +335,9 @@ pub struct FileView<'a> {
     /// Its new failure stands, and the file runs or waits to run once more to
     /// confirm it (032-904). `phase` does not say so.
     pub looks_again: bool,
+    /// It has no result while somebody writes in a folder that its test lists
+    /// (032-1394). A request that waits for it for no longer than this goes on.
+    pub awaits_folder: Option<Duration>,
     /// Its key is of a walk that another worktree made, and this one not yet.
     pub unconfirmed: bool,
 }
@@ -552,6 +555,9 @@ impl<'a> StatusView<'a> {
                     moment_pending: false,
                     rests: e.scheduler.rests(id),
                     looks_again,
+                    awaits_folder: (!current)
+                        .then(|| e.listing.patience(|dir| key.lists(dir)))
+                        .flatten(),
                     unconfirmed: !e.walks.unconfirmed.is_empty()
                         && e.has_unconfirmed(&TestFileRef::new(&name.0, path)),
                 },

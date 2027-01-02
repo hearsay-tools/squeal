@@ -73,6 +73,7 @@ impl WorktreeEngine {
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake())
+            .min(self.still_wake())
             .min(compare)
             .min(kept)
             .min(self.gate.next.max(now.saturating_add(5))))
@@ -237,6 +238,8 @@ impl WorktreeEngine {
             // Also in the pause, since their own wait begins when they are read.
             self.join_hints(now);
         }
+        self.set_rustles_aside();
+        self.look_for_still_folders()?;
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.
         if ended
@@ -281,6 +284,7 @@ impl WorktreeEngine {
         let why = self.look_for(&mut batch, at);
         let wake = self.watch.next_wake().max(self.looks.calm);
         if let Some(mut batch) = batch {
+            batch = self.take_rustles(batch);
             // A narrow hint cannot replace the full discovery fence.
             batch.reconcile |= self.state == State::Fence;
             self.look(batch, at, why)?;
@@ -601,6 +605,7 @@ impl WorktreeEngine {
                     paths: vec![],
                     lost: None,
                 };
+                let batch = self.take_rustles(batch);
                 self.look(batch, at, Why::Run)?;
             }
             State::Key => self.key()?,

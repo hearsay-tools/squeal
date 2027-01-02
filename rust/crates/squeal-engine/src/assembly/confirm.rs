@@ -285,6 +285,7 @@ impl WorktreeEngine {
         // during the pass belong to the next turn. Keep the batch on failure.
         self.watch.request_reconcile();
         let mut batch = self.watch.drain(self.now).expect("forced full watch drain");
+        batch = self.take_rustles(batch);
         if let Some(deferred) = self.deferred.take() {
             batch.paths.extend(deferred.paths);
             batch.paths.sort_unstable();

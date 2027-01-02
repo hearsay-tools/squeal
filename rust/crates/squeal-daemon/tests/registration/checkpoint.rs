@@ -57,6 +57,8 @@ impl Rig {
             dirty: true,
             asks: vec![],
             confirms: false,
+            folders: FolderWait::default(),
+            look_at: None,
             warmup: None,
         };
         let write = store::open(&owner, &active).unwrap();

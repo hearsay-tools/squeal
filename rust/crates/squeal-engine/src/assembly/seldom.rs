@@ -120,6 +120,7 @@ impl WorktreeEngine {
     /// counts. Nothing may wait for a look.
     pub(super) fn names_stand(&mut self) -> bool {
         self.deferred.is_none()
+            && !self.has_rustles()
             && self.listing.asked_within(self.now, None, RECONCILE)
             && self.watch.is_quiet()
     }
