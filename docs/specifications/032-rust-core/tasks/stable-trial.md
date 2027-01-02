@@ -93,7 +93,7 @@ and `ci.yml`.
 | The flags of `squeal update` | `--yes`, `--check`, `--rollback`, `--prerelease`, `--version` and `--source` are missing: `reference/commands.json` has `"flags": []`, and `references/catalog.md` of the plugins follows. |
 | README, "Install" and "Setup, update, and uninstall" | `README.md` does not name the supported systems (Linux and macOS, x64 and arm64), the Rust program, or the way back to 0.1.812. The READMEs of the plugins do not either. |
 | Spec 011, C1 to C3, step 5, `inputs`, K4, K5 and K10 | on `cez/60735288-stable-docs`, ready to merge |
-| Spec 011, C15, "Focused checks" | not written. The text describes a run of the named checks alone. In Rust `--check` runs the whole file and reads the named checks from its stored result: exit 1 when one of them failed, otherwise 3 (`squeal-cli/src/status_wait/NOTES.md`, "D15 differences and bounds"). |
+| Spec 011, C15, "Focused checks" | written on this branch, 2027-01-02: in Rust `--check` runs the whole file and reads the named checks from its stored result |
 | The key-format test | on `cez/60735288-stable-small`, see finding 6 |
 | The name `0.2.0-beta.104` | `install.sh:290`, `:437` and `:3291`, `src/harness/antigravity/build.ts:76`. Rules for one old beta, without effect at 0.2.0. Can stay. |
 
