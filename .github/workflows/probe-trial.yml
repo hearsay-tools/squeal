@@ -1,0 +1,46 @@
+name: Probe 270 trial quick
+on: {push: {branches: ['probe/270-trial']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.part }} ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [once]
+        part: [all]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        shell: bash
+        run: |
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE CARGO_PROFILE_DEV_DEBUG=0
+          nproc; grep -m1 'model name' /proc/cpuinfo; git checkout -q --detach 56549ec5284b2d38911a7d603b8eac09b70d0014; git rev-parse HEAD
+          cd rust; cargo fmt --check; f=$?
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings; c=$?
+          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness; t=$?
+          cargo test --locked --no-fail-fast -p squeal-cli --features squeal-daemon/dev-harness --test cli -- run::shared_walks daemon::first_look run::rests::folder run::rests::hidden --include-ignored --test-threads=2; w=$?
+          echo "MANY fmt $f clippy $c tests $t walks $w"; exit $((f+c+t+w))
