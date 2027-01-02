@@ -97,6 +97,8 @@ pub struct Evidence {
     pub current_run: Option<String>,
     /// Only global setup has no file key. Require separate proof of its live outcome.
     pub setup_current: bool,
+    /// A global setup that failed here. What waits for it starts with an edit.
+    pub waits_for_edit: bool,
     /// Newest first across all worktrees, as in listForCheck.
     pub recent: Vec<RecentResult>,
     pub worktree: JsString,

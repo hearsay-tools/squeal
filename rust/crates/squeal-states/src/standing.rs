@@ -170,6 +170,10 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
         if state == Validity::Stale {
             return Ok(Some(claim.unwrap_or_else(|| {
                 let mut o = Object::new();
+                if self.reasons.waits_for_setup(file) {
+                    o.insert("kind", "setup-failed");
+                    return o;
+                }
                 o.insert("kind", "stale");
                 o.insert("verdict", word_of(&own).map_or(Value::Null, Value::from));
                 o.insert("lookupOnly", lookup_only);

@@ -9,13 +9,21 @@ pub struct Setups {
     pub started: BTreeSet<String>,
     pub failed: Vec<(TestFileRef, State)>,
     /// They failed too, but what all their files in the run read has moved since.
-    /// That proves nothing of the files as they are now, and is not recorded.
-    pub moved: BTreeSet<String>,
+    /// It is recorded only when nothing starts them again by itself.
+    pub moved: Vec<(TestFileRef, State)>,
 }
 
 impl Setups {
     pub fn none_failed(&self) -> bool {
         self.failed.is_empty() && self.moved.is_empty()
+    }
+
+    /// Who waits for these files must hear why, unless a new start is on its way.
+    pub(super) fn tell(&mut self, again: impl Fn(&str) -> bool) {
+        let moved = std::mem::take(&mut self.moved);
+        let (wait, tell) = moved.into_iter().partition(|(f, _)| again(&f.project));
+        self.moved = wait;
+        self.failed.extend::<Vec<_>>(tell);
     }
 
     pub(super) fn of(
@@ -138,12 +146,14 @@ fn failed(startup: &Value, files: &mut [FileOutcome], roots: &TempRoots) -> Opti
         }
     }
     moved.retain(|name| !active.contains(name));
+    let told = |of: BTreeSet<String>| {
+        let of = of.into_iter();
+        of.map(|name| (TestFileRef::new(name, path), state.clone()))
+            .collect()
+    };
     Some(Setups {
-        moved,
-        failed: active
-            .into_iter()
-            .map(|name| (TestFileRef::new(name, path), state.clone()))
-            .collect(),
+        moved: told(moved),
+        failed: told(active),
         started: BTreeSet::new(),
     })
 }

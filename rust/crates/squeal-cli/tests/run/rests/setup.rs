@@ -213,3 +213,36 @@ fn any_edit_brings_back_what_a_broken_setup_held_up() {
     assert_eq!(told.matches("PASS  setup.mjs").count(), 1, "{told}");
     assert_eq!(starts(), 6);
 }
+
+/// 032-1415. It writes what the tests read before it fails, so at the end the files
+/// are not as they were at its start. It is told all the same, with what starts it.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_broken_setup_that_wrote_a_module_says_what_starts_it_again() {
+    let r = fixture("export default {test:{globalSetup:['./setup.mjs']}};");
+    let test = "import './made.mjs';import {it} from 'vitest';it('a',()=>{});";
+    r.put("a.test.mjs", test);
+    r.put("made.mjs", "export default 0;");
+    r.put("../ready", "yes");
+    r.cli(&["run", "--all", "--wait", "20000"], 0);
+    hook(&r, "session-start", "SessionStart");
+    hook(&r, "user-prompt-submit", "UserPromptSubmit");
+    hook(&r, "post-tool-batch", "PostToolBatch");
+    r.put(
+        "setup.mjs",
+        "import fs from 'node:fs';export default async()=>{\
+        fs.writeFileSync('made.mjs','export default '+Date.now());\
+        await new Promise(r=>setTimeout(r,1500));throw Error('missing service')}",
+    );
+    let mut told = String::new();
+    super::until(|| {
+        told += &hook(&r, "post-tool-batch", "PostToolBatch");
+        told.contains("missing service")
+    });
+    let again = "the next edit or `squeal run --all --wait` starts";
+    assert!(told.contains(again), "{told}");
+    let text = r.cli(&["status"], 0);
+    let waits = text.lines().find(|l| l.contains("global setup failed"));
+    assert!(waits.is_some_and(|l| l.contains(again)), "{text}");
+    assert!(!text.contains("nothing queued"), "{text}");
+}

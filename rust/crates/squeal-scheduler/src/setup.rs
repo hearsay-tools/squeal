@@ -8,7 +8,7 @@ pub(super) type Setup = (u32, Option<u32>);
 
 /// Starts after the first one, in a row. A setup that writes one of its own
 /// inputs looks like somebody who repairs it each time.
-const IN_A_ROW: u8 = 4;
+pub(super) const IN_A_ROW: u8 = 4;
 
 /// What a run said of the setups of its projects.
 pub(super) struct Setups {

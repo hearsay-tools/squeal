@@ -13,6 +13,8 @@ struct Setup {
     clock: Instant,
     /// Added to the clock.
     later: u64,
+    /// Runs that recorded a setup as failed.
+    told: usize,
 }
 
 const TESTS: usize = 9;
@@ -60,7 +62,13 @@ if(mode.includes('broken'))throw new Error('the database is away');
         fs::write(t.0.join("mode"), mode).unwrap();
         let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         let (clock, later) = (Instant::now(), 0);
-        Self { t, e, clock, later }
+        Self {
+            t,
+            e,
+            clock,
+            later,
+            told: 0,
+        }
     }
     fn mode(&self, mode: &str) {
         fs::write(self.t.0.join("mode"), mode).unwrap();
@@ -70,10 +78,9 @@ if(mode.includes('broken'))throw new Error('the database is away');
         text.lines().count()
     }
     fn step(&mut self) {
-        pump(
-            &mut self.e,
-            self.clock.elapsed().as_millis() as u64 + self.later,
-        );
+        let now = self.clock.elapsed().as_millis() as u64 + self.later;
+        let run = pump(&mut self.e, now);
+        self.told += usize::from(run.is_some_and(|run| !run.setups.failed.is_empty()));
         let s = self.e.status();
         assert!(s.problem.is_none(), "{s:?}");
     }

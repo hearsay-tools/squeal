@@ -143,6 +143,12 @@ impl Scheduler {
         self.change_setups(after, repaired);
     }
 
+    /// Does this broken setup start again by itself when the open run ends?
+    pub fn starts_again(&self, project: u32) -> bool {
+        let starts = self.again.get(&project).copied().unwrap_or_default();
+        self.repaired.contains(&project) && starts < setup::IN_A_ROW
+    }
+
     /// A narrow explicit ask. A re-key invalidates it.
     pub fn request(&mut self, id: FileId, key: &str) -> bool {
         let Some(entry) = self.files.get_mut(&id) else {

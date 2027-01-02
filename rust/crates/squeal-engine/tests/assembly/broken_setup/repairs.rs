@@ -61,9 +61,12 @@ fn repaired_by(name: &str, setup: &str, path: &str, text: &str) {
         s.edit(".env", "VITE_WORD=gone");
         s.begins(2);
         s.edit("other.mjs", "export default 2;");
+        let told = s.told;
         s.edit(path, text);
         s.edit("other.mjs", "export default 3;");
         s.all_current();
+        // The start that the repair overtook is over, and one more is on its way.
+        assert_eq!(s.told, told, "{mode}");
         s.e.shutdown().unwrap();
     }
 }
@@ -105,6 +108,7 @@ fn asked_after(starts: usize, mode: &str) {
         s.wait(300);
     }
     assert_eq!((s.starts(), s.current()), (starts, 0), "{mode}");
+    assert_eq!(s.told, 1, "the last one says why the files wait: {mode}");
     s.mode("nothing");
     fs::write(s.t.0.join("up"), "").unwrap();
     s.ask(8);

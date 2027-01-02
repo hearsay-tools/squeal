@@ -227,6 +227,10 @@ impl WorktreeEngine {
             self.outcomes
                 .other_machines(&f.others, inv.index.as_ref().unwrap());
         }
+        self.outcomes.tell_setups(|name| {
+            let project = self.inventory.projects.get(name);
+            project.is_some_and(|&p| self.scheduler.starts_again(p))
+        });
         if invalid {
             self.reconcile();
         }
