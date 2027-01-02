@@ -442,20 +442,18 @@ function install(settings) {
     if (random !== null) known.mine.add(random.toLowerCase());
     if (!isIn(known.mine, abs)) return false;
     if (!known.linked) return true;
-    for (const up of folders(abs)) {
-      try {
-        if (!lstatSync(up, { throwIfNoEntry: false })) {
-          if (known.mine.has(up.toLowerCase())) return true;
-          continue;
-        }
-      } catch {
-        return false;
+    let up = abs;
+    try {
+      while (!lstatSync(up, { throwIfNoEntry: false })) {
+        if (known.mine.has(up.toLowerCase())) return true;
+        up = path.dirname(up);
       }
-      // A link to nothing has none: who writes there writes somewhere else.
-      const real = realOf(up);
-      return real !== null && isIn(known.mine, real);
+    } catch {
+      return false;
     }
-    return false;
+    // A link to nothing has none: who writes there writes somewhere else.
+    const real = realOf(up);
+    return real !== null && isIn(known.mine, real);
   };
   const judge = (file, known) => {
     if (known.around.size === 0) return;

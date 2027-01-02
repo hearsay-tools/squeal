@@ -188,6 +188,7 @@ function wrapFs(api) {
       const abs = pathOf(p);
       if (abs === null) return;
       meet?.(kind, abs, args);
+      if (kind === "i") return;
       if (proof && api.proof) return api.proof(proof, abs, args);
       // A copy reads a folder with all that is in it.
       if (kind === "w" ? !calls.name?.startsWith("mk") : /^c(opy|p)/.test(calls.name)) {
@@ -311,12 +312,8 @@ function wrapFs(api) {
       name,
       (original) =>
         function called(...args) {
-          try {
-            const abs = pathOf(of(this, args));
-            if (abs !== null) api.meets?.(abs, false, () => isInner(called));
-          } catch {
-            // never the test's failure
-          }
+          Object.assign(calls, { name, kind: "i", called });
+          record("i", of(this, args));
           return original.apply(this, args);
         },
     );
