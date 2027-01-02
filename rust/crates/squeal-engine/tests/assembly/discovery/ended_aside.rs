@@ -113,6 +113,28 @@ fn an_edit_has_its_own_part_after_it_ended_the_run_of_an_earlier_one() {
     e.shutdown().unwrap();
 }
 
+/// 032-1438. Each edit ends the run of the one before. It was the edit that made the
+/// result of `slow` old, so `slow` does not rest like a test that is refused every time.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_that_edits_end_again_and_again_does_not_rest() {
+    let (t, mut e) = start("ended-overtaken-often", "");
+    let mut seen = running(&t, &mut e, 2);
+    for edit in 3..8 {
+        fs::remove_file(t.0.join("entered")).unwrap();
+        seen.change(&t, &mut e, "y.mjs", &format!("export default {edit};"));
+        let entered = || t.0.join("entered").exists();
+        let rests = |e: &WorktreeEngine| file(e, "slow.test.mjs").phase == Some(Phase::Unknown);
+        seen.until(&mut e, |seen, e| {
+            seen.parts.last() == Some(&false) && (entered() || rests(e))
+        });
+        assert!(entered(), "`slow` rests after edit {edit}");
+        assert_eq!(seen.parts.first(), Some(&true), "edit {edit}");
+        seen.forget();
+    }
+    e.shutdown().unwrap();
+}
+
 /// 032-1377. Nothing else goes on, and somebody asks for the edit's own test by name.
 /// It is the first part, and runs before the rest is listed as if nobody had asked.
 #[test]

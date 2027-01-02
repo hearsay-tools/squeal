@@ -561,6 +561,9 @@ time made each small edit a wide one, with a second listing. Differences to the 
   been no first part. A first part cannot: it has no key of their files.
   - They stay in `flights`, behind the others, so what bars an open run bars them
     too. In the scheduler they hold no lane (`Scheduler::wait_aside`).
+  - The first part has told of the edit by then (`First::told`). A file whose run of
+    an earlier edit was ended still counts as edited (`ended_by_edit`): else it rests
+    after three such edits, as if it was refused each time (032-1438).
   - What a change reaches is asked of `First::before` as well, since the
     published first part knows only its own files.
   - A file that the first part takes, or that somebody asks to run anew, is

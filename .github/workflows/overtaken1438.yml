@@ -10,7 +10,7 @@ env:
 jobs:
   tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -32,9 +32,11 @@ jobs:
           set +e -u -o pipefail
           export SQUEAL_NODE=$(command -v node); cd rust; rustup toolchain install
           run() { cargo test --locked -q -p squeal-engine --test assembly -- "$@" --ignored --test-threads=2 2>&1 | tail -90; echo "== exit $?"; }
-          echo "== new, with"; run an_edit_has_its_own_part_after_it_ended
-          echo "== the same file, 3 times"; for i in 1 2 3; do run ended_aside::; done
+          echo "== new, with"; run a_test_that_edits_end_again
+          echo "== both files"; run aside::
+          echo "== others"; run discovery:: first_part:: walks_again:: overtaken kept_edits edit_first rest repeated refused
+          cargo test --locked -q -p squeal-engine --lib 2>&1 | tail -30; echo "== lib $?"
           cargo fmt --check && cargo clippy --locked -q -p squeal-engine --all-targets -- -D warnings; echo "== lint $?"
-          git checkout -q origin/cez/60735288-line269 -- crates/squeal-engine/src; git diff --stat HEAD
-          echo "== new, without"; run an_edit_has_its_own_part_after_it_ended
+          git checkout -q c3edbe5a2ad1cb0265cf6fb0b0108762737fbbf4 -- crates/squeal-engine/src; git diff --stat HEAD
+          echo "== new, without the second part"; run a_test_that_edits_end_again
           exit 0
