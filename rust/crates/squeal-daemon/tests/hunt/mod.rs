@@ -348,7 +348,11 @@ impl Hunt {
             self.trees[at].turn();
         }
         if disturb::asked() && disturb::STEPS.contains(&step.name) {
-            self.disturb(at);
+            if disturb::hard() {
+                self.disturb_hard(at, r);
+            } else {
+                self.disturb(at);
+            }
         }
         let narrow = self.trees[at].look();
         self.count(format!(

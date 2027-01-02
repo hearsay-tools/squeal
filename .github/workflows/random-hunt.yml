@@ -81,7 +81,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = [{"build": "clean", "seed": str(n)} for n in range(94001, 94001 + seeds // 2)] + [{"build": "clean", "seed": str(n)} for n in range(94101, 94101 + seeds - seeds // 2)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))
@@ -162,6 +162,7 @@ jobs:
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
           if [ "$DISTURB" = true ]; then export HUNT_DISTURB=1; fi
+          if [ "${SEED%% *}" -gt 94100 ]; then export HUNT_HARD=1; fi
           for seed in $SEED; do
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}

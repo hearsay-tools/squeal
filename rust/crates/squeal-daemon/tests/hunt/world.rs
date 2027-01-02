@@ -99,6 +99,9 @@ pub fn create(root: &Path) {
     if beside::asked() {
         beside::create(root);
     }
+    if disturb::hard() {
+        disturb::hard_tests(root);
+    }
     ignored(root);
 }
 
@@ -182,6 +185,12 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 let n = text("src/pick.txt").unwrap();
                 even(text(&format!(".build/d{}.txt", n.trim())))
             }
+            "deep" => fs::read_dir(root.join(LISTED).join("deep"))
+                .unwrap()
+                .count()
+                .is_multiple_of(2),
+            "rec" => entries(&root.join(LISTED)).unwrap().is_multiple_of(2),
+            "val" => even(text(&format!("{LISTED}/val"))),
             "beside" => even(text(beside::READ)),
             "conf" => conf(),
             _ => {
