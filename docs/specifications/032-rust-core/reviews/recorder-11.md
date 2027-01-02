@@ -1,6 +1,6 @@
 # The raise to recorder 11: copied and moved folders, names in `node_modules` (032-1424, 032-1437)
 
-Commits `4611a6cac8`, `4cb06870f2`, `10c35341e4`, `ee8900609c`, `4f9102c822`, `8a035ee246`. Everything ran on `4f9102c822`; `8a035ee246` changes only tests and was read. **FAIL so far: one blocker.** The cost is still measured.
+Commits `4611a6cac8`, `4cb06870f2`, `10c35341e4`, `ee8900609c`, `4f9102c822`, `8a035ee246`. Everything ran on `4f9102c822`; `8a035ee246` changes only tests and was read. **FAIL so far: one blocker.** The cost is at the end.
 
 ## Blocker
 
@@ -63,7 +63,7 @@ One test copies a folder of 50, 1,000 or 10,000 files of 200 bytes, in a project
 
 More than 10 % worse: the numbers in bold. That is the price of 11,050 files which are inputs now, and each number stays below stable. A test that copies 1,000 files or fewer answers as fast as before.
 
-The table of that run is red by my own scene: it gave the second worktree a name that the kit had taken, so each version ended before the last part. That part ran again.
+The table of that run is red by my own scene: it gave the second worktree a name that the kit had taken, so each version ended before the last part. That part ran again on a Xeon 8573C, where the kit also saw its planted fault and the right versions ([53288834671](https://github.com/hearsay-tools/squeal/actions/runs/53288834671)): another worktree until all is current 1.61 s before and 1.70 s now (1.05), its processor time 1.06, 30 s at rest 1.01, the first run of all 1.11, the store 1.65 and 2.52 MiB (1.53).
 
 A harder case: 100 of 120 test files each copy the same folder of 1,000 files, as the tests of a command line tool do. The same versions, 3 pairs, EPYC 9V45, 4 CPUs, steal 0 % ([53288874319](https://github.com/hearsay-tools/squeal/actions/runs/53288874319)).
 
