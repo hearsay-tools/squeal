@@ -62,18 +62,18 @@ impl Phases {
         let file = || (f.project.clone(), f.path.clone());
         !self.unconfirmed.is_empty() && self.unconfirmed.contains(&file())
     }
-    /// How many results of the worktree are not confirmed. `known` has those of
-    /// earlier pages: one that is queued or runs since then counts too.
+    /// How many test files have an import list that is not confirmed. `known` has
+    /// those with a result at earlier pages: one that is queued or runs since then
+    /// had another list, and counts too.
     pub fn lists(&self, known: &mut HashSet<(String, String)>) -> i64 {
         let phase = |f| self.files.get(f).map(|(_, phase)| *phase);
-        let open: Vec<_> = (self.unconfirmed.iter())
-            .filter(|f| phase(f).is_none())
-            .collect();
-        let again = known
-            .iter()
-            .filter(|f| matches!(phase(f), Some(Phase::Queued | Phase::Running)));
-        let all = open.len() + again.count();
-        known.extend(open.into_iter().cloned());
+        let again = known.iter().filter(|f| {
+            !self.unconfirmed.contains(*f)
+                && matches!(phase(f), Some(Phase::Queued | Phase::Running))
+        });
+        let all = self.unconfirmed.len() + again.count();
+        let settled = self.unconfirmed.iter().filter(|f| phase(f).is_none());
+        known.extend(settled.cloned().collect::<Vec<_>>());
         all as i64
     }
 }
