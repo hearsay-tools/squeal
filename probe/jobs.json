@@ -1,0 +1,12 @@
+[
+{
+"name": "mac steady 1",
+"os": "macos-15",
+"lines": "steady.mjs plain stop 5000 8 721\nsteady.mjs mix stop 5000 8 722\nsteady.mjs busy stop 5000 8 723\nsteady.mjs mix stop 5000 8 724"
+},
+{
+"name": "mac steady 2",
+"os": "macos-15",
+"lines": "steady.mjs mix stop 5000 8 725\nsteady.mjs plain stop 5000 8 726\nsteady.mjs mix live 5000 8 727\nsteady.mjs busy stop 5000 8 728"
+}
+]
