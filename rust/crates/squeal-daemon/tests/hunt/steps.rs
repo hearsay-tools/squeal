@@ -61,13 +61,14 @@ fn edit(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 fn build(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let to = h.root(at).join(".build/out.txt");
     let old = fs::read_to_string(&to).unwrap();
+    let was = old.clone();
     let text = if r.below(2) == 0 {
         old
     } else {
         value(r).to_string()
     };
     fs::write(to, &text).unwrap();
-    format!("out={text}")
+    format!("out={text} was {was}")
 }
 
 fn toggle(root: &Path, path: &str, text: &str) -> &'static str {

@@ -294,6 +294,7 @@ impl Hunt {
                 continue;
             }
             if old {
+                self.heal(at, file, key, cold.get(file), when);
                 let what = format!("OLD KEY {file}: says pass={pass}, the files give {right:?}");
                 self.found(&what, when);
             }
@@ -306,6 +307,59 @@ impl Hunt {
             self.found(&format!("NO ANSWER: {says:?} of {expected:?}"), when);
         }
         *self.counts.entry("results compared".into()).or_default() += says.len() - excused;
+    }
+
+    /// PROBE: how long the old key stays, and what is saved under it.
+    fn heal(&mut self, at: usize, file: &str, old: &str, want: Option<&String>, when: &str) {
+        let (id, begin) = (self.trees[at].id.clone(), Instant::now());
+        let truth = world::truth(&self.root(at)).get(file).copied();
+        println!("HEAL {file} {when}: old {old}, right {want:?}, files give {truth:?}");
+        let mut last = String::new();
+        let mut healed = None;
+        while begin.elapsed() < Duration::from_secs(100) {
+            let now = self.repo.read(|tx| {
+                let key: Option<String> = tx
+                    .query_row(
+                        "SELECT key FROM test_file_keys WHERE worktree_id=? AND path=?",
+                        [&id, file],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(None);
+                let states: String = tx
+                    .prepare(
+                        "SELECT s.validity||' '||coalesce(s.outcome,'-') FROM known_states s
+                         JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND c.test_path=?",
+                    )?
+                    .query_map([&id, file], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+                    .join(",");
+                let saved: String = tx
+                    .prepare(
+                        "SELECT r.key||' '||r.outcome||' at '||r.recorded_at FROM results r
+                         JOIN checks c ON c.id=r.check_id WHERE c.test_path=? AND r.key IN (?,?)",
+                    )?
+                    .query_map([file, old, want.map_or("", |w| w)], |r| {
+                        r.get::<_, String>(0)
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+                    .join(", ");
+                Ok((key, states, saved))
+            });
+            let text = format!("key {:?}, {}, saved [{}]", now.0, now.1, now.2);
+            if text != last {
+                println!("HEAL {} ms: {text}", begin.elapsed().as_millis());
+                last = text;
+            }
+            let right = now.0.as_ref() == want && now.1.starts_with("current");
+            if right && healed.is_none() {
+                healed = Some(begin.elapsed());
+            }
+            if healed.is_some_and(|h| begin.elapsed() > h + Duration::from_secs(3)) {
+                break;
+            }
+            self.trees[at].turn();
+        }
+        println!("HEALED {file} after {healed:?}");
     }
 
     /// Does the store say that nothing of this worktree is proven (032-1256)?

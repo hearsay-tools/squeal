@@ -104,7 +104,7 @@ pub fn create(root: &Path) {
     // A folder whose manifest leads out of it, until `far.mjs` comes (032-1413).
     put(root, "src/far/package.json", r#"{"main":"../led/far.mjs"}"#);
     put(root, "src/led/far.mjs", "export default 2;\n");
-    let import = "import v from './src/far';\ntest('t',()=>even(v));\n";
+    let import = "import v from './src/led/far.mjs';\ntest('t',()=>even(v));\n";
     put(root, "far.test.mjs", &test(import));
     if beside::asked() {
         beside::create(root);
@@ -191,7 +191,7 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 even(first.or_else(|| text(&format!("{LISTED}/vx.js"))))
             }
             "near" => even(text("src/near.mjs").or_else(|| text("src/near.js"))),
-            "far" => even(text("src/far.mjs").or_else(|| text("src/led/far.mjs"))),
+            "far" => even(text("src/led/far.mjs")),
             "out" => even(text(".build/out.txt")),
             "pick" => {
                 let n = text("src/pick.txt").unwrap();
