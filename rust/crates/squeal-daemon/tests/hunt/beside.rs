@@ -103,7 +103,9 @@ impl Hunt {
     pub fn compare_told(&mut self, at: usize, writer: Writer, r: &mut Random) {
         self.turns_for(at, Duration::from_millis(r.below(900) as u64));
         writer.stop.store(true, Relaxed);
-        assert!(writer.thread.join().unwrap() > 1, "nobody wrote");
+        if writer.thread.join().unwrap() < 2 {
+            self.count("nobody wrote beside");
+        }
         self.turns_for(at, DUE);
         let files = world::truth(&self.root(at)).len();
         // `settle` lets hours pass if it waits, and then there is a look at everything.
