@@ -289,7 +289,8 @@ fn proven(
         if stat.nlink() != 0 {
             break;
         }
-        std::thread::yield_now();
+        // The rename may be held up: ten looks in a row can all come before its end.
+        std::thread::sleep(std::time::Duration::from_millis(1));
         stat = look(path)?;
     }
     check(regular(&stat) && safe(&stat), path)
