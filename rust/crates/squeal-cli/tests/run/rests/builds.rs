@@ -11,6 +11,7 @@ use std::{
 
 const ASKS: &[&[&str]] = &[
     &["status", "a.test.mjs", "--wait", "20000"],
+    &["status", "src.mjs", "--wait", "20000"],
     &["run", "--all", "--wait", "20000"],
     &["run", "tests", "a.test.mjs", "--wait", "20000"],
     // Nobody asks. Its time is that until the store has the result.

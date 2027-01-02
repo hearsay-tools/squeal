@@ -9,7 +9,7 @@ use squeal_store::{
     ReadOptions, Snapshot, StoreError, StoreKind,
     failed_runners::FailedRunners,
     layout::{self, StorePaths},
-    repos::{latest_revision, test_file_keys},
+    repos::{TestFileRef, latest_revision, test_file_keys},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -35,6 +35,10 @@ pub(super) struct File {
     pub live: Option<phases::Phase>,
 }
 impl File {
+    /// Not named itself, and it waits for a folder (032-1394).
+    pub fn reads_hidden(&self) -> bool {
+        !self.named && self.live == Some(phases::Phase::Folder)
+    }
     /// A named wait leaves this file for its group (019 D6). It stays
     /// pending in the selection, but cannot hold or decide the verdict.
     pub fn left(&self) -> bool {
@@ -163,6 +167,20 @@ impl Selection {
                 f.live = Some(phases::Phase::Folder);
                 (f.state, f.verdict) = (Validity::Pending, None);
             }
+        }
+    }
+    /// The daemon moves these up as soon as they can run. Between two full looks
+    /// `still` asks the same for some of them.
+    pub fn await_folders(&self, live: &Live, end: Instant) {
+        let folder = |f: &&File| f.live == Some(phases::Phase::Folder);
+        let files = self.files.iter().filter(folder);
+        let files: Vec<_> = files.map(|f| f.row.test_file.clone()).collect();
+        let revision = self.files.first().map_or(0, |f| f.row.revision);
+        for chunk in promote::chunks(&files) {
+            let any = |f: &TestFileRef| (f.clone(), squeal_engine::ANY_KEY.into());
+            let files: Vec<_> = chunk.iter().map(any).collect();
+            // Without it they come in their turn.
+            let _ = live.holding(revision, &files, end);
         }
     }
     // While inventory is tentative a checkpoint can report every file as

@@ -7,6 +7,8 @@ use squeal_watch::Batch;
 const AGAIN_MS: u64 = 250;
 /// Names in a hidden folder begin a look no sooner than this after the last one.
 const LOOKS_MS: u64 = 1_000;
+/// Who waits for a folder asks anew more often than this.
+const ASKED_MS: u64 = 30_000;
 
 /// Hints of names that came or went in a hidden folder. They go into the next
 /// look. If each began one there would be time for nothing else.
@@ -28,6 +30,18 @@ impl WorktreeEngine {
     pub(super) fn awaited_folder(&self, file: &TestFileRef) -> Option<&str> {
         let key = self.inventory.index.as_ref()?.get(&self.ledger, file)?;
         self.listing.hidden_of(&self.ledger, |dir| key.lists(dir))
+    }
+
+    /// Whoever waits for a hidden folder asked for this test. So it goes to the
+    /// front once it has a key again, as one that is queued does at once. A test of
+    /// a group waits for the moment of that.
+    pub(super) fn await_folder_of(&mut self, id: FileId, file: &TestFileRef) {
+        if self.awaited_folder(file).is_some()
+            && self.work(&self.inventory, id, file).group.is_none()
+        {
+            let until = self.now.saturating_add(ASKED_MS);
+            self.scheduler.promote(self.now, &[id], until);
+        }
     }
 
     /// To list a folder again begins a listing, so it ends none, and it takes no
