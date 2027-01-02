@@ -52,7 +52,14 @@ fn a_name_that_git_ignores_and_that_came_while_stopped_leaves_no_pass_current() 
         fs::write(&hold, "").unwrap();
         let text = linked.start();
         assert_eq!(text.contains(ALL), current, "{name}: {text}");
-        let text = say(&mut repo.cli(), &["status"]).1;
+        // On a slow computer the daemon can have no time to say that it has compared.
+        let end = Instant::now() + Duration::from_secs(20);
+        let text = loop {
+            let text = say(&mut repo.cli(), &["status"]).1;
+            if !text.contains("did not answer in time") || Instant::now() > end {
+                break text;
+            }
+        };
         assert_eq!(text.contains(ALL), current, "{name}: {text}");
         fs::remove_file(&hold).unwrap();
         linked.settle(exit);

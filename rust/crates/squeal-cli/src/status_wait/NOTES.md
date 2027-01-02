@@ -291,6 +291,9 @@ daemon that listens.
   next refresh has the whole wait, and the daemon lists nothing until it is
   woken. So `Live::waking` reads the stored note beside that one call and
   wakes the remote once. Not by more refreshes: each starts the listing over.
+  The wake keeps its whole deadline, or a slow daemon could drop it. The answer
+  does not wait for the daemon's word for it. Without that word, and with a
+  remote that the store still calls dormant, one more refresh proves the answer.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.

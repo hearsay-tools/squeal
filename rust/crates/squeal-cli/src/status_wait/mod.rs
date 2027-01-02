@@ -65,7 +65,7 @@ use squeal_states::{
     model::{Outcome, Validity},
 };
 use squeal_status::Daemon;
-use std::{path::Path, time::Instant};
+use std::{path::Path, sync::Arc, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
 /// So long a wait asks again which tests a path selects.
@@ -148,12 +148,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let Some(store) = Store::new(&root, &io.cwd, opts) else {
         return report::unavailable(snapshot::read(io, opts, &Daemon::default()), opts, io);
     };
+    let store = Arc::new(store);
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
     // `unasked`: what the store alone tells beside a daemon that has not said
     // its queue.
     let (live, unasked) = match Live::discover(&root, end) {
-        Ok(live) => (Some(live), snapshot::daemon(None)),
+        Ok(live) => (Some(Arc::new(live)), snapshot::daemon(None)),
         Err(e) => (None, unanswered(&root, &e, io)),
     };
     // If the upgrade commits during the read, its mark cannot vouch for a
@@ -167,6 +168,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let mut confirmed = None;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
+    let mut wake_asked = false;
     let mut short_probe = false;
     let mut pace = match opts.wait {
         Some(wait) if named_wait => pace::Pace::named(wait),
@@ -235,7 +237,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     return heard(look());
                 }
                 let (seen, woken) = l.waking(&store, by, io, look);
-                wake_pending = !woken;
+                wake_pending = woken == live::Woken::No;
+                wake_asked = woken == live::Woken::Asked;
                 heard(seen)
             });
         let call = pass.elapsed();
@@ -346,6 +349,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 refreshed = false;
                 continue;
             }
+        }
+        // The daemon has the wake, and may have answered before it took it.
+        if std::mem::take(&mut wake_asked) && status["remoteState"] == "dormant" {
+            refreshed = false;
+            continue;
         }
         // The probe was too short for this listing, which goes on in the
         // daemon. No remote is known to sleep: ask on, with the whole wait.
@@ -599,7 +607,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         still::Still::of_edits(revision, &selected, newest, start.elapsed())
                     });
                 }
-                pauses.take(pause, still, live.as_ref(), &store, end);
+                pauses.take(pause, still, live.as_deref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());
                 (!pace.may_start(left)).then_some(left)
             }
