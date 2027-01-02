@@ -35,6 +35,7 @@ export default async()=>{
 const mode=fs.readFileSync('../mode','utf8');
 fs.appendFileSync('../starts',mode+'\\n');
 if(mode.includes('writes'))fs.writeFileSync('log.txt',String(Date.now()));
+if(mode.includes('module'))fs.writeFileSync('made.mjs','export const at='+Date.now());
 if(mode.includes('slow'))await new Promise(r=>setTimeout(r,1500));
 if(mode.includes('broken'))throw new Error('the database is away');
 };",
@@ -46,10 +47,11 @@ if(mode.includes('broken'))throw new Error('the database is away');
             ),
         );
         t.write("log.txt", "0");
+        t.write("made.mjs", "export const at=0");
         for n in 0..TESTS {
             t.write(
                 &format!("t{n}.test.mjs"),
-                &format!("import {{it}} from 'vitest';it('t{n}',()=>{{}});"),
+                &format!("import './made.mjs';import {{it}} from 'vitest';it('t{n}',()=>{{}});"),
             );
         }
         fs::write(t.0.join("mode"), mode).unwrap();
@@ -198,6 +200,9 @@ fn a_broken_setup_that_writes_a_file_does_not_start_itself_for_ever() {
     for (name, mode) in [
         ("setup-writes", "broken writes"),
         ("setup-writes-slow", "broken writes slow"),
+        // Its tests import this one, so their keys move too.
+        ("setup-module", "broken module"),
+        ("setup-module-slow", "broken module slow"),
     ] {
         let mut s = Setup::new(name, ORDINARY, mode);
         s.settles();
@@ -206,6 +211,9 @@ fn a_broken_setup_that_writes_a_file_does_not_start_itself_for_ever() {
             s.wait(500);
         }
         assert_eq!((s.starts(), s.current()), (2, 0), "{mode}");
+        s.mode("works");
+        s.edit("other.mjs", "export default 1;");
+        s.all_current();
         s.e.shutdown().unwrap();
     }
 }

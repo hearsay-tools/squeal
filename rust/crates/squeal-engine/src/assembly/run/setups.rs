@@ -14,7 +14,9 @@ impl Flight {
             pairs.map(|(_, id)| id.project).collect()
         };
         let said = &batch.setups;
-        let failed = |name: &str| said.failed.iter().any(|(f, _)| f.project == name);
+        let failed = |name: &str| {
+            said.moved.contains(name) || said.failed.iter().any(|(f, _)| f.project == name)
+        };
         (of(&failed), of(&|name| said.started.contains(name)))
     }
 }

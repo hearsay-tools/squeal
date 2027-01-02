@@ -123,3 +123,48 @@ fn an_edit_during_the_first_start_of_either_gets_a_start() {
     }
     assert_eq!(seen.len(), 2);
 }
+
+/// The setup writes a module that its tests import, so their key moves each time.
+/// That is no reason of its own for a start: a healthy setup would give the same.
+#[test]
+fn a_broken_setup_that_writes_what_its_tests_read_starts_twice() {
+    for late in [false, true] {
+        let mut s = scheduler();
+        let keyed = |n: u32, round: u64| {
+            let mut work = work(n, FAST);
+            work.key = format!("k{n}-{round}");
+            work.revision = round;
+            work
+        };
+        (0..4).for_each(|n| s.enqueue(0, keyed(n, 1), Origin::Edit));
+        let mut starts = 0;
+        for round in 2..50 {
+            let Some(tier) = next(&mut s, round) else {
+                continue;
+            };
+            starts += 1;
+            if late {
+                fails(&mut s, &tier);
+                s.note_late_revision(round);
+            } else {
+                s.note_revision(round);
+            }
+            (0..4).for_each(|n| s.enqueue(round, keyed(n, round), Origin::Edit));
+            if !late {
+                fails(&mut s, &tier);
+            }
+        }
+        assert_eq!(starts, 2, "late: {late}");
+        assert!(s.held_by_setup().eq((0..4).map(id)));
+        // The next edit, and a request, each bring it back at the present key.
+        let now = 60;
+        let (_, key) = (0, s.state(id(1)).map(|(w, _)| w.key.clone()).unwrap());
+        assert!(s.request(id(1), &key));
+        let tier = next(&mut s, now).expect("somebody asked");
+        fails(&mut s, &tier);
+        s.note_revision(now + 1);
+        (0..4).for_each(|n| s.enqueue(now + 1, keyed(n, 90), Origin::Edit));
+        let tier = next(&mut s, now + 2).expect("an edit");
+        passes(&mut s, &tier, true);
+    }
+}

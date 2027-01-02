@@ -8,9 +8,16 @@ use std::collections::BTreeSet;
 pub struct Setups {
     pub started: BTreeSet<String>,
     pub failed: Vec<(TestFileRef, State)>,
+    /// They failed too, but what all their files in the run read has moved since.
+    /// That proves nothing of the files as they are now, and is not recorded.
+    pub moved: BTreeSet<String>,
 }
 
 impl Setups {
+    pub fn none_failed(&self) -> bool {
+        self.failed.is_empty() && self.moved.is_empty()
+    }
+
     pub(super) fn of(
         report: &report::Report<'_>,
         files: &mut [FileOutcome],
@@ -85,13 +92,15 @@ fn failed(startup: &Value, files: &mut [FileOutcome], roots: &TempRoots) -> Opti
         .map(TestFileRef::from_json)
         .collect::<Option<HashSet<_>>>()?;
     let mut tier = BTreeSet::new();
-    let mut active = BTreeSet::new();
+    let (mut active, mut moved) = (BTreeSet::new(), BTreeSet::new());
     for f in files.iter() {
         if listed.remove(&f.file) {
             let name = f.file.project.clone();
             tier.insert(name.clone());
             if f.decision == Decision::NotStarted {
                 active.insert(name);
+            } else if matches!(f.decision, Decision::Stale | Decision::Unstable) {
+                moved.insert(name);
             }
         }
     }
@@ -105,10 +114,11 @@ fn failed(startup: &Value, files: &mut [FileOutcome], roots: &TempRoots) -> Opti
         .collect::<Option<HashSet<_>>>()?;
     if tier.iter().any(|name| named.contains(name.as_str())) {
         active.retain(|name| named.contains(name.as_str()));
+        moved.retain(|name| named.contains(name.as_str()));
         // Vitest aborted the entire request. Requeue the other projects as
         // an interrupted tail, never the setup that just failed.
         if !active.is_empty() {
-            for f in files {
+            for f in files.iter_mut() {
                 if f.decision == Decision::NotStarted
                     && tier.contains(&f.file.project)
                     && !named.contains(f.file.project.as_str())
@@ -118,7 +128,18 @@ fn failed(startup: &Value, files: &mut [FileOutcome], roots: &TempRoots) -> Opti
             }
         }
     }
+    // None of their tests ran, so this is no refused run of them.
+    let refused = |f: &&mut FileOutcome| matches!(f.decision, Decision::Stale | Decision::Unstable);
+    for f in files.iter_mut().filter(refused) {
+        if moved.contains(&f.file.project) {
+            (f.decision, f.cause) = (Decision::NotStarted, None);
+            f.states.clear();
+            f.transitions.clear();
+        }
+    }
+    moved.retain(|name| !active.contains(name));
     Some(Setups {
+        moved,
         failed: active
             .into_iter()
             .map(|name| (TestFileRef::new(name, path), state.clone()))

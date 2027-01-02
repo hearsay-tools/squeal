@@ -89,7 +89,8 @@ impl Scheduler {
     /// changes while one may do so sets only a mark.
     pub(super) fn change_setups(&mut self, sure: bool) {
         self.changes += 1;
-        if sure && !self.may_fail() {
+        self.unsure = !sure || self.may_fail();
+        if !self.unsure {
             self.second.clear();
             self.marked = false;
             self.retry_setups();

@@ -413,6 +413,8 @@ pub struct Scheduler {
     works: BTreeSet<setup::Setup>,
     /// Something changed while a setup may have been on its way to fail.
     marked: bool,
+    /// The last change came while a setup may have been on its way to fail.
+    unsure: bool,
     /// The broken setups that had a start for such a change since the last edit.
     second: BTreeSet<setup::Setup>,
 }
@@ -444,6 +446,7 @@ impl Scheduler {
             changes: 0,
             works: BTreeSet::new(),
             marked: false,
+            unsure: false,
             second: BTreeSet::new(),
         }
     }

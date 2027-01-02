@@ -92,6 +92,10 @@ fn a_cut_moved_or_stale_selection_neither_breaks_nor_heals_a_setup() {
         start(&mut t, seq + 2);
         t.replace("helper", if i == 0 { "changed" } else { "changed again" });
         let moved = t.finish(seq + 2, Completion::Report(report));
+        // But whoever plans the next run hears that it failed, and no test ran.
+        let heard = ["b".to_owned()].into();
+        assert_eq!(moved.setups.moved == heard, i == 0, "{moved:?}");
+        assert!(cut.setups.moved.is_empty());
         for b in [cut, stale, moved] {
             assert!(
                 b.setups.failed.is_empty() && b.setups.started.is_empty(),
