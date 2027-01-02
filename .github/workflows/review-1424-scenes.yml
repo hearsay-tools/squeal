@@ -1,0 +1,52 @@
+name: Review 1424 scenes
+on:
+  push:
+    branches: [probe/review2-1424-scenes]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  scenes:
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [head, base, stable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        if: matrix.which != 'stable'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile
+      - name: The program
+        run: |
+          W=${{ matrix.which }}; T="$RUNNER_TEMP/r2"; mkdir -m 700 "$T"
+          { echo "TMPDIR=$T"; echo "NODEBIN=$(dirname "$(which node)")"; echo "ROOT=$PWD"; } >> "$GITHUB_ENV"
+          cp probe/scene.py "$T/scene.py"
+          mkdir "$T/extra"; (cd "$T/extra" && echo '{}' > package.json && npm install --ignore-scripts --no-audit --no-fund --before=2026-12-01 jest@30 jsdom happy-dom)
+          case $W in head) C=17b0fed164ff18a9bd20b6f2550075a929e399aa;; base) C=$(git rev-parse de8260917c);; stable) C=$(git rev-parse 'squeal--v0.1.812^{commit}');; esac
+          echo "$W is $C"; mkdir "$T/$W-src"; git archive "$C" | tar -x -C "$T/$W-src"
+          if [ $W != stable ]; then
+            git checkout -q "$C" -- rust plugins && (cd rust && rustup toolchain install && cargo build --locked -p squeal-cli) && cp rust/target/debug/squeal "$T/$W"
+          fi
+      - run: python3 "$TMPDIR/scene.py" ${{ matrix.which }} vitest
+      - if: always()
+        run: python3 "$TMPDIR/scene.py" ${{ matrix.which }} vitest4
+      - if: always()
+        run: python3 "$TMPDIR/scene.py" ${{ matrix.which }} jest

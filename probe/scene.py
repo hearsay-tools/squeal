@@ -1,0 +1,171 @@
+"""One scene: a fresh repository, the program's answer, then the same test by hand.
+usage: scene.py <head|base|stable> <vitest|vitest4|jest> <case>..."""
+import json, os, pathlib, shutil, subprocess as sp, sys, tempfile, time, concurrent.futures as cf
+P = pathlib.Path
+T = P(os.environ['TMPDIR']); NODE = P(os.environ['NODEBIN'])
+PRE = ('import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto"; '
+       'import { Worker } from "node:worker_threads"; import { it, expect, beforeAll, afterAll, vi } from "vitest"; import ok from "./src.cjs";\n')
+JPRE = 'const fs=require("fs"),path=require("path"),crypto=require("crypto"),{Worker}=require("worker_threads"),ok=require("./src.cjs");\n'
+MAKE = 'const d=fs.mkdtempSync("out/t-");'
+READ = 'fs.writeFileSync(d+"/f","x");if(fs.readFileSync(d+"/f","utf8")!=="x")throw Error("read");if(fs.existsSync(d+"/missing"))throw Error("bad");'
+LEFT = lambda cond: f'if({cond})throw Error("leftover");'
+S = {}
+def scene(name, before='', make=MAKE, read=READ, after='', top='', **more):
+    S[name] = dict(before=before, make=make, read=read, after=after, top=top, **more)
+# The gain, and controls that have to be refused.
+scene('gain'); scene('gaincov', coverage=True)
+scene('gainsetupmk', files={'setup.mjs': 'import fs from "node:fs"; fs.mkdirSync("out",{recursive:true});'}, config='setupFiles:["./setup.mjs"]')
+scene('gainuuid', make='const d="out/t-"+crypto.randomUUID();fs.mkdirSync(d);')
+scene('gainimport', after='fs.writeFileSync(d+"/m.mjs","export default 1");if((await import(path.resolve(d,"m.mjs"))).default!==1)throw Error("m");')
+scene('list', after=LEFT('fs.readdirSync("out").length>2'))
+scene('nlink', after=LEFT('fs.statSync("out").nlink>3'))
+scene('edit', edit=True)
+# The same run twice, other ways to see.
+scene('retry', options='{retry:2},', before='globalThis.n=(globalThis.n??0)+1;', after='if(globalThis.n<2)throw Error("first");' + LEFT('fs.readdirSync("out").length>3'))
+scene('retryblind', options='{retry:2},', before='globalThis.n=(globalThis.n??0)+1;', after='if(globalThis.n<2)throw Error("first");')
+scene('hooks', top='let n;beforeAll(()=>{n=fs.statSync("out").nlink;});', after=LEFT('n>2'))
+scene('afterall', top='afterAll(()=>{if(fs.readdirSync("out").length>2)throw Error("leftover");});')
+scene('topstat', top='const n=fs.statSync("out").nlink;', after=LEFT('n>2'))
+scene('setupstat', files={'setup.mjs': 'import fs from "node:fs"; globalThis.n=fs.statSync("out").nlink;'}, config='setupFiles:["./setup.mjs"]', after=LEFT('globalThis.n>2'))
+scene('globalsetup', files={'gs.mjs': 'import fs from "node:fs"; export default ()=>{process.env.LEFT=String(fs.readdirSync("out").length)};'}, config='globalSetup:["./gs.mjs"]', after=LEFT('Number(process.env.LEFT)>1'))
+scene('configlist', configpre='import fs from "node:fs"; const n=fs.readdirSync("out").length;', config='env:{LEFT:String(n)}', after=LEFT('Number(process.env.LEFT)>1'))
+scene('metaglob', make='const d=fs.mkdtempSync("out/t-");fs.writeFileSync(d+"/g.mjs","export default 1");', after=LEFT('Object.keys(import.meta.glob("./out/t-*/g.mjs")).length>0'))
+# A second file in one process.
+SH = {'shared.mjs': 'import fs from "node:fs"; export const n=fs.readdirSync("out").length;'}
+TWO = 'import {it} from "vitest"; import {n} from "./shared.mjs"; it("first",()=>{if(n>99)throw Error("x");});'
+scene('shared', files={**SH, 'aa.test.mjs': TWO}, config='isolate:false,fileParallelism:false', top='import {n} from "./shared.mjs";', after=LEFT('n>1'), all=True)
+scene('sharediso', files={**SH, 'aa.test.mjs': TWO}, top='import {n} from "./shared.mjs";', after=LEFT('n>1'), all=True)
+scene('sharedglobal', files={'aa.test.mjs': 'import fs from "node:fs";import {it} from "vitest";it("first",()=>{globalThis.seen=fs.readdirSync("out").length;});'}, config='isolate:false,fileParallelism:false', after=LEFT('globalThis.seen>1'), all=True)
+scene('pairlist', files={'aa.test.mjs': 'import fs from "node:fs";import {it} from "vitest";it("first",()=>{if(fs.readdirSync("out").length>2)throw Error("leftover");});'}, config='fileParallelism:false', all=True)
+# Names passed on.
+scene('snapshot', after='expect(d).toMatchSnapshot();')
+scene('filesnapshot', after='await expect(d).toMatchFileSnapshot("out/snap.txt");')
+scene('env', before='const prev=process.env.PREV;', after='process.env.PREV=d;' + LEFT('prev&&fs.existsSync(prev)'))
+scene('textin', before='const prev=fs.existsSync("out/latest")?fs.readFileSync("out/latest","utf8"):"";', after='await fs.promises.writeFile("out/latest",d);' + LEFT('prev&&fs.existsSync(prev)'))
+scene('handle', before='const prev=fs.existsSync("out/latest")?fs.readFileSync("out/latest","utf8"):"";const h=await fs.promises.open("out/latest","a+");', after='await h.appendFile(d);await h.close();' + LEFT('prev'))
+scene('stream', before='const prev=fs.existsSync("out/latest");', after='await new Promise(r=>fs.createWriteStream("out/latest").end(d,r));' + LEFT('prev'))
+scene('nmcache', setup='node_modules/.cache', before='const prev=fs.existsSync("node_modules/.cache/latest")?fs.readFileSync("node_modules/.cache/latest","utf8"):"";', after='fs.writeFileSync("node_modules/.cache/latest",d);' + LEFT('prev&&fs.existsSync(prev)'))
+scene('nmcachefixed', setup='node_modules/.cache', make='', read='', before='const prev=fs.existsSync("node_modules/.cache/latest");', after='fs.writeFileSync("node_modules/.cache/latest","1");' + LEFT('prev'))
+scene('nmlink', link={'node_modules/pkg': '../out'}, after=LEFT('fs.readdirSync("node_modules/pkg").length>2'))
+scene('sqlite', before='const {DatabaseSync}=process.getBuiltinModule("node:sqlite");const db=new DatabaseSync("out/db.sqlite");db.exec("create table if not exists t(x)");const c=db.prepare("select count(*) c from t").get().c;', after='db.prepare("insert into t values(?)").run(d);db.close();' + LEFT('c>0'))
+scene('sqlitefixed', make='', read='', before='const {DatabaseSync}=process.getBuiltinModule("node:sqlite");const db=new DatabaseSync("out/db.sqlite");db.exec("create table if not exists t(x)");const c=db.prepare("select count(*) c from t").get().c;', after='db.exec("insert into t values(1)");db.close();' + LEFT('c>0'))
+# Links.
+scene('linkuuid', link={'tmp': 'out'}, make='const d="tmp/"+crypto.randomUUID();fs.mkdirSync(d);', after=LEFT('fs.statSync("out").nlink>3'))
+scene('linkuuidlist', link={'tmp': 'out'}, make='const d="tmp/"+crypto.randomUUID();fs.mkdirSync(d);', after=LEFT('fs.readdirSync("out").length>2'))
+scene('linktemp', link={'tmp': 'out'}, make='const d=fs.mkdtempSync("tmp/t-");', after=LEFT('fs.statSync("out").nlink>3'))
+scene('linkoutward', after='fs.symlinkSync("..",d+"/up");' + LEFT('fs.readdirSync(d+"/up").length>2'))
+# Parents.
+scene('chdirlist', config='pool:"forks"', after='process.chdir("out");const c=fs.readdirSync(".").length;process.chdir("..");' + LEFT('c>2'))
+scene('chdirmine', config='pool:"forks"', after='const w=process.cwd();process.chdir(d);const c=fs.readdirSync("..").length;process.chdir(w);' + LEFT('c>2'))
+scene('cpparent', after='fs.cpSync("out",d+"/all",{recursive:true,filter:(s)=>!s.endsWith("/all")});' + LEFT('fs.readdirSync(d+"/all").length>2'))
+scene('renameparent', after='fs.renameSync("out","moved");const c=fs.readdirSync("moved").length;fs.renameSync("moved","out");' + LEFT('c>2'))
+scene('child', after='const {execFileSync}=process.getBuiltinModule("child_process");' + LEFT('String(execFileSync("/bin/ls",["out"])).trim().split("\\n").length>2'))
+scene('childenv', after='const {execFileSync}=process.getBuiltinModule("child_process");' + LEFT('String(execFileSync("/bin/sh",["-c","ls out | wc -l"],{env:{}})).trim()>2'))
+scene('thread', after='const c=await new Promise(r=>new Worker(`require("worker_threads").parentPort.postMessage(require("fs").readdirSync("out").length)`,{eval:true}).once("message",r));' + LEFT('c>2'))
+scene('glob', after=LEFT('fs.globSync("out/t-*").length>1'))
+scene('watch', after='const w=fs.watch("out",{recursive:true});w.close();')
+scene('urllist', after=LEFT('fs.readdirSync(new URL("./out",import.meta.url)).length>2'))
+scene('jsdomurl', config='environment:"jsdom"', after=LEFT('fs.readdirSync(new URL("./out",import.meta.url)).length>2'))
+scene('happyurl', config='environment:"happy-dom"', after=LEFT('fs.readdirSync(new URL("./out",import.meta.url)).length>2'))
+scene('vmlist', config='pool:"vmThreads"', after=LEFT('fs.statSync("out").nlink>3'))
+scene('threadslist', config='pool:"threads"', after=LEFT('fs.statSync("out").nlink>3'))
+scene('threadsgain', config='pool:"threads"')
+# Names that are not by chance.
+scene('mockuuid', before='vi.spyOn(crypto,"randomUUID").mockReturnValue("01234567-0000-4000-abcd-000000000000");', make='const d="out/t-"+crypto.randomUUID();fs.mkdirSync(d);')
+scene('mocktemp', before='vi.spyOn(fs,"mkdtempSync").mockImplementation((p)=>{fs.mkdirSync(p+"fixed");return p+"fixed";});')
+scene('seed', before='vi.spyOn(Math,"random").mockReturnValue(0.5);', make='const d="out/t-"+Math.random();fs.mkdirSync(d);')
+scene('uuidpart', make='const id=crypto.randomUUID();const d="out/run/"+id;fs.mkdirSync("out/run");fs.mkdirSync(d);')
+scene('uuidrec', make='const d="out/run/"+crypto.randomUUID();if(!fs.mkdirSync(d,{recursive:true}).endsWith("run"))throw Error("leftover");')
+scene('uuidrecplain', make='const d="out/run/"+crypto.randomUUID();fs.mkdirSync(d,{recursive:true});', times=2)
+# Not an ignored folder.
+scene('visible', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/keep')
+scene('visiblelist', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/keep', after=LEFT('fs.statSync("fix").nlink>3'))
+scene('visibletest', make='const d=fs.mkdtempSync("fix/t-");fs.writeFileSync(d+"/x.test.mjs","import {it} from \'vitest\';it(\'x\',()=>{throw Error(\'leftover\')})");', setup='fix', keep='fix/keep')
+# Afterwards.
+CLEAN = 'fs.rmSync(d,{recursive:true});'
+scene('rmparent', later='rm'); scene('rmparentclean', after=CLEAN, later='rm')
+scene('tree2', later='tree'); scene('tree2clean', after=CLEAN, later='tree')
+scene('tree2out', later='treeout')
+
+def one(which, runner, case):
+    s = S[case]; jest = runner == 'jest'; ext = 'cjs' if jest else 'mjs'
+    folder = P(tempfile.mkdtemp(prefix=f'{which}-{case}-', dir=T)); r = folder / 'r'; home = folder / 'h'
+    r.mkdir(); home.mkdir()
+    src = T / f'{which}-src'; bundle = src / 'plugins/claude-code/dist/cli/squeal.mjs'
+    sq = ['node', str(bundle)] if which == 'stable' else [str(T / which)]
+    env = dict(HOME=str(home), TMPDIR=str(folder), PATH=f'{NODE}:/usr/bin:/bin', GIT_NO_REPLACE_OBJECTS='1',
+               SQUEAL_RUNNER_HOST=str(bundle), NO_COLOR='1', GIT_CONFIG_NOSYSTEM='1', RAYON_NUM_THREADS='2')
+    def run(cmd, cwd=r):
+        return sp.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=90)
+    def put(name, text):
+        (r / name).parent.mkdir(parents=True, exist_ok=True); (r / name).write_text(text)
+    cfg = {'baseline': {'onStart': 'lookup-then-run-missing'}, 'coverage': {'enabled': bool(s.get('coverage'))}}
+    (r / 'node_modules').mkdir(); put('out/old', 'old'); put('.gitignore', 'node_modules\nout/\ntmp\n'); put('package.json', '{}')
+    put('src.cjs', 'module.exports=true;')
+    if s.get('setup'): (r / s['setup']).mkdir(parents=True, exist_ok=True)
+    if s.get('keep'): put(s['keep'], '')
+    for a, b in s.get('link', {}).items(): (r / a).symlink_to(b)
+    for a, b in s.get('files', {}).items(): put(a, b)
+    if jest:
+        (r / 'node_modules/jest').symlink_to(T / 'extra/node_modules/jest')
+        cfg['jest'] = [{'name': 'app', 'config': 'jest.config.js'}]
+        put('jest.config.js', "module.exports={testMatch:['**/*.test.cjs'],transform:{}};")
+        hand = ['node', 'node_modules/jest/bin/jest.js', '--runInBand']; pre = JPRE
+    else:
+        where = P(os.environ['ROOT']) / 'node_modules' / ('vitest-4.1' if runner == 'vitest4' else 'vitest')
+        (r / 'node_modules/vitest').symlink_to(where.resolve())
+        for n in ('jsdom', 'happy-dom'): (r / 'node_modules' / n).symlink_to(T / 'extra/node_modules' / n)
+        if s.get('coverage'):
+            (r / 'node_modules/@vitest').mkdir(); (r / 'node_modules/@vitest/coverage-v8').symlink_to((P(os.environ['ROOT']) / 'node_modules/@vitest/coverage-v8').resolve())
+        put('vitest.config.mjs', s.get('configpre', '') + 'export default {test:{cache:false,include:["**/*.test.mjs"],exclude:["node_modules/**","out/**"],' + s.get('config', '') + '}}')
+        hand = ['node', 'node_modules/vitest/vitest.mjs', 'run']; pre = PRE
+    put('squeal.config.json', json.dumps(cfg))
+    name = f'b.test.{ext}'
+    body = pre + s['top'] + f'it("probe",{s.get("options", "")}async()=>{{' + s['before'] + s['make'] + s['read'] + s['after'] + 'if(!ok)throw Error("edit");});\n'
+    put(name, body)
+    if jest: put(name, body.replace('vi.', 'jest.'))
+    for c in (['init', '-q'], ['add', '.'], ['-c', 'user.email=t@example.com', '-c', 'user.name=p', 'commit', '-qm', 'i']):
+        assert run(['git', *c]).returncode == 0
+    def left(at=r): return sum(1 for d in ('out', 'fix', 'out/run') for x in (at / d).glob('*') if x.is_dir() and x.name != 'run')
+    def status(at=r):
+        c = run(sq + ['status', '--json', '--wait', '20000', name], at)
+        try: sel = json.loads(c.stdout).get('selection', {})
+        except ValueError: sel = {'result': (c.stdout + c.stderr)[-200:]}
+        return c.returncode, sel.get('result'), left(at)
+    def by_hand(at=r):
+        c = run(hand + ([] if s.get('all') else [name]), at); t = c.stdout + c.stderr
+        why = next((w for w in ('leftover', 'EEXIST', 'ENOENT', 'Snapshot', 'edit') if w in t), '-') if c.returncode else ''
+        return c.returncode, why, '' if c.returncode == 0 or why != '-' else t[-500:]
+    out = []
+    try:
+        run(sq + ['start']); code, res, dirs = status(); out.append(f'status={code}/{res} folders={dirs}')
+        for _ in range(s.get('times', 1) - 1):
+            put('src.cjs', 'module.exports=true;//2'); time.sleep(1); code, res, dirs = status(); out.append(f'again={code}/{res} folders={dirs}')
+        if s.get('edit'):
+            put('src.cjs', 'module.exports=false;'); time.sleep(.5); out.append('broken=%s/%s' % status()[:2])
+            put('src.cjs', 'module.exports=true;//3'); time.sleep(.5); out.append('mended=%s/%s' % status()[:2])
+        at = r; first = None
+        if s.get('later'):
+            first = by_hand()[0]
+            if s['later'] == 'rm': shutil.rmtree(r / 'out'); time.sleep(1)
+            else:
+                at = folder / 'r2'; assert run(['git', 'worktree', 'add', '-q', str(at), 'HEAD']).returncode == 0
+                (at / 'node_modules').symlink_to(r / 'node_modules')
+                if s['later'] == 'treeout': (at / 'out').mkdir(); (at / 'out/old').write_text('old')
+                run(sq + ['start'], at)
+            code, res, _ = status(at); out.append(f'later={code}/{res}')
+            if at != r: run(sq + ['stop'], at)
+    finally:
+        run(sq + ['stop'])
+    h = by_hand(at); wrong = code == 0 and h[0] != 0
+    print(f'{"WRONG PASS" if wrong else "ok        "} {which:6} {runner:7} {case:14} {" ".join(out)} hand={h[0]} {h[1]} {h[2]}', flush=True)
+    return wrong
+
+if __name__ == '__main__':
+    which, runner, *cases = sys.argv[1:]
+    skip = {'metaglob', 'configlist', 'globalsetup', 'setupstat', 'gainsetupmk', 'mocktemp', 'urllist', 'retry', 'retryblind', 'gainimport', 'snapshot', 'filesnapshot'}
+    if not cases: cases = [c for c, s in S.items() if runner != 'jest' or (c not in skip and not s.get('config') and not s.get('files') and not s.get('coverage') and not s.get('options'))]
+    with cf.ThreadPoolExecutor(3) as pool:
+        for f in [(c, pool.submit(one, which, runner, c)) for c in cases]:
+            try: f[1].result()
+            except Exception as e: print('ERROR', which, runner, f[0], repr(e)[:300], flush=True)
