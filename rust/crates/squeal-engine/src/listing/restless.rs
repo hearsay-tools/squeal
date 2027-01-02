@@ -21,7 +21,8 @@ use std::{
 };
 
 /// So long a folder holds somebody up before it is hidden: each look that it
-/// ended was for a listing, an edit or a run that ended, and no result was saved.
+/// ended was for a listing, an edit or a run that ended, and no result was saved
+/// or was good again.
 /// A build that ends sooner hides nothing, and who waits has the answer as soon as it
 /// has ended.
 const HELD_MS: u64 = 10_000;
@@ -300,6 +301,19 @@ impl Listing {
             folder.from = None;
             if lists(dir) {
                 folder.rounds = 0;
+            }
+        }
+    }
+    /// Does a folder move in a row that can hide it?
+    pub(crate) fn holds_up(&self) -> bool {
+        let mut folders = self.restless.0.values();
+        folders.any(|f| f.from.is_some() && !f.hidden)
+    }
+    /// A test that lists these has a result that is good again.
+    pub(crate) fn answers(&mut self, lists: impl Fn(Directory) -> bool) {
+        for (&dir, folder) in &mut self.restless.0 {
+            if folder.from.is_some() && lists(dir) {
+                folder.from = None;
             }
         }
     }

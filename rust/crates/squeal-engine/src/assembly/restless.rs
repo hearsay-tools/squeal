@@ -115,6 +115,24 @@ impl WorktreeEngine {
         self.ran = active.map(|f| f.tier.id).collect();
     }
 
+    /// After a listing. In a folder in which a name comes and goes all the time the
+    /// result of an earlier run is good again each time it is as it was then. Who
+    /// asks is answered, so the folder holds up nobody without end.
+    pub(super) fn note_results_that_stand(&mut self) {
+        if !self.listing.holds_up() {
+            return;
+        }
+        let stands = |id, name, key: &str| {
+            let known = self.outcomes.known_by_id(name);
+            known.is_some_and(|known| self.inventory.trusted(id, known, key))
+        };
+        for (id, name, key) in self.inventory.rows() {
+            if stands(id, name, &key.key) {
+                self.listing.answers(|dir| key.lists(dir));
+            }
+        }
+    }
+
     /// After a run. What refused it can be somebody who writes in a folder that
     /// its test lists.
     pub(super) fn suspect_folders(&mut self, ids: &[FileId], files: &[TestFileRef]) {

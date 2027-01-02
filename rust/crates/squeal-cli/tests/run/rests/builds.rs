@@ -281,7 +281,7 @@ fn who_asks_without_a_limit_hears_which_folder_it_is() {
 /// in an earlier run, and who asks has the result of that one meanwhile.
 #[test]
 #[ignore = "requires pnpm install"]
-fn who_asks_beside_a_name_that_comes_and_goes_has_most_answers() {
+fn who_asks_beside_a_name_that_comes_and_goes_is_answered() {
     let r = clone(&BUILD);
     let (lock, began) = (r.root.join("dist/lock"), Instant::now());
     let writer = thread::spawn(move || {
@@ -304,5 +304,5 @@ fn who_asks_beside_a_name_that_comes_and_goes_has_most_answers() {
     }
     writer.join().unwrap();
     r.stop();
-    assert!(2 * answered > asked, "{answered} of {asked}");
+    assert!(asked - answered <= 1, "{answered} of {asked}");
 }
