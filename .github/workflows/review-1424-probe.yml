@@ -1,0 +1,45 @@
+name: Review 1424
+on:
+  push:
+    branches: [probe/review-1424-experiments]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - name: Pin head
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/r2"
+          echo "TMPDIR=$RUNNER_TEMP/r2" >> "$GITHUB_ENV"
+          echo "NODEBIN=$(dirname "$(which node)")" >> "$GITHUB_ENV"
+          cp replay1424.py "$RUNNER_TEMP/r2/scene.py"
+          git fetch -q --depth=1 origin 17b0fed164ff18a9bd20b6f2550075a929e399aa
+          git switch --detach FETCH_HEAD
+          git rev-parse HEAD
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile
+      - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli && cp target/debug/squeal "$TMPDIR/head"
+      - name: Replay
+        run: |
+          for c in rtree root symbol mode modep; do python3 "$TMPDIR/scene.py" head vitest "$c"; done
+      - run: pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code
