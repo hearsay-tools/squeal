@@ -1,10 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-<<<<<<< HEAD
-use super::{beside, first, groups, lists, machine, writes};
-=======
-use super::{beside, disturb, first, groups, lists, machine};
->>>>>>> a688c10e08c84423210c6460d6224103ee0e6b93
+use super::{beside, disturb, first, groups, lists, machine, writes};
 use std::{
     collections::BTreeMap,
     fs,
@@ -122,13 +118,11 @@ pub fn ignored(root: &Path) {
     if beside::asked() {
         beside::ignored(root);
     }
-<<<<<<< HEAD
     if first::asked() {
         writes::ignored(root);
-=======
+    }
     if disturb::asked() {
         disturb::files(root);
->>>>>>> a688c10e08c84423210c6460d6224103ee0e6b93
     }
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");
