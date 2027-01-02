@@ -11,6 +11,9 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
   const above = 'fs.mkdirSync("out", { recursive: true });';
   const child = (code: string) =>
     `execFileSync(process.execPath, ["-e", ${JSON.stringify(`require("fs").${code}`)}]);`;
+  /** Copies `linking`, which has a link to the folder around it, without what `but` names. */
+  const copyBy = (but: string) =>
+    `${make} fs.cpSync("linking", d + "/c", { recursive: true, dereference: true, filter: (from) => !/${but}/.test(from) });`;
   it.each([
     [make, true],
     [`${again}${make}`, true],
@@ -74,28 +77,27 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [`${make} await new Promise((r) => fs.realpath(d, r));`, true],
     [`${make} await fs.promises.cp("src/a", d + "/a");`, true],
     [`${make} await new Promise((r) => fs.cp("src/a", d + "/a", {}, r));`, true],
-    // A copy of a folder brings all that is in it, and the row does not have that.
-    [`${make} fs.cpSync("src", d + "/b", { recursive: true });`, undefined],
+    // The row has each name and file that a copied folder brings (`copied.test.ts`).
+    [`${make} fs.cpSync("src", d + "/b", { recursive: true });`, true],
+    [`${make} await fs.promises.cp("src", d, { recursive: true });`, true],
+    [`${make} await new Promise((r) => fs.cp("src", d + "/b", { recursive: true }, r));`, true],
+    [`${make} fs.cpSync("src", d + "/b", { recursive: true, filter: () => true });`, true],
+    [`${make} fs.cpSync("linked/", d + "/b", { recursive: true, dereference: true });`, true],
+    // With a `filter` Node asks by `fs` itself, also for what a link in the folder leads to.
+    [`${make} fs.cpSync("out", "src/c", { recursive: true, filter: () => true });`, undefined],
+    [copyBy("t-"), undefined],
+    [copyBy("in$"), true],
     [`fs.cpSync("src", "src2", { recursive: true }); ${make}`, undefined],
-    [`${make} await fs.promises.cp("src", d, { recursive: true });`, undefined],
+    [`${make} fs.cpSync("out", "copy", { recursive: true });`, undefined],
     [
-      `${make} await new Promise((r) => fs.cp("src", d + "/b", { recursive: true }, r));`,
-      undefined,
-    ],
-    [`${make} fs.cpSync("src", d + "/b", { recursive: true, filter: () => true });`, undefined],
-    [`${make} fs.cpSync("linked/", d + "/b", { recursive: true });`, undefined],
-    [
-      `${make} fs.symlinkSync("../../../src", d + "/l"); fs.cpSync(d + "/l/", d + "/b", { recursive: true });`,
-      undefined,
-    ],
-    [
-      `${make} fs.mkdirSync(d + "/a"); fs.symlinkSync("../../../../src", d + "/a/l"); fs.cpSync(d + "/a", d + "/b", { recursive: true, dereference: true });`,
+      `${make} fs.symlinkSync("../..", d + "/l"); fs.cpSync(d, "out/c", { recursive: true, dereference: true, filter: () => false });`,
       undefined,
     ],
     [
       `${make} fs.mkdirSync(d + "/a/b", { recursive: true }); fs.cpSync(d + "/a", d + "/c", { recursive: true });`,
       true,
     ],
+    [`${make} await fs.openAsBlob("src/a");`, true],
     // And for the test.
     [`${make} await promisify(fs.stat)("out/in");`, undefined],
     [
@@ -107,6 +109,25 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [
       'const d = fs.mkdtempSync("link/t-"); fs.writeFileSync(`${d}/f`, "x"); fs.statSync("out/in");',
       undefined,
+    ],
+    // `node_modules` is in no row, and can have a link to the folder or hold the name (032-1437).
+    [`${make} fs.readdirSync("node_modules/out");`, undefined],
+    [`${make} fs.opendirSync("node_modules/out").closeSync();`, undefined],
+    [`${make} fs.statSync("node_modules/out");`, undefined],
+    [`${make} fs.fstatSync(fs.openSync("node_modules/out"));`, undefined],
+    [
+      `${make} try { fs.cpSync("node_modules/out/", d + "/c", { recursive: true, filter: () => false }); } catch {}`,
+      undefined,
+    ],
+    [`${make} fs.writeFileSync("node_modules/.cache/last", d);`, undefined],
+    [`${make} fs.closeSync(fs.openSync("node_modules/.cache/last", "w"));`, undefined],
+    [`${make} await fs.promises.writeFile("node_modules/.cache/last", d);`, undefined],
+    [`${make} fs.mkdirSync("node_modules/.cache/" + d.slice(7));`, undefined],
+    [`${make} fs.renameSync(d + "/f", "node_modules/.cache/last");`, undefined],
+    [`fs.readFileSync("node_modules/p/index.js"); fs.readdirSync("node_modules/p"); ${make}`, true],
+    [
+      `${make} fs.statSync("node_modules/p"); fs.cpSync("node_modules/p", d + "/p", { recursive: true });`,
+      true,
     ],
     // What the run leaves elsewhere can hold the name, and the next run can look there first.
     [`${make} fs.symlinkSync(d, "latest");`, undefined],
@@ -203,9 +224,18 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
         "main.mjs": `import fs from "node:fs"; import { exec, execFileSync, execSync, spawnSync } from "node:child_process"; import { randomUUID } from "node:crypto"; import { promisify } from "node:util"; import { SHARE_ENV, Worker } from "node:worker_threads"; ${body} fs.existsSync(d + "/f"); process.stdout.write(d);`,
         "out/in/old": "x",
         "src/a": "1",
+        "node_modules/p/index.js": "",
+        "node_modules/.cache/old": "",
       },
       "main.mjs",
-      { links: { link: "out/in", linked: "src", "src/l": "../main.mjs" } },
+      {
+        links: {
+          link: "out/in",
+          linked: "src",
+          "linking/in": "../out/in",
+          "node_modules/out": "../out/in",
+        },
+      },
     );
     expect(seen.inputs[0]?.temporary).toContain(seen.stdout);
     expect(seen.inputs[0]?.unshown).toBe(unshown);

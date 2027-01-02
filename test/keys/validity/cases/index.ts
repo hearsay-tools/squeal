@@ -70,6 +70,7 @@ import { LEAVING_LISTING } from "./listing/leaves.js";
 import { RECURSIVE_LISTING } from "./listing/recursive.js";
 import { REWRITTEN_SCRATCH } from "./listing/rewritten.js";
 import { TOOL_ARTIFACTS } from "./listing/tool-artifacts.js";
+import { NODE_TEST_COPIES, OBSERVED_COPIES, VITEST_COPIES } from "./observe/copied.js";
 import { FAILED_IMPORTS } from "./observe/failed-import.js";
 import { NODE_TEST_FORGOTTEN, OBSERVED_FORGOTTEN, VITEST_FORGOTTEN } from "./observe/forgotten.js";
 import { LEFT_FOLDERS } from "./observe/left.js";
@@ -108,6 +109,7 @@ export const CASES: readonly Case[] = [
   ...OBSERVED_STARTED,
   ...FAILED_IMPORTS,
   ...LEFT_FOLDERS,
+  ...OBSERVED_COPIES,
   ...OBSERVED_RESET,
   ...INHERIT,
   ...IMPORTED,
@@ -160,6 +162,8 @@ export const CASES: readonly Case[] = [
   ...NODE_TEST_PROMISES,
   ...NODE_TEST_FORGOTTEN,
   ...VITEST_FORGOTTEN,
+  ...NODE_TEST_COPIES,
+  ...VITEST_COPIES,
   ...OWN_COMPILE_CACHE,
   ...LEAVING_LISTING,
   ...RECURSIVE_LISTING,

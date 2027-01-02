@@ -4,14 +4,14 @@
 use squeal_json::Value;
 use squeal_keys::environment::config_field_hash;
 
-pub const VITEST: &str = "4";
+pub const VITEST: &str = "5";
 /// Vitest under the recorder: `<VITEST>+observe.<RECORDER>`.
-pub const OBSERVED_VITEST: &str = "4+observe.10";
-pub const NODE_TEST: &str = "14";
+pub const OBSERVED_VITEST: &str = "5+observe.11";
+pub const NODE_TEST: &str = "15";
 pub const JEST: &str = "1";
 pub const PYTEST: &str = "4";
 /// Jest keys the recorder as a config field, not in its adapter version.
-const RECORDER: &str = "10";
+const RECORDER: &str = "11";
 
 /// 032-1185: these exports do not say which Vitest tests use import.meta.glob.
 /// Neither select nor carry can trust those passes, even at the same commit.
@@ -92,11 +92,12 @@ mod tests {
             ("vitest", OBSERVED_VITEST, true),
             ("vitest", "3", false),
             ("vitest", "3+observe.7", false),
-            ("vitest", "4+observe.7", false),
+            ("vitest", "4", false),
+            ("vitest", "4+observe.10", false),
             ("vitest", NODE_TEST, false),
             ("node-test", NODE_TEST, true),
             ("node-test", "12", false),
-            ("node-test", "13", false),
+            ("node-test", "14", false),
             ("jest", JEST, true),
             ("pytest", PYTEST, true),
             ("pytest", "3", false),
@@ -111,6 +112,6 @@ mod tests {
             "config"=>object! {"recorder"=>config_field_hash(&recorder.into())}})
         };
         assert!(jest(RECORDER));
-        assert!(!jest("7"));
+        assert!(!jest("10"));
     }
 }

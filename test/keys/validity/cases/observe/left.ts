@@ -54,7 +54,7 @@ export const LEFT_FOLDERS: readonly Case[] = [
   {
     kind: "observe",
     name: "a folder from mkdtemp that stays, beside copies of a folder and of nothing",
-    why: "032-1424: the names and bytes that a copied folder brings are in no row, so such a run does not keep its result; the paths are kept as before",
+    why: "032-1424, stands for a raise of RECORDER_VERSION: Node asks for what a copied folder brings below `fs`, so the recorder lists it itself: each folder is listed and each file read, and the pass goes when one changes",
     input: {
       files,
       testFile: "test/left.test.js",
@@ -62,7 +62,14 @@ export const LEFT_FOLDERS: readonly Case[] = [
         ...make,
         'try { fs.cpSync("none", temp + "/n"); } catch {}',
         'fs.cpSync("src", temp + "/s", { recursive: true });',
-        'process.stdout.write(temp + "\\n");',
+        // What it made itself, a circle of links that the copy follows, and a folder that none can list.
+        'fs.mkdirSync("made"); fs.writeFileSync("made/f", "1"); fs.symlinkSync("..", "made/up");',
+        'fs.cpSync("made", temp + "/m", { recursive: true });',
+        "const all = { recursive: true, dereference: true };",
+        'fs.mkdirSync("made/in"); fs.symlinkSync("..", "made/in/up"); try { fs.cpSync("made/in", "made/in/i", all); } catch {}',
+        'process.stdout.write(temp + "\\n"); fs.chmodSync("made", 0o300);',
+        // Not `cpSync`, which ends the process of Node 22 there.
+        'fs.cp("made", temp + "/o", all, () => { fs.chmodSync("made", 0o700); fs.rmSync("made", { recursive: true }); });',
       ].join("\n"),
       temporary: true,
     },

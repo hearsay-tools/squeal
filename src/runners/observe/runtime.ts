@@ -15,9 +15,11 @@ import { ownNodeOptions, UNOBSERVED } from "../process/recorders.js";
  * stored as a pass, so each observed result runs once more (the human,
  * 2026-12-24: "Drop them once"). 032-886 made it 9: what decides which file of
  * a folder a computed name loads is a read, its `package.json` first. 032-910 made
- * it 10: a listing of the worktree itself is named.
+ * it 10: a listing of the worktree itself is named. 032-1424 made it 11: a folder that a test
+ * copies or moves is an input with each name and file in it, and a file opened as a blob is read.
+ * It also drops the passes that 032-1380 and 032-1437 no longer save.
  */
-export const RECORDER_VERSION = "10";
+export const RECORDER_VERSION = "11";
 
 /** The env variable carrying the recorder's settings (`recorder.cjs`). */
 export const OBSERVE_VARIABLE = "SQUEAL_OBSERVE";
