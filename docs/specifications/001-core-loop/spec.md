@@ -1,6 +1,6 @@
 # 001 Core validation loop
 
-Frozen 2026-10-17 as history (split proposal `split-proposal.md`, the human's decisions Q1 to Q8). New work lives in `../011-core/`, `../012-claude-code-adapter/` and `../013-vitest-runner/`; each has a crosswalk from the sections below, and amendments after this date go to the subsystem spec the crosswalk names. No text below is deleted or changed after this line was written. Evidence: the documents under `research/`. Decisions that span specs: ADR 0001, 0002, 0003.
+Frozen 2026-10-17 as history (split proposal `split-proposal.md`, the human's decisions Q1 to Q8). New work lives in `../011-core/`, `../012-claude-code-adapter/` and `../013-vitest-runner/`; each has a crosswalk from the sections below, and amendments after this date go to the subsystem spec the crosswalk names. No text below is deleted or changed after this line was written. Evidence: the documents under `research/`. Decisions that span specs: ADR 0001, 0002, 0003. For the Rust version (amended 2026-12-30), see [011 C1](../011-core/spec.md#c1-workspace-repository-store) on inputs in nested repositories (D1, line 38) and [011 C3](../011-core/spec.md#c3-keys-and-closures) on directory checks and listings (D3).
 
 ## Problem
 
