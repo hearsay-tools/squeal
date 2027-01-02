@@ -1,0 +1,10 @@
+[
+{
+"name": "rest 1",
+"lines": "steady.mjs busy stop 5000 4 740"
+},
+{
+"name": "rest 2",
+"lines": "steady.mjs mix stop 5000 4 741"
+}
+]
