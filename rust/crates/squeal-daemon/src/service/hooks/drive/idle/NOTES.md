@@ -55,6 +55,37 @@ The displaced waiter keeps its lock and original deadline. `resume_wait`
 looks for a replacement but never starts one. A new edit outside the old
 Stop scope belongs to the next turn, not to that waiter.
 
+## Sleeping on the line (032-1429)
+
+Claude's waiting hook does not ask while there can be no news. The daemon keeps
+the connection of its last poll (`Service::hold`), and closes it when news can
+come. The hook pauses for `retry_ms` as always, then sleeps on that connection
+for 60 s at most, and asks. Nothing is sent on the line, so a daemon or a hook
+of before only closes it and both go on as they did.
+
+News needs scope, and a file that counts for it. So the line is kept
+
+- without scope, until a write to this consumer (`may_yield`, as in 1104), or
+- with scope, while the engine has nothing queued, running, held, grown or
+  ended and unsaved, and stands where it stood before the look (`Moves`:
+  revision, events, readiness, and how many commits under this worktree's
+  name changed a row: the writer counts them, whoever asked for them).
+
+The times of the clock are all in that list: a hold of the worktree, a second
+look at a new failure, a run that ended but is not saved. Then the hook asks as
+before. An engine that comes out of one of them writes or changes `Moves`.
+
+`Book::hold` looks at the wait's ID, `may_yield` and `Moves` under the lock in
+which a write clears them: what came between the answer and the hold is seen.
+`tick` compares `Moves` each 25 ms. Everything that ends a wait drops its line.
+Other programs can write a session's rows too, as the hooks of the stable do, and
+only a question finds that. So in a turn that goes on a line is kept for 5 s at
+most (`IN_TURN`): an end that somebody else wrote is heard by then. After the turn
+it is 60 s. The line is one file handle and no thread, and none is kept once half of the process' file
+handles are in use (`sys::spare`).
+
+Pi and OpenCode share the loop, without a stamp, and ask four times a second.
+
 ## Evidence and limits
 
 TS reads stored rows at end and when selecting idle news. A fresh Rust

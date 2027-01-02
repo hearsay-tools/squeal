@@ -7,7 +7,7 @@ pub(super) mod rests;
 use super::*;
 use crate::bell::Bell;
 pub(super) use observation::Counters;
-pub use observation::Observation;
+pub use observation::{Moves, Observation};
 use projection::Projected;
 use squeal_engine::{assembly::Status, keying::KeyedGit};
 use squeal_store::repos::TestFileRef;

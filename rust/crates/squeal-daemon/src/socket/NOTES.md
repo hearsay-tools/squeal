@@ -147,6 +147,10 @@ Check from `rust/`: `~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --te
 The handlers in these scratch tests exercise transport, not real validation,
 launch, writer or engine teardown. The joined proof belongs to 69 and 70.
 
+One connection carries one request. After the answer to a poll of Claude's
+waiting hook the handler may keep the stream (`Handler::hold`, 032-1429): its
+end is the only message. It is no peer of the desk and has no thread.
+
 ## Hooks (032-91): 92 and assembly
 
 Use `ping` and `call` as above. On the existing socket, use the same greeting,

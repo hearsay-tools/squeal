@@ -71,6 +71,10 @@ nonblocking destructors. No tickets, transactions or external waits in them.
    replace the engine's own retirement. Never give a hook a raw `Writer` or
    resubmit a job from a rollback outside this gate.
 
+A parked wait can hold the client's open connection (`hold`, 032-1429). It is
+dropped with the wait, by the next poll, by `begin_write` and by `moved`. See
+`service/hooks/drive/idle/NOTES.md`.
+
 ## Limits and open integration
 
 - 256 enrolled consumers per registration. One preparing, held or settling

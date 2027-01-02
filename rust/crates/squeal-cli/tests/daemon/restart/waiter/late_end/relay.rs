@@ -4,14 +4,18 @@ use super::*;
 use std::{
     io::{self, Read},
     os::unix::fs::{DirBuilderExt, PermissionsExt},
-    path::Path,
-    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    },
 };
 
 const NATIVE: u8 = 12;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Fault {
+    None,
     /// Busy, without asking the daemon.
     Refuse,
     /// The daemon answers, the hook only sees the connection close.
@@ -43,21 +47,55 @@ fn pass(mut client: UnixStream, real: &Path, fault: Fault) -> io::Result<bool> {
     }
     up.write_all(&request)?;
     let reply = frame(&mut up)?;
-    if !admission {
+    if !admission || fault == Fault::None {
         client.write_all(&reply)?;
     }
     Ok(admission)
 }
 
-pub(super) fn through(repo: &Repo, layout: &Scratch, fault: Fault) -> Output {
-    let real = layout.socket().unwrap();
-    let runtime = repo.runtime.join("relay");
-    let dir = runtime.join("squeal");
+/// The folder of the sockets below another runtime folder.
+pub(in super::super) fn place(repo: &Repo) -> PathBuf {
+    let dir = repo.runtime.join("relay").join("squeal");
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&dir)
         .unwrap();
+    dir
+}
+
+/// Passes every call on and closes after the answer. Counts the calls.
+pub(in super::super) fn closing(
+    path: &Path,
+    real: &Path,
+) -> (impl Fn() -> usize + use<>, impl FnOnce() + use<>) {
+    let listener = UnixListener::bind(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (real, path, seen) = (real.to_owned(), path.to_owned(), calls.clone());
+    let over = Arc::new(AtomicUsize::new(0));
+    let ends = over.clone();
+    let passes = thread::spawn(move || {
+        for client in listener.incoming() {
+            if ends.load(Relaxed) > 0 {
+                break;
+            }
+            seen.fetch_add(1, Relaxed);
+            let _ = pass(client.unwrap(), &real, Fault::None);
+        }
+    });
+    let done = move || {
+        over.store(1, Relaxed);
+        UnixStream::connect(&path).unwrap();
+        passes.join().unwrap();
+    };
+    (move || calls.load(Relaxed), done)
+}
+
+pub(super) fn through(repo: &Repo, layout: &Scratch, fault: Fault) -> Output {
+    let real = layout.socket().unwrap();
+    let dir = place(repo);
+    let runtime = dir.parent().unwrap().to_owned();
     let path = dir.join(real.file_name().unwrap());
     let listener = UnixListener::bind(&path).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();

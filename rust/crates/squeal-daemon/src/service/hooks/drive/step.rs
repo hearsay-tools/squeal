@@ -1,5 +1,5 @@
 use super::*;
-use crate::consumers::HandoffStamp;
+use crate::{consumers::HandoffStamp, registration::Moves};
 use receipts::{Pin, Poll, WaitKind};
 use squeal_hooks::{MAX_POLL_MS, WaitId};
 
@@ -151,11 +151,23 @@ impl<'a> Step<'a> {
     pub(in crate::service::hooks) fn set_direct_idle(&mut self, state: DirectIdle) {
         self.entry.direct_idle = Some(state);
     }
-    pub(super) fn empty_idle(&mut self) {
+    /// Nothing is owed: the turn goes on, or has ended that way (`idle`).
+    pub(super) fn empty_idle(&mut self, idle: bool) {
         if matches!(self.entry.direct_idle, Some(DirectIdle::Confirmed))
             && let Some(poll) = &mut self.poll
         {
             poll.empty_idle = true;
+            poll.idle = idle;
+        }
+    }
+    /// As for `empty_idle`, but with files owed: the engine had nothing under
+    /// way, and `moves` was read before the look that found no news.
+    pub(super) fn still_idle(&mut self, moves: Moves) {
+        if matches!(self.entry.direct_idle, Some(DirectIdle::Confirmed))
+            && let Some(poll) = &mut self.poll
+        {
+            poll.still = Some(moves);
+            poll.idle = true;
         }
     }
     pub(in crate::service) fn bind_policy(&mut self, digest: [u8; 32]) {

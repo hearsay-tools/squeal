@@ -515,6 +515,11 @@ impl Writer {
         self.0.stats()
     }
 
+    /// How many commits for this worktree have changed a row of this store.
+    pub(crate) fn changed(&self, root: &str) -> u64 {
+        self.0.changed(root)
+    }
+
     /// One write has held this store past every answer worth waiting for.
     pub(crate) fn stuck(&self) -> bool {
         let stats = self.0.stats();

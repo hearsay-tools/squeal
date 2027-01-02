@@ -2,6 +2,8 @@
 //! transfers the retiring handle to this path, never to a replacement.
 use super::*;
 use crate::registration::Observation;
+use squeal_hooks::WaitId;
+use std::os::unix::net::UnixStream;
 
 // A client that vanished before startup or with a persistently unhealthy
 // engine cannot keep a clone forever. Never interrupt a run or write here.
@@ -146,6 +148,20 @@ impl Registry {
     }
 }
 impl Service {
+    /// A line that is not kept is closed by this return.
+    pub(in crate::service) fn hold(&self, root: &Path, id: &str, wait: &WaitId, line: UnixStream) {
+        let soon = Instant::now() + Duration::from_secs(1);
+        let engine = self.registry.lock().unwrap().background(root, id, soon);
+        if let Ok(engine) = engine {
+            let moves = engine
+                .handle
+                .last()
+                .ok()
+                .map(|o| o.moves(engine.book.changed()));
+            engine.book.hold(wait, line, moves);
+        }
+    }
+
     /// Tell a read of the cleaner what waits. Whether the daemon stops.
     pub(in crate::service) fn gives_way(&self) -> bool {
         let registry = self.registry.lock().unwrap();
@@ -162,6 +178,8 @@ impl Service {
         let candidates = self.registry.lock().unwrap().candidates(now);
         for (root, h) in candidates {
             let done = h.handle.finished();
+            let moves = h.handle.last().ok().map(|o| o.moves(h.book.changed()));
+            h.book.moved(moves, now);
             {
                 let mut r = self.registry.lock().unwrap();
                 if r.changing {

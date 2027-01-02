@@ -69,6 +69,18 @@ pub(super) fn listener(_: &UnixStream) -> Option<u32> {
     None
 }
 
+/// Whether more than half of the files that this process may open are free: the
+/// lowest free number is given out first. Else a hook asks again as before.
+pub(super) fn spare(fd: &impl AsRawFd) -> bool {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: the call writes only to `limit`, which outlives it.
+    let known = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } == 0;
+    known && u64::try_from(fd.as_raw_fd()).is_ok_and(|n| n < limit.rlim_cur / 2)
+}
+
 pub(super) fn interest(fd: &impl AsRawFd, events: i16) -> libc::pollfd {
     libc::pollfd {
         fd: fd.as_raw_fd(),

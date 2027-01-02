@@ -7,7 +7,7 @@ use crate::{
     context, delivery,
     hook_read::Owner,
     hook_read::{self, Mode, News, Plan},
-    registration::evidence::Evidence,
+    registration::{self, evidence::Evidence},
     service::unavailable,
     stop_facts::Facts,
     writer,
@@ -49,6 +49,19 @@ fn busy(owner: &Owner<'_>, by: Instant) -> io::Result<bool> {
 fn runs(status: &Evidence) -> bool {
     let mut files = status.files.iter();
     files.any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
+}
+
+/// Whether only a write or a move of the engine can bring news from here. What
+/// it holds back by its clock or in its memory is asked for as before.
+fn rests(owner: &Owner<'_>, seen: &registration::Observation, by: Instant) -> bool {
+    if seen.conflict || seen.hold_until.is_some() || seen.running || seen.executing {
+        return false;
+    }
+    seen.quiet
+        || owner.inspect(by).is_ok_and(|now| {
+            let held = now.looks_again || now.files.iter().any(|f| f.grown || f.ended);
+            now.ready && !now.refining && !runs(&now) && !held
+        })
 }
 
 fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
@@ -256,7 +269,8 @@ fn checkout<'a>(ctx: &mut Live<'a>, mut step: Step<'a>, timeout_ms: u32) -> Resu
     Step::take(ctx, &poll)
 }
 
-fn has_scope(ctx: &Live<'_>) -> Result<bool> {
+/// Whether the turn that ended left something to look at. None: it goes on.
+fn scope(ctx: &Live<'_>) -> Result<Option<bool>> {
     let (consumer, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     // Nothing to select in-turn or with no owed scope. In particular do not
     // wake a quiet engine to prove there is nothing to read.
@@ -264,10 +278,8 @@ fn has_scope(ctx: &Live<'_>) -> Result<bool> {
         if !consumer.current(tx)? {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        Ok(consumer
-            .turn(tx)?
-            .idle
-            .is_some_and(|i| !i.files.is_empty() || i.new_files))
+        let idle = consumer.turn(tx)?.idle;
+        Ok(idle.map(|i| !i.files.is_empty() || i.new_files))
     })
     .map_err(unavailable)
 }
@@ -338,12 +350,14 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
     let clock = step.entry().clock;
     let turn = pin(ctx)?.turn();
     let by = clock.started() + u64::from(timeout_ms);
-    let scope = has_scope(ctx)?;
+    let scope = scope(ctx)?;
     if clock.now() >= by {
         return timeout(ctx, step);
     }
-    let retry_ms = if scope {
+    let retry_ms = if scope == Some(true) {
+        let changed = ctx.book.changed();
         let owner = ctx.bind_owner(unavailable)?;
+        let seen = owner.handle().last().ok();
         // A pending inspection cannot authorize a wake. It can trim when
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
@@ -358,6 +372,10 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
                     let prior = observed.prior.ok_or(Refusal::Conflict)?;
                     step.win(ctx)?;
                     trim(ctx, None, prior, next, observed.guard)?;
+                } else if let Some(seen) = seen
+                    && rests(&owner, &seen, ctx.deadline)
+                {
+                    step.still_idle(seen.moves(changed));
                 }
                 wait.retry_ms
             }
@@ -366,7 +384,7 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
             IdleAction::Wake(_) => return wake::claim(ctx, step, &owner),
         }
     } else {
-        step.empty_idle();
+        step.empty_idle(scope.is_some());
         let Some(State::Idle(machine)) = step.state_mut() else {
             return Err(Refusal::Invalid);
         };

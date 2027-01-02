@@ -316,5 +316,7 @@ fn a_returning_waiter_replaces_only_its_own_parked_token() {
     s.call(Action::Cancel(last)).unwrap();
 }
 
+#[path = "admission/line.rs"]
+mod line;
 #[path = "admission/pressure.rs"]
 mod pressure;
