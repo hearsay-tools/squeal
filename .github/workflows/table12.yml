@@ -1,0 +1,179 @@
+name: Probe 1394 table
+on: {push: {branches: ['probe/1394-table*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0', BASE: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2}
+jobs:
+  t:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [builds goes 1, rests, floor]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - name: Build both
+        run: |
+          set -eu; lscpu | grep "Model name"; nproc
+          git worktree add -q --detach ../base "$BASE"; ln -s "$PWD/node_modules" ../base/node_modules
+          cp rust/crates/squeal-cli/tests/run/rests/{builds,hidden}.rs ../base/rust/crates/squeal-cli/tests/run/rests/
+          sed -i 's/^mod setup;/mod builds;\nmod hidden;\nmod setup;/' ../base/rust/crates/squeal-cli/tests/run/rests.rs
+          (cd rust && rustup toolchain install && cargo test --locked -p squeal-cli --test cli --no-run)
+          case "${{ matrix.part }}" in builds*) ;; *) exit 0;; esac; (cd ../base/rust && cargo test --locked -p squeal-cli --test cli --no-run)
+      - name: Scenes, one after another in both
+        if: startsWith(matrix.part, 'builds')
+        run: |
+          set -u; red=0; all="who_asks_after_a_build a_second_build without_an_edit twelve_tests who_asks_during_a_build who_asks_after_a_long who_asks_during_a_long without_a_limit while_a_folder_is_hidden comes_and_goes"
+          case "${{ matrix.part }}" in *goes*) all="comes_and_goes comes_and_goes comes_and_goes twelve_tests while_a_folder_is_hidden who_asks_during_a_build";; esac
+          for s in $all; do
+            for tree in ../base .; do
+              [ $tree = . ] && arm=HEAD || arm=BASE
+              (cd $tree/rust && cargo test --locked -q -p squeal-cli --test cli -- $s --ignored --nocapture > "$RUNNER_TEMP/said" 2>&1) || { [ $arm = HEAD ] && red=$((red+1)) && grep -vE "^$" "$RUNNER_TEMP/said" | cut -c1-300 | head -60; }
+              grep TABLE "$RUNNER_TEMP/said" | sed "s/^.*TABLE/$arm TABLE/"
+            done
+          done; lscpu | grep 'Model name'; echo "SCENES red $red of 10"; [ $red = 0 ]
+      - name: The other scenes, and the engine's
+        if: matrix.part == 'rests' || matrix.part == 'floor'
+        run: |
+          set -u; cd rust; bad=0
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          one() { "$@" > "$RUNNER_TEMP/said" 2>&1 || { bad=1; grep -E "FAILED|panicked|^error" -A9 "$RUNNER_TEMP/said" | cut -c1-900 | head -60; }; echo "FOCUS ${*: -4} $(grep 'test result' "$RUNNER_TEMP/said" | tail -1)"; }
+          [ "${{ matrix.part }}" = floor ] && export SQUEAL_NODE=$FLOOR_NODE PATH="$(dirname "$FLOOR_NODE"):$PATH"
+          one cargo test --locked -p squeal-cli --test cli -- rests:: --skip builds:: --skip hidden:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- busy_folder:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- moving_folder:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- own_writes:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-engine --test assembly -- rests --ignored --test-threads=2
+          [ "${{ matrix.part }}" = floor ] && exit $bad
+          one cargo test --locked -p squeal-engine --test assembly -- raised gathered known_reads setup_file ended_aside --ignored --test-threads=2
+          one cargo test --locked -p squeal-daemon --tests --features dev-harness -- by_name paced left:: --ignored --test-threads=2
+          one cargo test --locked -p squeal-scheduler
+          cargo test --locked -p squeal-watch 2>&1 | grep 'test result\|FAILED' || bad=1
+          one timeout 1200 cargo test --locked -p squeal-daemon --tests --features dev-harness
+          one cargo test --locked -p squeal-engine --lib
+          one cargo test --locked -p squeal-daemon --lib --features dev-harness
+          one cargo test --locked -p squeal-cli
+          cargo clippy --locked --workspace --all-targets --features squeal-daemon/dev-harness -- -D warnings 2>&1 | tail -20 || bad=1
+          cargo fmt --all --check || bad=1
+          exit $bad
+  looks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          set -eu; mkdir "$RUNNER_TEMP/tools"; lscpu | grep "Model name"
+          cat > "$RUNNER_TEMP/tools/looks.rs" <<'RS'
+
+          /// The cost of one look: appended to rounds.rs by the probe only.
+          #[test]
+          fn zz_looks() -> io::Result<()> {
+              let turn = std::env::var("TURN").unwrap_or_default();
+              for hide in [false, true] {
+                  for (what, names, moves) in [
+                      ("nothing_ignored", 0, false),
+                      ("1000_ignored", 1000, false),
+                      ("20000_ignored", 20000, false),
+                      ("2000_come_and_go", 2000, true),
+                  ] {
+                      let mut tree = Tree::new("looks")?;
+                      let root = tree.dir.join("repo");
+                      let fill = |n: u32| {
+                          fs::create_dir(root.join("a/m")).unwrap();
+                          (0..n).for_each(|i| fs::write(root.join(format!("a/m/{i}.tmp")), "").unwrap());
+                      };
+                      fill(names);
+                      tree.follow();
+                      let dir = tree.ledger.intern(b"a")?;
+                      if hide {
+                          tree.listing.hide(Some(dir));
+                      }
+                      tree.watch.request_reconcile();
+                      tree.follow();
+                      let (mut whole, mut each) = (0, Vec::new());
+                      for i in 0..31 {
+                          if moves && i % 2 == 0 {
+                              fs::remove_dir_all(root.join("a/m")).unwrap();
+                          } else if moves {
+                              std::thread::sleep(Duration::from_millis(12));
+                              fill(names);
+                          }
+                          std::thread::sleep(Duration::from_millis(12));
+                          fs::write(root.join("plain"), i.to_string()).unwrap();
+                          std::thread::sleep(Duration::from_millis(12));
+                          while let Some(hints) = tree.hints() {
+                              whole += usize::from(hints.reconcile);
+                              let (ledger, watch) = (&mut tree.ledger, &mut tree.watch);
+                              let at = std::time::Instant::now();
+                              let pass = tree.listing.stage_attached(ledger, watch, &hints, tree.now, wall())?;
+                              let took = at.elapsed();
+                              tree.listing.accept(ledger, pass)?;
+                              each.push(took.as_secs_f64() * 1000.);
+                          }
+                      }
+                      each.sort_by(f64::total_cmp);
+                      let (looks, all) = (each.len(), each.iter().sum::<f64>());
+                      println!("LOOK {turn} hidden={hide} {what} looks={looks} whole={whole} median={:.2} mean={:.2}", each[looks / 2], all / looks as f64);
+                  }
+              }
+              Ok(())
+          }
+          RS
+          cat > "$RUNNER_TEMP/tools/looks.sh" <<'SH'
+          # looks.sh <old> <new> <turns> <folder>: one look on both heads by turns, release builds.
+          # Run it from the root of the repository; looks.rs lies beside this file.
+          set -eu # a target folder for each: files of git archive are older than any build, so cargo would not see the change
+          tools=$(cd "$(dirname "$0")" && pwd); old=$1 new=$2 turns=$3 W=$4
+          mkdir -p "$W"
+          for arm in old new; do
+            mkdir "$W/$arm"
+            [ $arm = old ] && sha=$old || sha=$new
+            git archive "$sha" | tar -x -C "$W/$arm"
+            cat "$tools/looks.rs" >> "$W/$arm/rust/crates/squeal-engine/src/listing/subscription/rounds.rs"
+            (cd "$W/$arm/rust" && CARGO_TARGET_DIR=$W/target-$arm cargo test --release --locked -p squeal-engine --lib --no-run --message-format=json-render-diagnostics |
+              python3 -c 'import json,sys
+          for l in sys.stdin:
+              d=json.loads(l)
+              if d.get("executable"): print(d["executable"])') > "$W/$arm.exe"
+            cp "$(cat "$W/$arm.exe")" "$W/$arm.test"
+          done
+          : > "$W/looks.txt"
+          for i in $(seq 1 "$turns"); do
+            [ $((i % 2)) = 0 ] && arms="old new" || arms="new old"
+            for arm in $arms; do
+              (cd "$W/$arm/rust/crates/squeal-engine" && TURN=$arm "$W/$arm.test" zz_looks --nocapture) | grep '^LOOK ' >> "$W/looks.txt"
+            done
+          done
+          python3 -I - "$W/looks.txt" <<'P'
+          import collections, statistics as s, sys
+          d = collections.defaultdict(lambda: collections.defaultdict(list)); w = collections.Counter()
+          for l in open(sys.argv[1]):
+              _, arm, hid, what, looks, whole, med, mean = l.split()
+              d[hid, what][arm].append((float(med[7:]), float(mean[5:])))
+              w[hid, what, arm] += int(whole[6:])
+          for (hid, what), v in d.items():
+              (o, om), (n, nm) = (zip(*v[a]) for a in ("old", "new"))
+              print(f"LOOKS {hid} {what}: median old {s.median(o):.2f} ({min(o):.2f}-{max(o):.2f}), new {s.median(n):.2f} ({min(n):.2f}-{max(n):.2f}) ms; "
+                    f"mean old {s.median(om):.2f}, new {s.median(nm):.2f}; whole looks old {w[hid, what, 'old']}, new {w[hid, what, 'new']}")
+          P
+          SH
+          (cd rust && rustup toolchain install)
+          sh "$RUNNER_TEMP/tools/looks.sh" 18750fa8de HEAD^ 10 "$RUNNER_TEMP/looks"
