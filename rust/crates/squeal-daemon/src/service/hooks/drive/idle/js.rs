@@ -12,7 +12,7 @@ pub(super) fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> R
     let clock = step.entry().clock;
     let turn = pin(ctx)?.turn();
     let generation = pin(ctx)?.identity().action.clone();
-    if has_scope(ctx)? {
+    if scope(ctx)? == Some(true) {
         let mode = Mode::History(ctx.env);
         let mut observed = probe(ctx, &step, timeout_ms, mode)?;
         let mut lease = None;

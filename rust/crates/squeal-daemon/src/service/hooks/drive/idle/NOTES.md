@@ -78,8 +78,10 @@ before. An engine that comes out of one of them writes or changes `Moves`.
 `Book::hold` looks at the wait's ID, `may_yield` and `Moves` under the lock in
 which a write clears them: what came between the answer and the hold is seen.
 `tick` compares `Moves` each 25 ms. Everything that ends a wait drops its line.
-Only this daemon writes a consumer's rows while it serves the root. The line is
-one file handle and no thread, and none is kept once half of the process' file
+Other programs can write a session's rows too, as the hooks of the stable do, and
+only a question finds that. So in a turn that goes on a line is kept for 5 s at
+most (`IN_TURN`): an end that somebody else wrote is heard by then. After the turn
+it is 60 s. The line is one file handle and no thread, and none is kept once half of the process' file
 handles are in use (`sys::spare`).
 
 Pi and OpenCode share the loop, without a stamp, and ask four times a second.

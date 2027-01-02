@@ -1,6 +1,6 @@
 set -eu
 export SQUEAL_NODE="$(command -v node)"
-head=e413ca0cea025e5ce796c20fc7e78448d9292036
+head=5f1c1ab3b7509b2f79b9e88ce58c80c15e57ae2c
 base=f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed
 old=42c5c4bf2f27b14638229819ff1e3c0a6238b37d
 stable=ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
@@ -10,6 +10,7 @@ build(){
  if [[ $1 == compat ]]; then git restore --source="$old" -- package.json plugins/claude-code/dist;git archive "$old" plugins/claude-code/dist package.json | tar -C "$dir" -xf -; fi
  (cd rust; cargo build -q --locked -p squeal-cli); cp rust/target/debug/squeal "$dir"; echo "$1 $2"; "$dir/squeal" --version
 }
+if [[ $MODE == repeat ]]; then source repeat.sh; exit;fi
 if [[ $MODE == controls ]]; then bash -o pipefail controls.sh; exit;fi
 build head "$head"
 if [[ $MODE == mixed ]]; then

@@ -2,7 +2,7 @@ use super::{Authority, Error, Pin, Reservation, Slot, bounded, timely, token};
 use crate::registration::Moves;
 use squeal_hooks::{ReportId, WaitId};
 use std::os::unix::net::UnixStream;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The two Stop entries may need one another before either prepares news.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,12 +23,20 @@ pub(super) struct Wait<P> {
     // Provisional during checkout. Any intervening write vetoes the
     // observation, even if it finishes before the poll returns.
     may_yield: bool,
+    // The last look found the turn ended.
+    idle: bool,
     // The last look found nothing, with the engine of the worktree as it was
     // then. News needs a write to the consumer or a move of that engine.
     still: Option<Moves>,
     // The open connection of the last poll. Dropped, it ends the client's sleep.
     line: Option<UnixStream>,
+    // A line in a turn that goes on ends then.
+    lapses: Option<Instant>,
 }
+
+/// Another program can write the end of the turn too, and a question alone finds
+/// that. So a waiter that sleeps in its turn asks this often.
+const IN_TURN: Duration = Duration::from_secs(5);
 
 #[cfg(feature = "daemon-allocator")]
 impl<P> Wait<P> {
@@ -45,6 +53,7 @@ pub struct Poll<P> {
     deadline: Instant,
     pub state: P,
     pub(crate) empty_idle: bool,
+    pub(crate) idle: bool,
     pub(crate) still: Option<Moves>,
 }
 
@@ -76,7 +85,7 @@ impl<E, P> Authority<E, P> {
         deadline: Instant,
         state: P,
     ) -> Result<WaitId, Error> {
-        let limit = Instant::now() + std::time::Duration::from_secs(3600);
+        let limit = Instant::now() + Duration::from_secs(3600);
         if kind == WaitKind::Fast
             || (kind == WaitKind::Idle
                 && pin.identity().harness != squeal_hooks::Harness::ClaudeCode)
@@ -101,7 +110,7 @@ impl<E, P> Authority<E, P> {
         {
             return Err(Error::Stale);
         }
-        let limit = Instant::now() + std::time::Duration::from_secs(3600);
+        let limit = Instant::now() + Duration::from_secs(3600);
         self.park(
             pin,
             WaitKind::Idle,
@@ -139,8 +148,10 @@ impl<E, P> Authority<E, P> {
                 deadline,
                 state: Some(state),
                 may_yield: false,
+                idle: false,
                 still: None,
                 line: None,
+                lapses: None,
             });
             Ok(id)
         })
@@ -159,6 +170,7 @@ impl<E, P> Authority<E, P> {
                 deadline: wait.deadline,
                 state,
                 empty_idle: false,
+                idle: false,
                 still: None,
             })
         })
@@ -229,16 +241,21 @@ impl<E, P> Authority<E, P> {
             && (wait.may_yield || wait.still.is_some() && wait.still == moves)
         {
             wait.line = Some(line);
+            wait.lapses = (!wait.idle).then(|| Instant::now() + IN_TURN);
         }
     }
 
-    /// The engine is at `moves` now. Lets go of each line that it can have news for.
+    /// The engine is at `moves` now. Lets go of each line that it can have news for,
+    /// and of those that were kept long enough.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn moved(&self, moves: Moves) {
+    pub(crate) fn moved(&self, moves: Moves, now: Instant) {
         let mut slots = self.slots.lock().unwrap();
         for wait in slots.iter_mut().flatten().flat_map(|slot| &mut slot.waits) {
             if wait.still.is_some_and(|then| then != moves) {
                 wait.still = None;
+                wait.line = None;
+            }
+            if wait.lapses.is_some_and(|at| at <= now) {
                 wait.line = None;
             }
         }
@@ -257,6 +274,7 @@ impl<E, P> Authority<E, P> {
             }
             wait.id = next.clone();
             wait.state = Some(poll.state);
+            wait.idle = poll.idle;
             wait.still = poll.still.filter(|_| wait.may_yield);
             wait.may_yield &= poll.empty_idle;
             Ok(next)

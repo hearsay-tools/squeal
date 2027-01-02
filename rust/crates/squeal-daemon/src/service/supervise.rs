@@ -179,7 +179,7 @@ impl Service {
         for (root, h) in candidates {
             let done = h.handle.finished();
             if let Ok(o) = h.handle.last() {
-                h.book.moved(o.moves(h.book.changed()));
+                h.book.moved(o.moves(h.book.changed()), now);
             }
             {
                 let mut r = self.registry.lock().unwrap();

@@ -269,7 +269,8 @@ fn checkout<'a>(ctx: &mut Live<'a>, mut step: Step<'a>, timeout_ms: u32) -> Resu
     Step::take(ctx, &poll)
 }
 
-fn has_scope(ctx: &Live<'_>) -> Result<bool> {
+/// Whether the turn that ended left something to look at. None: it goes on.
+fn scope(ctx: &Live<'_>) -> Result<Option<bool>> {
     let (consumer, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     // Nothing to select in-turn or with no owed scope. In particular do not
     // wake a quiet engine to prove there is nothing to read.
@@ -277,10 +278,8 @@ fn has_scope(ctx: &Live<'_>) -> Result<bool> {
         if !consumer.current(tx)? {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        Ok(consumer
-            .turn(tx)?
-            .idle
-            .is_some_and(|i| !i.files.is_empty() || i.new_files))
+        let idle = consumer.turn(tx)?.idle;
+        Ok(idle.map(|i| !i.files.is_empty() || i.new_files))
     })
     .map_err(unavailable)
 }
@@ -351,11 +350,11 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
     let clock = step.entry().clock;
     let turn = pin(ctx)?.turn();
     let by = clock.started() + u64::from(timeout_ms);
-    let scope = has_scope(ctx)?;
+    let scope = scope(ctx)?;
     if clock.now() >= by {
         return timeout(ctx, step);
     }
-    let retry_ms = if scope {
+    let retry_ms = if scope == Some(true) {
         let changed = ctx.book.changed();
         let owner = ctx.bind_owner(unavailable)?;
         let seen = owner.handle().last().ok();
@@ -385,7 +384,7 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
             IdleAction::Wake(_) => return wake::claim(ctx, step, &owner),
         }
     } else {
-        step.empty_idle();
+        step.empty_idle(scope.is_some());
         let Some(State::Idle(machine)) = step.state_mut() else {
             return Err(Refusal::Invalid);
         };

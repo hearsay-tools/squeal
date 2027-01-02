@@ -30,8 +30,9 @@ impl Session<'_> {
     fn polled(&self, wait: WaitId) -> WaitId {
         pending(self.call(Action::Poll(wait)).unwrap())
     }
-    /// A waiter as Claude Code starts it, past its first poll.
+    /// A waiter as Claude Code starts it, past its first poll after the turn.
     fn sleeper(&self) -> WaitId {
+        self.seed(Idle::default());
         self.polled(pending(admit(self).unwrap()))
     }
 }
@@ -51,7 +52,7 @@ fn a_line_stays_open_until_a_write_to_its_own_session() {
     f.service.tick(Instant::now());
     assert!(line.open() && its_line.open());
     quiet_end(&s);
-    assert!(!line.open(), "its turn ended");
+    assert!(!line.open(), "a late end can leave more");
     assert!(its_line.open(), "nothing for the other session");
     // The sleeper asks again, with the name that it has.
     let next = s.polled(mine);
@@ -63,6 +64,42 @@ fn a_line_stays_open_until_a_write_to_its_own_session() {
     assert!(its_line.open());
     other.call(Action::Cancel(its)).unwrap();
     assert!(!its_line.open());
+}
+
+/// Another program can write into the store itself, as the hooks of the stable
+/// do, and only a question finds that. So a waiter in a turn asks every 5 s.
+#[test]
+fn a_waiter_in_a_turn_learns_of_an_end_that_somebody_else_wrote() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let wait = s.polled(pending(admit(&s).unwrap()));
+    let line = s.leaves(&wait);
+    let kept = Instant::now();
+    f.service.tick(kept + Duration::from_millis(4_500));
+    assert!(line.open(), "in its turn");
+    let store = f.service.scratch.database(StoreKind::Main).unwrap();
+    let ended = rusqlite::Connection::open(store).unwrap().execute(
+        r#"UPDATE meta SET value=replace(value,'"in-turn"','"idle"') WHERE value LIKE '%"in-turn"%'"#,
+        [],
+    );
+    assert_eq!(ended.unwrap(), 1);
+    f.service.tick(kept + Duration::from_secs(5));
+    assert!(!line.open(), "it asks again");
+    let wait = s.polled(wait);
+    let line = s.leaves(&wait);
+    f.service.tick(Instant::now() + Duration::from_secs(50));
+    assert!(line.open(), "idle");
+}
+
+#[test]
+fn the_end_of_the_turn_lets_go_at_once() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let wait = s.polled(pending(admit(&s).unwrap()));
+    let line = s.leaves(&wait);
+    assert!(line.open());
+    quiet_end(&s);
+    assert!(!line.open());
 }
 
 #[test]
