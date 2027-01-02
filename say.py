@@ -15,10 +15,10 @@ sub('run.rs','''        let invalid = batch.end == End::Invalid''','''        fo
             if file.file.path.starts_with('w') || file.decision != Decision::Accepted {
                 let id = self.inventory.id(&self.ledger, &file.file);
                 let f = self.flights.first().unwrap();
-                eprintln!("SAY end {:?} {} {:?} bar_all {} barred {:?} by_run {:?} env {:?} why {:?} detached {} needs {} matches {} tentative {} key_now {:?} sent {:?}", batch.end, file.file.path, file.decision, f.bar_all,
+                eprintln!("SAY end {:?} {} {:?} bar_all {} barred {:?} by_run {:?} env {:?} why {:?} detached {} needs {} unproven {} tentative {} key_now {:?} sent {:?}", batch.end, file.file.path, file.decision, f.bar_all,
                     id.map(|i| f.barred.contains(&i)), id.map(|i| f.by_run.contains(&i)), id.map(|i| f.env.contains_key(&i)),
                     file.states.iter().map(|s| (s.outcome, s.summary.clone())).collect::<Vec<_>>(),
-                    f.detached, f.needs_proof(), self.environment_matches(f), tentative,
+                    f.detached, f.needs_proof(), unproven.contains(&file.file), tentative,
                     self.inventory.index.as_ref().and_then(|i| i.get(&self.ledger, &file.file)).map(|k| k.key.clone()),
                     id.and_then(|i| self.scheduler.selected(f.tier.id, i)).map(|w| w.key.clone()));
             }

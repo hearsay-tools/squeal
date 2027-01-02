@@ -37,7 +37,7 @@ jobs:
             git checkout -q HEAD -- rust/crates/squeal-engine/src
             if [ $arm = line ]; then git rm -rq --cached rust/crates/squeal-engine/src; rm -r rust/crates/squeal-engine/src; git checkout -q "$LINE" -- rust/crates/squeal-engine/src; fi
             python3 say.py
-            (cd rust && cargo test --locked -q -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built") || exit 1
+            (cd rust && cargo test --locked -q -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built") || exit 1
             program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
             cp "$program" "$RUNNER_TEMP/$arm"
             for v in none made there root; do
