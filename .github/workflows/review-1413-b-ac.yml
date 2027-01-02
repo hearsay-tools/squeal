@@ -1,7 +1,7 @@
 name: Review 1413 b ac
 on:
   push:
-    branches: ["probe/review-1413-b-ac"]
+    branches: ["probe/review-1413-b-ac2"]
 permissions:
   contents: read
 env:
@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         arm:
-          - { name: candidate, sha: 66e9ca106247819fbf23cfe2ca70c4c4bd0fdfa7 }
-          - { name: ac, sha: dc32ca50a8698e1496db94b3f604b1e63221cc5a }
-          - { name: base, sha: bc6f11afbded2e3a87c22a11cc11f62fdef90a10 }
+          - { name: old, sha: 64b0ac0021811d087f622fa4243c39e32595cd60 }
+          - { name: ac, sha: 0d78827f625d2cb920076043c3a134c7d2afd241 }
+          - { name: base, sha: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2 }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -39,59 +39,44 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "arm-${{ matrix.arm.name }}", path: "${{ runner.temp }}/out", retention-days: 3 }
   scene:
-    name: ${{ matrix.arm }} v${{ matrix.v }} ${{ matrix.mode }}
+    name: ${{ matrix.arm }} v${{ matrix.v }} ${{ matrix.part }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        arm: [ac, base, candidate]
-        v: [3, 4, 5]
-        mode: ["off", live, kill]
+        arm: [ac, base, old]
+        v: [4, 5]
+        part: ["off 1", "off 2", "live 1", "live 2", "kill 1", "kill 2", places, beside, beside-own, tsconfig-add, plugin, fall]
         exclude:
-          - { arm: candidate, v: 3 }
-          - { arm: candidate, mode: "kill" }
+          - { arm: old, part: "off 1" }
+          - { arm: old, part: "off 2" }
+          - { arm: old, part: "live 2" }
+          - { arm: old, part: "kill 1" }
+          - { arm: old, part: "kill 2" }
+          - { arm: old, part: places }
+          - { arm: old, part: plugin }
+          - { arm: old, part: fall }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 26.13.0 }
       - uses: actions/download-artifact@v4
         with: { name: "arm-${{ matrix.arm }}", path: "${{ runner.temp }}/p/${{ matrix.arm }}" }
-      - env: { ARM: "${{ matrix.arm }}", V: "${{ matrix.v }}", MODE: "${{ matrix.mode }}" }
+      - env: { ARM: "${{ matrix.arm }}", V: "${{ matrix.v }}", PART: "${{ matrix.part }}" }
         run: |
           export TMPDIR=$RUNNER_TEMP/p; mkdir -p $TMPDIR/v$V; chmod +x $TMPDIR/$ARM/squeal
           npm i -g pnpm@10.32.0 >/dev/null
-          case $V in 3) n=3.2.4;; 4) n=4.1.10;; 5) n=5.0.3;; esac
+          case $V in 4) n=4.1.10;; 5) n=5.0.3;; esac
           (cd $TMPDIR/v$V && echo '{"name":"x","private":true}' > package.json && pnpm add -D --config.node-linker=hoisted vitest@$n >/dev/null)
-          cp .github/probe/moments.mjs $TMPDIR/; cd $TMPDIR
-          echo shadow index folderfile nearer relink exports swap config configfile rename branch public | tr ' ' '\n' | xargs -P 4 -I{} sh -c "node moments.mjs $ARM $V $MODE {} 1 > o-{} 2>&1"
-          for f in o-*; do head -1 $f; done; for f in o-*; do cut -c1-400 $f; done
-  tests:
-    name: Tests of A and C
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: dc32ca50a8698e1496db94b3f604b1e63221cc5a }
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version, cache: pnpm }
-      - run: pnpm install --frozen-lockfile && (cd rust && rustup toolchain install)
-      - working-directory: rust
-        run: |
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          set +e
-          cargo test --locked --no-fail-fast -p squeal-engine --lib --test assembly -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/a
-          env -u CI -u GITHUB_ACTIONS cargo test --locked --no-fail-fast -p squeal-cli --test cli -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/b
-          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- --test-threads=3 walks packed 2>&1 | tee $RUNNER_TEMP/c
-          grep -hE "^test .*(FAILED|ok)$|^test result|^error" $RUNNER_TEMP/{a,b,c} | sed 's/^/SUMMARY /'
+          cp .github/probe/*.mjs $TMPDIR/; cd $TMPDIR
+          case $PART in
+            off*|live*|kill*) set -- $PART; for k in shadow index folderfile nearer relink exports swap config configfile rename branch public; do echo moments.mjs $ARM $V $1 $k $2; done;;
+            places) for r in 1 2 3; do for k in remake move places; do echo moments.mjs $ARM $V off $k $r; done; done;;
+            plugin) for r in 1 2 3; do for s in 0 2000; do echo pick.mjs $ARM $V $s all $r; done; done;;
+            fall) for r in 1 2 3 4; do for m in calm edit kill; do echo fall.mjs $ARM $V $m $r; done; done;;
+            *) for r in 1 2 3; do echo stale.mjs $ARM $V $PART r$r; done;;
+          esac > jobs; i=0
+          while read -r line; do i=$((i+1)); echo "$i $line"; done < jobs | xargs -P 4 -L 1 sh -c 'n=$0; node "$@" > o-$n 2>&1'
+          for f in o-*; do grep -h "^== " $f || { echo "== NOTHING $f"; tail -3 $f; }; done; echo "-- details"; for f in o-*; do cut -c1-420 $f | sed 's/^== /-- /'; done

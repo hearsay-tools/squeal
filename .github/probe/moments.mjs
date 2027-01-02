@@ -18,7 +18,9 @@ const pkgs=()=>{copy(`${B}/v${v}/node_modules`,cwd+'/node_modules',{recursive:tr
 const T='test/a.test.ts';
 const test=(imp)=>`import {test,expect} from 'vitest';\nimport {one} from '../src/core';\nimport {v} from '${imp}';\ntest('a',()=>expect(one&&v).toBe(1));\n`;
 const V=(n)=>`import {one} from '${n===1?'':''}./core';\nexport const v=one&&${n};\n`;
-let local=()=>{},change,cfg='',from='../src/built';
+let local=()=>{},change,cfg='',from='../src/built',second=null;
+const js=()=>put('src/built.js','export const v=2;\n');
+const tree=(n)=>{git('worktree','add','-q','--detach',dir+'/'+n);cwd=dir+'/'+n;pkgs()};
 put('package.json','{"name":"p","private":true,"type":"module","devDependencies":{"vitest":"*"}}');
 put('squeal.config.json',JSON.stringify({baseline:{onStart:'lookup-only'},coverage:{enabled:false},runner:{hostIdleMinutes:1}}));
 put('.gitignore','node_modules\nsrc/**/*.js\ndist/\n.env.local\n');
@@ -39,11 +41,14 @@ const K={
  rename(){change=()=>{mv(cwd+'/src/built.ts',cwd+'/src/old.ts');put('src/built.mts','export const v=2;\n')}},
  branch(){change=()=>{git('checkout','-qb','other');rm(cwd+'/src/built.ts');put('src/built/index.ts','export const v=2;\n');git('add','-A');git('commit','-qm','other');git('checkout','-q','main');git('checkout','-q','other')}},
  public(){from='/served.ts';put('served.ts','export const v=1;\n');put('.gitignore','node_modules\npublic/\n');local=()=>put('public/x.txt','');change=()=>put('public/served.ts','export const v=2;\n')},
+ remake(){second=()=>tree('two');change=()=>{const at=cwd;cwd=main;git('worktree','remove','--force',at);tree('two');js()}},
+ move(){second=()=>tree('two');change=()=>{const at=cwd;cwd=main;git('worktree','move',at,dir+'/three');cwd=dir+'/three';js()}},
+ places(){second=()=>{tree('two');js();cli('run','--all','--wait','60000');cli('stop');tree('three')};change=()=>{cwd=main;mv(dir+'/three',dir+'/x');mv(dir+'/two',dir+'/three');mv(dir+'/x',dir+'/two');git('worktree','repair',dir+'/two',dir+'/three');cwd=dir+'/three'}},
 };
 if(!K[kind])throw Error(kind);K[kind]();
 put(T,test(from));
 put('vitest.config.mjs',`import {existsSync} from 'node:fs';\nexport default {${cfg}test:{include:['test/**/*.test.ts'],maxWorkers:2}};\n`);
-git('init','-qb','main');git('add','-A');git('commit','-qm','i');pkgs();
+git('init','-qb','main');git('add','-A');git('commit','-qm','i');if(second)second();else pkgs();
 const logs=()=>{const d=main+'/.git/squeal';return exists(d)?ls(d,{recursive:true}).filter(x=>x.endsWith('.log')).flatMap(x=>read(d+'/'+x,'utf8').split('\n')).filter(x=>x.includes('walks of test')).map(x=>x.slice(x.indexOf('walks of test')+21)):[]};
 const edit=()=>put('src/core.ts','export const one=1; // edited\n');
 let verdict='?';
