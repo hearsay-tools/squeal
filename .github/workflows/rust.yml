@@ -133,9 +133,10 @@ jobs:
             sed -i 's/let print = print(tree, &walk, p);/let print = print(tree, \&walk, p);/; s/open.push(self.id(Ask::Near(path.to_owned())));//' $M/print.rs; red "NO NEAR NAMES" $E --test assembly -- $I shared_walks::only_here
             sed -i 's/, &runs, &p.said/, \&p.said/' $M/mod.rs; red "ANY NODE" $E --lib -- shared_walks
             sed -i 's/files.iter().take(many)/files.iter().take(0)/' $M/confirm.rs; red "NO SAMPLE" $E --test assembly -- $I shared_walks::sampled
-            sed -i '361s/unconfirmed.want_all();//' $M/confirm.rs; red "ONE THAT DIFFERS ALONE" $E --test assembly -- $I shared_walks::sampled
-            sed -i 's/MANY.. => self.walks.unconfirmed.want_all(),/MANY.. => (),/; 156s/.*//' $M/confirm.rs; red "NOBODY WAITS" $E --test assembly -- $I shared_walks::sampled
-            sed -i '185s/.*//' $M/confirm.rs; sed -i '/want_walks(/d' crates/squeal-engine/src/assembly/run/launch.rs; red "A RUN WANTS NOTHING" $E --test assembly -- $I shared_walks::
+            sed -i 's/unwrap_or(many).saturating_sub(made)/unwrap_or(many)/' $M/confirm.rs; red "EACH START DRAWS" $E --test assembly -- $I shared_walks::sampled
+            sed -i '363s/unconfirmed.want_all();//' $M/confirm.rs; red "ONE THAT DIFFERS ALONE" $E --test assembly -- $I shared_walks::sampled
+            sed -i 's/MANY.. => self.walks.unconfirmed.want_all(),/MANY.. => (),/; 158s/.*//' $M/confirm.rs; red "NOBODY WAITS" $E --test assembly -- $I shared_walks::sampled
+            sed -i '187s/.*//' $M/confirm.rs; sed -i '/want_walks(/d' crates/squeal-engine/src/assembly/run/launch.rs; red "A RUN WANTS NOTHING" $E --test assembly -- $I shared_walks::
             sed -i 's/let led_to = files.iter().filter(|file| !stood(\*\*file));/let led_to = files.iter().filter(|file| stood(**file));/' $M/mod.rs; red "AN EDIT WANTS NOTHING" $E --test assembly -- $I shared_walks::sampled
             sed -i 's/let led_to = files.iter().filter(|file| !stood(\*\*file));/let _ = stood; let led_to = files.iter();/' $M/mod.rs; red "AGAIN COUNTS" $E --test assembly -- $I shared_walks::sampled
           else
