@@ -286,6 +286,9 @@ each file starts (`squeal.testFileStarted`). For Vitest and `node:test` it is th
 that the process made before its first one for the file. There a module can take a time for
 all files of a worker (`isolate: false`) after any of them started, so once a process or a
 thread has worked for another file, no name from the time counts.
+A limit: a Jest transformer that writes the current time into the code (a build stamp) keeps
+it in Jest's cache. A test that names a folder by that stamp counts as one that names it anew,
+and by hand it fails from the second run on. 0.1.812 answers the same.
 A whole second is none either: a time rounded to a second, a minute or a day comes again. So
 one name in a thousand costs a run more.
 Another process can have such a name in the same second, so it counts only for a folder that
