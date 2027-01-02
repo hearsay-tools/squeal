@@ -132,6 +132,17 @@ jobs:
               cargo build -q --locked -p squeal-cli && export SQUEAL_BIN=$PWD/target/debug/squeal
               t "cli" -p squeal-cli -- --ignored --test-threads=1 shared_walks || { rc=1; tail -60 $RUNNER_TEMP/out | cut -c1-900; }
             fi
+            if [ -n "${{ inputs.cli }}" ]; then
+              # Does a named status wait for the list? The beta.268 line before 1413, and the head.
+              F=crates/squeal-cli/tests/run/shared_walks.rs; cp $F $RUNNER_TEMP/test.rs; H=$(git rev-parse HEAD)
+              for c in bc6f11afbd $H; do
+                git checkout -qf $c; cp $RUNNER_TEMP/test.rs $F
+                sed -i 's/let one = \["run", "tests", "t0.test.mjs", "--wait", "60000"\];/let one = ["status", "--wait", "60000", "t0.test.mjs"];/; s/cli(&r, &r.root, ask);/{ cli(\&r, \&r.root, \&["start"]); cli(\&r, \&r.root, ask) };/; s/of 4 marked as made here/of 4 stored for other worktrees/' $F; git diff --stat | tail -1
+                cargo build -q --locked -p squeal-cli; export SQUEAL_BIN=$PWD/target/debug/squeal
+                for k in 1 2 3; do L=12 t "STATUS at $c, $k" -p squeal-cli -- --ignored --test-threads=1 a_plugin_can_lead_elsewhere || true; done
+              done
+              git checkout -qf $H
+            fi
             if [ -n "${{ inputs.before }}" ]; then
               git restore --source=${{ inputs.before }} --worktree -- crates/squeal-engine/src; git diff --stat -- crates | tail -1
               t "BEFORE, ${{ inputs.only }}" $E --test assembly -- $I ${{ inputs.only }} && { echo "NOT RED"; rc=1; }; grep -A12 "an old walk" $RUNNER_TEMP/out | head -40
