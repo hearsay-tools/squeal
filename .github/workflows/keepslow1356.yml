@@ -9,14 +9,14 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   T: x86_64-unknown-linux-musl
   LINE: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
-  LOOK: b12ffbcc43e82de46be635070fd7c2640d2e5967
+  LOOK: 7476a7a291f82018562f967ac43ebf3f2c302cd2
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "b12ffbcc43e82de46be635070fd7c2640d2e5967", fetch-depth: 0 }
+        with: { ref: "7476a7a291f82018562f967ac43ebf3f2c302cd2", fetch-depth: 0 }
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: { node-version-file: .node-version, cache: pnpm }
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: newlook, path: out, retention-days: 3 }
       - uses: actions/upload-artifact@v4
-        with: { name: "built-b12ffbcc43e82de46be635070fd7c2640d2e5967", path: "${{ runner.temp }}/b/look", retention-days: 3 }
+        with: { name: "built-7476a7a291f82018562f967ac43ebf3f2c302cd2", path: "${{ runner.temp }}/b/look", retention-days: 3 }
   measure:
     needs: build
     runs-on: ubuntu-24.04
@@ -44,12 +44,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scene: one, order: "stable line look" }
-          - { scene: one, order: "line look stable" }
-          - { scene: one, order: "look stable line" }
-          - { scene: one, order: "stable look line" }
+          - { scene: one, order: "stable line second look" }
+          - { scene: one, order: "line look stable second" }
+          - { scene: one, order: "second stable look line" }
+          - { scene: one, order: "look second line stable" }
     env: { JUNK: "0", TREES: "1", SCENE: "${{ matrix.scene }}", IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "" }
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           lscpu | grep 'Model name'
           gcc -O2 -static -Wall -o /home/runner/timed timed.c
-          mv before/stable.tar.gz . && mv newlook/look.tar.gz look.tar.gz && sha256sum *.tar.gz
+          mv before/stable.tar.gz . && mv look.tar.gz second.tar.gz && mv newlook/look.tar.gz look.tar.gz && sha256sum *.tar.gz
           (cd project && pnpm install --frozen-lockfile)
           mv results/squeal-results.json.gz results.json.gz
           for CODE in $ORDER; do
