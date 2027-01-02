@@ -99,8 +99,9 @@ fatal.
 ## HEAD while Git replaces it (032-1440)
 
 Git renames `HEAD.lock` over `HEAD`. A look at that moment can find the old inode
-with no link. `text()` then looks at the name again after 1 ms, ten looks at most.
-Without the pause ten looks in a row found no link, once in three test runs. Every
+with no link. `text()` then looks at the name again: three quick looks, then one
+after each 1 ms, 50 in all. Ten quick looks were not enough, once in three test
+runs: the old inode keeps its name without a link until the rename goes on. Every
 rule judges the one look that has a link. Two links, a symbolic link, another
 owner or a wrong mode stay fatal, and so does a file that is gone.
 

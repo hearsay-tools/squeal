@@ -285,12 +285,15 @@ fn proven(
     mut look: impl FnMut(&Path) -> io::Result<Metadata>,
 ) -> io::Result<()> {
     let mut stat = look(path)?;
-    for _ in 0..9 {
+    for again in 1..50 {
         if stat.nlink() != 0 {
             break;
         }
-        // The rename may be held up: ten looks in a row can all come before its end.
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        // Whoever renames may lose the processor in between: then no look finds
+        // a link until it runs again. So not more than 47 ms of pauses.
+        if again > 2 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         stat = look(path)?;
     }
     check(regular(&stat) && safe(&stat), path)
@@ -409,7 +412,7 @@ fn what_stands_there_after_a_look_without_a_link_meets_every_rule() {
             Ok(gone.clone())
         },
     );
-    assert!(refused(never) && looks == 10, "{looks}");
+    assert!(refused(never) && looks == 50, "{looks}");
 }
 
 #[test]
