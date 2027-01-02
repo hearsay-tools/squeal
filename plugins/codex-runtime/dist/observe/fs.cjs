@@ -102,10 +102,15 @@ const isInner = (called) => /^node:(fs$|internal\/fs\/)/.test(callerOf(called));
  * made-up name: the row has the path, or the bytes of a file, and a folder has no more to say.
  */
 const PLAIN_LOOKS = new Set(
-  ["access", "copyFile", "createReadStream", "exists", "readFile", "realpath"].flatMap((name) => [
-    name,
-    `${name}Sync`,
-  ]),
+  [
+    "access",
+    "copyFile",
+    "createReadStream",
+    "exists",
+    "openAsBlob",
+    "readFile",
+    "realpath",
+  ].flatMap((name) => [name, `${name}Sync`]),
 );
 /** Does this `cp` leave links as they are? With `dereference` it shows what they lead to. */
 const keepsLinks = (options) =>
@@ -147,6 +152,7 @@ const replace = (target, name, make) => {
  * beside a folder with a made-up name, whether it can leave something behind (`"links"`: also a link), and a question
  * whether Node itself made the call (032-1424). `plain` is `scoped` without any record of the look. `removed`, when present, gets
  * each path that Node's own removal of a folder deletes.
+ * `copies`, when present, gets each folder that a `cp` copies, and whether that follows links.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -188,11 +194,8 @@ function wrapFs(api) {
         return api.meets(abs, /^(cp|rename)/.test(name) ? "links" : true);
       }
       if (kind === "n" || PLAIN_LOOKS.has(name)) return;
-      if (name.startsWith("cp") && leadsToFolder(abs)) {
-        // It gives the test all names and bytes in the folder, and the row has only the folder. Of a
-        // folder of its own the run knows them, if no link in it is followed.
-        return keepsLinks(args[2]) ? api.meets(abs) : api.meets();
-      }
+      // `copies` tells it, folder by folder.
+      if (name.startsWith("cp") && leadsToFolder(abs)) return;
       const isNodes = /stat(Sync)?$/.test(name) ? () => isInner(called) : undefined;
       api.meets(abs, name.startsWith("cp") && !keepsLinks(args[2]), isNodes);
     });
@@ -208,6 +211,8 @@ function wrapFs(api) {
         api.tells?.(abs);
       }
       api.record(kind, abs);
+      if (kind === "f" && calls.name?.startsWith("cp") && leadsToFolder(abs))
+        api.copies?.(abs, !keepsLinks(args[2]));
     } catch {
       // never the test's failure
     }
@@ -599,6 +604,7 @@ function wrapFs(api) {
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
       wrap(target, name, "w", 0, name.startsWith("write") && proves(name, "write"));
     }
+    wrap(target, "openAsBlob", "f");
     wrap(target, "createWriteStream", "w");
     for (const name of ["rm", "rmSync"]) wrapRemoval(target, name);
     for (const name of ["unlink", "unlinkSync"]) wrap(target, name, "w", 0, proves(name, "remove"));
