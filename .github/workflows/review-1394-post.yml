@@ -1,0 +1,41 @@
+name: Review 1394 real clients
+on:
+  push:
+    branches: ['probe/review-1394-305246cd-post']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Pinned packages
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          echo '{"stable":"squeal--v0.1.812","base":"4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2","beta":"63309f5a634c5a16ea15df2291f67a07bb6293b3","pairs":1,"scene":"review.mjs"}' > bench/d17/run.json
+          bench/d17/packages.sh bench/d17/run.json "$RUNNER_TEMP/packages"
+          sed -i '/^stable /d' "$RUNNER_TEMP/packages/versions.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-63309f5a634c5a16ea15df2291f67a07bb6293b3
+          path: ${{ runner.temp }}/packages.built/63309f5a634c5a16ea15df2291f67a07bb6293b3
+          retention-days: 3
+      - name: Run paired scenes
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/peer" node@22.19.0
+          export SQUEAL_PEER_NODE=$RUNNER_TEMP/peer/node_modules/node/bin/node
+          for trial in fixed release straddle nested wait link normal policy required; do
+            TRIAL=$trial bench/d17/job.sh scene 0 1 "$RUNNER_TEMP/packages" "$RUNNER_TEMP/out/$trial"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review
+          path: ${{ runner.temp }}/out
