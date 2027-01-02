@@ -69,7 +69,7 @@ fn what_the_next_run_can_find_says_nothing() {
         "fs.mkdirSync('out',{recursive:true});fs.statSync('out');fs.readdirSync('out');",
         "fs.cpSync('out','copy',{recursive:true});fs.rmSync('copy',{recursive:true});",
         // Nobody knows what another program looked at.
-        "execFileSync('ls',['out']);",
+        "execFileSync('/bin/ls',['out']);",
         "if(fs.existsSync('out/m'))throw Error('second');fs.writeFileSync('out/m','');",
         "const n='out/n'+process.pid+Date.now();fs.mkdirSync(n);fs.writeFileSync(n+'/f','1');read(n+'/f','1');",
     ] {
