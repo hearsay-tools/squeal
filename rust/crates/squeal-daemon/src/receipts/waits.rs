@@ -245,13 +245,13 @@ impl<E, P> Authority<E, P> {
         }
     }
 
-    /// The engine is at `moves` now. Lets go of each line that it can have news for,
-    /// and of those that were kept long enough.
+    /// The engine is at `moves` now, or has not ended its first look. Lets go of each
+    /// line that it can have news for, and of those that were kept long enough.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn moved(&self, moves: Moves, now: Instant) {
+    pub(crate) fn moved(&self, moves: Option<Moves>, now: Instant) {
         let mut slots = self.slots.lock().unwrap();
         for wait in slots.iter_mut().flatten().flat_map(|slot| &mut slot.waits) {
-            if wait.still.is_some_and(|then| then != moves) {
+            if moves.is_some() && wait.still.is_some() && wait.still != moves {
                 wait.still = None;
                 wait.line = None;
             }
