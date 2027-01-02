@@ -5,9 +5,11 @@ use super::*;
 fn ended(t: &Scratch, store: &Arc<Store>) -> (BTreeMap<String, String>, Said) {
     let (mut e, said) = start(t, Some(store));
     let keys = confirmed(&mut e);
-    until_in(10, || {
+    // What is confirmed while a run is judged is marked at the rest.
+    until_in(30, || {
         pump(&mut e, 0);
-        said.all().iter().any(|line| line.contains("as made here"))
+        let marked = |line: &String| line.contains("as made here");
+        e.quiet().unwrap() && said.all().iter().any(marked)
     });
     e.shutdown().unwrap();
     said.has("6 of 6 marked as made here");

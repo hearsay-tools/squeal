@@ -133,6 +133,9 @@ fn starts_again(config: &str) {
         let (code, text) = cli(&r, &r.root, &["stop"]);
         assert_eq!(code, Some(0), "{text}");
         fs::write(r.root.join("node_modules/.pick"), "two").unwrap();
+        // A status starts none.
+        let (code, text) = cli(&r, &r.root, &["start"]);
+        assert_eq!(code, Some(0), "{text}");
         let (code, text) = cli(&r, &r.root, ask);
         assert_eq!(code, Some(1), "{ask:?}: {text} {}", logs(&squeal));
         fs::write(r.root.join("node_modules/.pick"), "one").unwrap();
