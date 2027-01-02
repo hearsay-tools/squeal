@@ -11,42 +11,7 @@ env:
   LINE: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
   LOOK: 41a0cb916c9ae8fef67a85b770e72cd890a4715e
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version, cache: pnpm }
-      - name: Build
-        env:
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CARGO_INCREMENTAL: "0"
-          CARGO_PROFILE_RELEASE_STRIP: "none"
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools
-          export RUSTFLAGS="-C target-feature=+crt-static"
-          mkdir out
-          for v in "line $LINE" "look $LOOK"; do
-            set -- $v
-            git checkout -q --force "$2"; pnpm install --frozen-lockfile
-            (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked -q --release --target "$T" -p squeal-cli)
-            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$RUNNER_TEMP/b/$1" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-            cp "$RUNNER_TEMP/b/$1/squeal-linux-x64.tar.gz" "out/$1.tar.gz"
-          done
-          sha256sum out/*
-      - uses: actions/upload-artifact@v4
-        with: { name: package, path: out, retention-days: 3 }
-      - uses: actions/upload-artifact@v4
-        with: { name: "built-${{ env.LINE }}", path: "${{ runner.temp }}/b/line", retention-days: 3 }
-      - uses: actions/upload-artifact@v4
-        with: { name: "built-41a0cb916c9ae8fef67a85b770e72cd890a4715e", path: "${{ runner.temp }}/b/look", retention-days: 3 }
   measure:
-    needs: build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -64,9 +29,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: project/.node-version }
       - uses: actions/download-artifact@v4
-        with: { name: package }
+        with: { name: package, run-id: "53251680962", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { name: package, path: before, run-id: "53057255320", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: squeal-results, path: results, run-id: "52721792199", github-token: "${{ github.token }}" }
       - name: Measure
         run: |
           set -euo pipefail
@@ -75,8 +42,7 @@ jobs:
           gcc -O2 -static -Wall -o /home/runner/timed timed.c
           mv before/stable.tar.gz . && sha256sum *.tar.gz
           (cd project && pnpm install --frozen-lockfile)
-          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
-          git -C project show FETCH_HEAD:squeal-results.json.gz > results.json.gz
+          mv results/squeal-results.json.gz results.json.gz
           for CODE in $ORDER; do
             mkdir /home/runner/pkg; : > /home/runner/probe.log; : > /home/runner/timed.log
             tar xzf "$CODE.tar.gz" -C /home/runner/pkg
