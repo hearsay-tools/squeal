@@ -64,3 +64,19 @@ One test copies a folder of 50, 1,000 or 10,000 files of 200 bytes, in a project
 More than 10 % worse: the numbers in bold. That is the price of 11,050 files which are inputs now, and each number stays below stable. A test that copies 1,000 files or fewer answers as fast as before.
 
 The table of that run is red by my own scene: it gave the second worktree a name that the kit had taken, so each version ended before the last part. That part ran again.
+
+A harder case: 100 of 120 test files each copy the same folder of 1,000 files, as the tests of a command line tool do. The same versions, 3 pairs, EPYC 9V45, 4 CPUs, steal 0 % ([53288874319](https://github.com/hearsay-tools/squeal/actions/runs/53288874319)).
+
+| | base | head | head / base | stable |
+| --- | --- | --- | --- | --- |
+| The first run of all | 9.6 s | 11.4 s | **1.19** | 10.6 s |
+| processor seconds of it | 28.5 | 33.9 | **1.19** | 28.3 |
+| Edit of a module of a plain test until the answer | 0.41 s | 0.42 s | 1.02 | 0.62 s |
+| Edit of a file that 100 tests copy | 0.7 s, wrong: nothing ran | 9.5 s, all 100 ran | | 1.0 s, wrong |
+| processor seconds of a start, nothing changed | 0.55 | 0.64 | **1.15** | 1.38 |
+| Another worktree until all is current | 0.74 s | 0.76 s | 1.03 | 1.25 s |
+| Memory at rest with two worktrees, after a start | 193 MiB | 207 MiB | 1.07 | 390 MiB |
+| Memory, highest | 203 MiB | 278 MiB | **1.37** | 420 MiB |
+| The store at the end | 1.2 MiB | 5.4 MiB | **4.47** | 0.8 MiB |
+
+The head ran the 100 tests twice and the base once, and that counts in its highest memory and in the store. No number here speaks against the raise.
