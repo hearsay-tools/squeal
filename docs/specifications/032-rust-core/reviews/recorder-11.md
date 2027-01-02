@@ -12,15 +12,15 @@ fs.cpSync(".", tmp + "/c", { recursive: true, filter: (s) => !/^(node_modules|ou
 
 The walk names `.git`, and no key can hold that. So a test that copies its project never gets a result. `status --wait` ends with exit 3, and each question runs the test four times.
 
-| The same scene, 10 steps | recorder 11 | recorder 10 (`bbc8a66670`) |
+| The same scene, 8 steps | recorder 11 | recorder 10 (`bbc8a66670`) |
 | --- | --- | --- |
-| Vitest 5 | 10 steps without an answer, 32 runs | 10 right, 3 runs |
-| Vitest 4 | 10 without an answer, 31 runs | 10 right, 3 runs |
-| Jest | 10 without an answer, 28 runs | 10 right, 3 runs |
+| Vitest 5 | 8 steps without an answer, 32 runs | 8 right, 3 runs |
+| Vitest 4 | 8 without an answer, 31 runs | 8 right, 3 runs |
+| Jest | 8 without an answer, 28 runs | 8 right, 3 runs |
 
 Two smaller forms. A tracked log that the filter leaves out runs the test again at each change. And 20,000 files left out cost 143 ms in place of 15 ms for the copy, and a record of 1.76 MB in place of 4 KB.
 
-Repair: no walk when `options.filter` is a function. With a filter Node asks for each name by `fs` itself, and the row has the right ones. Tried on the recorder alone with Node 26.15.1 and 22.19.0: seven copies with a filter (sync, promise, async filter, whole project, an unreadable folder left out, two in a left folder) give the row of recorder 10. Not tried: a filter together with `dereference`.
+Repair: no walk when `options.filter` is a function. With a filter Node asks for each name by `fs` itself, and the row has the right ones. Tried on the recorder alone with Node 26.15.1 and 22.19.0: seven copies with a filter (sync, promise, async filter, whole project, an unreadable folder left out, three in a left folder) give the names of recorder 10, and the two that list no folder around their own are no longer marked as unsafe. Not tried: a filter together with `dereference`.
 
 ## Runs
 
