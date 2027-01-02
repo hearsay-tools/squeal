@@ -19,7 +19,7 @@ pub(super) fn directory(path: &Path, ns: Namespace) -> io::Result<fs::Metadata> 
     Ok(stat)
 }
 
-fn line(path: &Path, ns: Namespace) -> io::Result<String> {
+pub(super) fn line(path: &Path, ns: Namespace) -> io::Result<String> {
     let stat = fs::symlink_metadata(path)?;
     check(ns.safe_mode(&stat), path)?;
     let value = text(path, 8192)?;

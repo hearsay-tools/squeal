@@ -276,8 +276,22 @@ fn private_file(path: &Path) -> io::Result<Metadata> {
     Ok(stat)
 }
 
+/// Git replaces a file by rename. A look just then can still find the inode
+/// that lost its name, with no link (032-1440). So look at the name again. The
+/// caller judges what stands there, also the last one.
+fn named(path: &Path) -> io::Result<Metadata> {
+    for _ in 0..9 {
+        let stat = fs::symlink_metadata(path)?;
+        if stat.nlink() != 0 {
+            return Ok(stat);
+        }
+        std::thread::yield_now();
+    }
+    fs::symlink_metadata(path)
+}
+
 fn text(path: &Path, limit: u64) -> io::Result<String> {
-    check(regular(&fs::symlink_metadata(path)?), path)?;
+    check(regular(&named(path)?), path)?;
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -297,6 +311,47 @@ fn invalid(path: &Path) -> io::Error {
         io::ErrorKind::InvalidData,
         format!("unsafe clone layout: {}", path.display()),
     )
+}
+
+/// Git writes `HEAD.lock` and renames it over `HEAD` (032-1440).
+#[test]
+fn a_file_that_git_replaces_at_that_moment_is_no_unsafe_layout() {
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::{Duration, Instant},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let (head, lock) = (tmp.path().join("HEAD"), tmp.path().join("HEAD.lock"));
+    let replace = |text: &str| {
+        fs::write(&lock, text).unwrap();
+        fs::rename(&lock, &head).unwrap();
+    };
+    replace("ref: refs/heads/a\n");
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let end = Instant::now() + Duration::from_secs(1);
+            while !done.load(Ordering::Relaxed) && Instant::now() < end {
+                replace("ref: refs/heads/a\n");
+                replace("ref: refs/heads/b\n");
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        let mut looks = 0;
+        let bad = loop {
+            if looks == 100_000 || done.load(Ordering::Relaxed) {
+                break None;
+            }
+            looks += 1;
+            match git::line(&head, Namespace::Live) {
+                Ok(line) if line.starts_with("ref: refs/heads/") => (),
+                other => break Some(other),
+            }
+        };
+        done.store(true, Ordering::Relaxed);
+        assert!(bad.is_none(), "look {looks}: {bad:?}");
+        assert!(looks > 100, "{looks}");
+    });
 }
 
 #[test]
