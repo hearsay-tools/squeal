@@ -32,7 +32,10 @@ Read in the code, except where a run is named.
    program" (032-1260), came with the betas. The release line gave `scripts/ci-comparison.sh start`
    to every other job that runs tests against the TypeScript version, not to this one, which it did
    not know. On a tree with the stamp 0.2.0 the packages in `plugins/` forward to Rust, so there is
-   no TypeScript version to compare with. See "Checks" for the run that tries both.
+   no TypeScript version to compare with. Run 53280834059 tried both on the stamped tree: without the
+   packages 41 of 137 installer tests and 48 of 126 of `update::` fail, with them none. Repaired here:
+   the job has the same step. Its price: the script sets `package.json` and `install.sh` back to
+   0.1.812 for the job, as in the other jobs. So no job runs `install.sh` with the stamp 0.2.0.
 2. **A session can miss why it has no results.** Row 1232 made a session start say "No results in
    this session: `<name>` differs". It marks the sentence as told before it is printed
    (`squeal-cli/src/hook/provider.rs`, `prepare`; `squeal-daemon/src/waiter_lock/hung.rs`,
@@ -70,7 +73,7 @@ still pass their check; and no function of `install.sh` has the name of another.
 |---|---|---|
 | 53279174507 | `abca645d67` | fmt, clippy, lint, typecheck and bundles passed. `update::`: 126 of 126. Install, harness and bench tests: 2,869 passed, 34 skipped, 2 failed. `install-sh-rust.test.ts`: 136 passed, 1 skipped, 22 minutes. |
 | 53279533012 | the same with the stamp 0.2.0 | lint, typecheck, build, clippy and 53 release tests passed. The installer jobs stopped at the stamp, see finding 5. |
-| 53280834059 | the same, base of the stamp fixed | pending |
+| 53280834059 | the same, base of the stamp fixed | lint, typecheck, build, clippy and the release tests passed. Installer job as it is: 41 and 48 tests failed. With the comparison packages: `install-sh-rust.test.ts` 136 passed, 1 skipped, 23 minutes; `update::` 126 of 126. |
 
 The two failures come from the set-up of the run. `stable-rust-install.test.ts`, "a switch killed at
 any write", had no tag `squeal--v0.1.812` in a shallow checkout; it passes in the stamped run, with
@@ -81,7 +84,8 @@ and `ci.yml`.
 
 | What | Where |
 |---|---|
-| Findings 1 and 2 | above |
+| Finding 2 | repaired in the line of the betas (`b8a0348292`), comes with the next merge |
+| One install with the stamped `install.sh` | by hand on a fresh computer before the release: install, a start of Squeal, the way back to 0.1.812. No job does it, see finding 1. |
 | The stamp 0.2.0 | `node scripts/prepare-version.ts origin/main 0.2.0`, commit, then the same with `--check`. It writes `package.json`, `install.sh`, seven manifests and the bundles. |
 | The Codex adapter | `plugins/codex/.codex-plugin/plugin.json` stays at 1.0.4, and its seed at 0.1.368. The merges do not change `plugins/codex`, so there is nothing to raise. |
 | Recorder 10 to 11, once | see "The recorder from 10 to 11": with the next beta after beta.270. |

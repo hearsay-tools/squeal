@@ -115,6 +115,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
+      - name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       - run: rustup toolchain install && cargo build --locked -p squeal-cli
         working-directory: rust
       - run: pnpm exec vitest run test/cli/install-sh-rust.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/installer.json
