@@ -251,7 +251,10 @@ def repair():
         assert untold == wait.get('unconfirmedUntold')
         if ms == 0 or silent:
             assert untold is True
-        assert status['unconfirmedImports'] == wait['unconfirmedImports'] == (4 if untold else 1)
+        # The previous owner need not have stored all three unrelated marks yet.
+        assert 1 <= status['unconfirmedImports'] == wait['unconfirmedImports'] <= 4
+        if untold:
+            assert status['unconfirmedImports'] == 4
         assert 'failure may still come' in status['unconfirmedNote']
         text = p.ok('status', '--wait', str(ms))
         print('pathless text', ms, text)
