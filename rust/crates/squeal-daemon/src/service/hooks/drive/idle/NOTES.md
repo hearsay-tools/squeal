@@ -63,7 +63,10 @@ come. The hook pauses for `retry_ms` as always, then sleeps on that connection
 for 60 s at most, and asks. Nothing is sent on the line, so a daemon or a hook
 of before only closes it and both go on as they did.
 
-News needs scope, and a file that counts for it. So the line is kept
+News needs an ended turn with scope, and a file that counts for it. While the
+turn goes on no line is kept: other programs can write its end into the store,
+as the hooks of the stable do, and only a question finds that. After it the line
+is kept
 
 - without scope, until a write to this consumer (`may_yield`, as in 1104), or
 - with scope, while the engine has nothing queued, running, held, grown or
@@ -78,7 +81,8 @@ before. An engine that comes out of one of them writes or changes `Moves`.
 `Book::hold` looks at the wait's ID, `may_yield` and `Moves` under the lock in
 which a write clears them: what came between the answer and the hold is seen.
 `tick` compares `Moves` each 25 ms. Everything that ends a wait drops its line.
-Only this daemon writes a consumer's rows while it serves the root. The line is
+Another program that writes the rows of an idle session is heard at the next
+question, after 60 s at most. The line is
 one file handle and no thread, and none is kept once half of the process' file
 handles are in use (`sys::spare`).
 

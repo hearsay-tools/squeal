@@ -23,6 +23,9 @@ pub(super) struct Wait<P> {
     // Provisional during checkout. Any intervening write vetoes the
     // observation, even if it finishes before the poll returns.
     may_yield: bool,
+    // The last look found the turn ended. Others can write its end too, and a
+    // question alone finds that, so no line is kept in a turn that goes on.
+    idle: bool,
     // The last look found nothing, with the engine of the worktree as it was
     // then. News needs a write to the consumer or a move of that engine.
     still: Option<Moves>,
@@ -45,6 +48,7 @@ pub struct Poll<P> {
     deadline: Instant,
     pub state: P,
     pub(crate) empty_idle: bool,
+    pub(crate) idle: bool,
     pub(crate) still: Option<Moves>,
 }
 
@@ -139,6 +143,7 @@ impl<E, P> Authority<E, P> {
                 deadline,
                 state: Some(state),
                 may_yield: false,
+                idle: false,
                 still: None,
                 line: None,
             });
@@ -159,6 +164,7 @@ impl<E, P> Authority<E, P> {
                 deadline: wait.deadline,
                 state,
                 empty_idle: false,
+                idle: false,
                 still: None,
             })
         })
@@ -226,6 +232,7 @@ impl<E, P> Authority<E, P> {
         let waits = slots.iter_mut().flatten().flat_map(|slot| &mut slot.waits);
         if let Some(wait) = waits.into_iter().find(|w| w.id == *id)
             && wait.state.is_some()
+            && wait.idle
             && (wait.may_yield || wait.still.is_some() && wait.still == moves)
         {
             wait.line = Some(line);
@@ -257,6 +264,7 @@ impl<E, P> Authority<E, P> {
             }
             wait.id = next.clone();
             wait.state = Some(poll.state);
+            wait.idle = poll.idle;
             wait.still = poll.still.filter(|_| wait.may_yield);
             wait.may_yield &= poll.empty_idle;
             Ok(next)

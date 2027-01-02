@@ -157,6 +157,19 @@ fn session() -> (Fixture, Scratch, Key) {
 /// it lives, the second look at the new failure (032-904) waits at this gate.
 fn gated(repo: &Repo, key: &Key) -> (UnixListener, UnixStream, String) {
     let initial = turn(repo, key).0;
+    let runs = running(repo);
+    assert!(!text(&batch(repo)).contains("intentional"));
+    let (current, t) = turn(repo, key);
+    assert!(
+        current.generation == initial.generation
+            && current.turn == initial.turn + 1
+            && t.idle.is_none()
+    );
+    runs
+}
+
+/// The same without a hook, as when somebody else edits the file.
+fn running(repo: &Repo) -> (UnixListener, UnixStream, String) {
     let path = repo.runtime.join("gate");
     let gate = UnixListener::bind(&path).unwrap();
     gate.set_nonblocking(true).unwrap();
@@ -190,13 +203,6 @@ test('gated edit', async () => {{
             |r| r.get(0),
         )
         .unwrap();
-    assert!(!text(&batch(repo)).contains("intentional"));
-    let (current, t) = turn(repo, key);
-    assert!(
-        current.generation == initial.generation
-            && current.turn == initial.turn + 1
-            && t.idle.is_none()
-    );
     (gate, release.unwrap().0, running)
 }
 

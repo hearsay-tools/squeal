@@ -1,7 +1,7 @@
 //! 032-1429: a waiting hook sleeps on the connection of its last question and
 //! asks again when the daemon closes it.
 use super::super::handover::{killed::kill, start};
-use super::late_end::{open, relay};
+use super::late_end::relay;
 use super::resumed::{Idle, LONG, alive, end_turn};
 use super::*;
 
@@ -26,15 +26,26 @@ fn sleeps_on_the_line(w: &Waiter) {
     }
 }
 
-/// The turn is still open, so the running test is no news to wait for.
+/// A turn that ended with nothing to wait for. Then somebody edits
+/// a file, and its test runs. That is no news for this session yet.
 fn asleep() -> Idle {
-    let s = open();
-    sleeps_on_the_line(&s.waiter);
-    s
+    let (repo, layout, key) = session();
+    end_turn(&repo);
+    let waiter = Waiter::parked_for(&repo, "Stop", LONG);
+    sleeps_on_the_line(&waiter);
+    let (listener, gate, _) = running(&repo);
+    Idle {
+        repo,
+        layout,
+        key,
+        listener,
+        gate: Some(gate),
+        waiter,
+    }
 }
 
 #[test]
-fn the_end_of_the_turn_ends_the_sleep_and_its_news_wake_once() {
+fn a_later_end_of_the_turn_ends_the_sleep_and_its_news_wake_once() {
     let mut s = asleep();
     end_turn(&s.repo);
     s.gate = None;
