@@ -232,6 +232,14 @@ Except for a verified rewrite (032-1136), a path needs all three:
    pass. The topmost part that was missing at 1 must be gone too: `tmp/f`
    made in a new `tmp` needs `tmp` removed.
 
+**A name by chance (032-1424).** `temporary` says more than that. `mkdtemp` makes a
+folder that was not there, or it fails, and no later run gets the same name; nor does
+one that holds the value of a `randomUUID` of this run. So such a folder needs neither
+1 nor 3 for itself: it may lie where no launch looked, and it may stay. Each folder
+above it that the run made needs both, since the next run finds that one. What the test
+lists beside it is an input like any other. Only of a local run that reports more than
+its loads.
+
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for
 `box/package.json` and `box.js`. No other read of the run asked for it, in any
@@ -531,9 +539,11 @@ recorders, loads-only reports, routed runs and guests get no exception.
 **Still refused, on purpose, without this proof** (a failure is told all the same,
 at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 
-- **A run that leaves its scratch behind. The stable saves it.** The next run
+- **A run that leaves its scratch behind, but for a name by chance. The stable saves it.**
+  The next run
   would find what this one left, so its result says nothing about the next
-  one. Example: a test expects no `marker`, then writes it. The user is told
+  one. Example: a test expects no `marker`, then writes it. A name from the time or the
+  process number is refused too: one run cannot tell it from a fixed one. The user is told
   "3 runs in a row left files behind that they had made (...)". With a fixed
   name the next run usually settles it: the file then stood before the run.
 - A temporary file in a directory the test lists. The listing moves and
