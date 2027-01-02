@@ -1,0 +1,46 @@
+name: Tests for 1425
+on:
+  push:
+    branches: ["probe/early-pass-1425-tests"]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run }
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { part: [plain, cli, hosts] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> $GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        run: |
+          cd rust; export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
+          case ${{ matrix.part }} in
+            plain) cargo fmt --check || rc=1
+              cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || rc=1
+              cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness || rc=1 ;;
+            cli) cargo test --locked --no-fail-fast -p squeal-cli -- --ignored --test-threads=1 --skip daemon::remote::asleep:: || rc=1 ;;
+            hosts) cargo build --locked -p squeal-cli; export SQUEAL_BIN=$PWD/target/debug/squeal
+              node ../scripts/check-rust-shards.mjs clone-daemon --run registration || rc=1
+              node ../scripts/check-rust-shards.mjs engine --run rest || rc=1 ;;
+          esac; exit $rc
