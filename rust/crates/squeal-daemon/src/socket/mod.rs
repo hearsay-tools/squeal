@@ -168,6 +168,7 @@ pub enum Explicit {
     /// and key. A wait asks it between two full looks (032-642).
     /// Each of them counts as asked for from then on, so a wait without names
     /// asks with none: it hears only whether a look can prove anything now.
+    /// The key can be `squeal_engine::ANY_KEY`.
     Holding {
         revision: i64,
         files: Vec<(TestFileRef, String)>,

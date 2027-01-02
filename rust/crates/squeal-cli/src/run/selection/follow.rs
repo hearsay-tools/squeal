@@ -106,4 +106,29 @@ impl Selection {
         }
         Ok(!new.is_empty() || !again.is_empty())
     }
+    /// A test that lists a folder in which somebody writes has no result and no
+    /// run. It gets one once nobody does (032-1394).
+    pub(super) fn wait_for_folders(&mut self, rows: &HashMap<TestFileRef, &Value>) {
+        let others = self.files.iter().any(|f| f.result == "not-finished");
+        self.folder = None;
+        for f in self.files.iter_mut().filter(|f| f.result == "unknown") {
+            let row = rows.get(&f.file).filter(|row| row["key"] == f.key.as_str());
+            if let Some(folder) = row.and_then(|row| row["awaitsFolder"].as_str()) {
+                (f.result, f.unsaved) = ("not-finished", false);
+                self.folder = (!others).then(|| folder.into());
+            }
+        }
+    }
+}
+
+/// Why there is no result, and who can change that.
+pub(super) fn writes_in(folder: &str) -> String {
+    format!(
+        "a program writes in {folder} all the time, and a test that lists this folder has no result before that ends"
+    )
+}
+/// For a request without a limit.
+pub(in crate::run) fn gives_up(folder: &str) -> String {
+    let why = writes_in(folder);
+    format!("{why}; end the program, or wait for longer with --wait <ms>")
 }

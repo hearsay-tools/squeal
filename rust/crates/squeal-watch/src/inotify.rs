@@ -521,6 +521,13 @@ impl Native {
         Ok(())
     }
 
+    /// As if the event of this name came now.
+    pub fn came(&mut self, path: &Path, feed: &mut Feed) -> io::Result<()> {
+        self.refresh([path.to_owned()].into(), feed)?;
+        self.stamp(feed.came.tick());
+        Ok(())
+    }
+
     fn refresh(&mut self, changed: BTreeSet<PathBuf>, feed: &mut Feed) -> io::Result<()> {
         // Remove moved-out watches (including their children) before following
         // the current tree. Rename cookies may span reads or lack a peer.

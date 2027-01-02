@@ -57,6 +57,7 @@ impl Rig {
             dirty: true,
             asks: vec![],
             confirms: false,
+            look_at: None,
             warmup: None,
         };
         let write = store::open(&owner, &active).unwrap();
