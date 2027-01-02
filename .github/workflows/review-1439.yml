@@ -1,0 +1,188 @@
+name: Review 1439 second look
+on:
+  push:
+    branches: [probe/review-1439-second]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  startup:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [alternating, refresh, first]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 32
+          ref: b81d8a610c31a0428759a7e5712ffc7a2e8a60ec
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - name: Fixtures
+        run: |
+          test "$(git rev-parse HEAD)" = 'b81d8a610c31a0428759a7e5712ffc7a2e8a60ec'
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          git diff --exit-code
+          cd rust
+          rustup toolchain install
+      - name: First look and its controls
+        if: matrix.kind == 'first'
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          git diff --exit-code
+          cd rust
+          cli() { cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- "$@" --test-threads=1 --nocapture; }
+          cli first_look::a_start_gives_up first_look::folders status_wait::remote::a_wake_that --include-ignored
+          git diff --exit-code
+          look=crates/squeal-cli/src/status_wait/look.rs
+          git show 792d97724e:rust/$look > "$look"
+          git diff --stat
+          if cli first_look::a_start_gives_up; then echo NO_RED; else echo EXPECT_RED; fi
+          git restore "$look"
+          sed -i 's/|| self.listed_moved()/|| false/' crates/squeal-engine/src/assembly/writer.rs
+          git diff --stat
+          if cli first_look::folders --ignored; then echo NO_FOLDER_RED; else echo EXPECT_FOLDER_RED; fi
+      - name: Old binary
+        if: matrix.kind == 'alternating'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/old" 792d97724e667801eadde74078552bab01eb7c9b
+          export CARGO_TARGET_DIR="$PWD/rust/target"
+          cd "$RUNNER_TEMP/old"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --exit-code
+          cd rust
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+          cp "$CARGO_TARGET_DIR/debug/squeal" "$RUNNER_TEMP/old-cli"
+      - name: Relay tests
+        if: matrix.kind != 'first'
+        run: |
+          cd rust
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+          git diff --exit-code
+          cd crates/squeal-cli
+          cat >> tests/status_wait/remote.rs <<'RUST'
+
+          #[test]
+          fn review_late() {
+              use super::relay::{Relay, Instead, REFRESH};
+              use std::thread::{sleep,spawn};
+              use squeal_daemon::socket::Refusal;
+              let scene=std::env::var("SCENE").unwrap();
+              let scene: &'static str=Box::leak(scene.into_boxed_str());
+              {
+                  let repo = Repo::new();
+                  if scene=="stale-fail" {
+                      fs::write(repo.root.join("x.test.mjs"),"import test from 'node:test';test('red',()=>{throw Error('red')});").unwrap();
+                      assert!(repo.cmd("git").args(["add","."]).status().unwrap().success());
+                      assert!(repo.cmd("git").args(["-c","user.name=T","-c","user.email=t@example.org","commit","-qm","pair"]).status().unwrap().success());
+                  }
+                  let r = dormant(repo, "remote");
+                  let db=rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+                  db.busy_timeout(Duration::from_secs(2)).unwrap();
+                  let now=Instant::now();
+                  let (key,msg):(String,String)=loop {
+                      if let Ok(row)=db.query_row("SELECT key,value FROM meta WHERE substr(key,1,15)='remote-summary:'",[],|row|Ok((row.get(0)?,row.get(1)?))){break row;}
+                      assert!(now.elapsed().as_secs()<8);sleep(Duration::from_millis(20));
+                  };
+                  assert!(msg.contains("dormant"));
+                  if scene!="ordinary" { db.execute("DELETE FROM meta WHERE key=?",[&key]).unwrap(); }
+                  if scene=="gone" { fs::write(r.home.join("gone"),"").unwrap(); }
+                  if scene=="hang" { fs::write(r.home.join("ssh"),"#!/bin/sh\necho called >> \"$HOME/ssh.log\"\nexec sleep 12\n").unwrap(); }
+                  let delayed = r.home.join("hold-ack-review");
+                  fs::write(&delayed,"").unwrap();
+                  let root=r.root.clone();
+                  let stale=(key.clone(),msg.clone());
+                  let relay=Relay::replying(&r,move |call,prev|{
+                      let n=prev.iter().filter(|x|x.tag==REFRESH).count();
+                      if scene=="pending" {
+                          if call.tag==15 && call.body.contains("\"wake\"") {sleep(Duration::from_millis(850));eprintln!("FORWARD after 850ms");}
+                          if n==1 && call.tag==REFRESH {sleep(Duration::from_millis(750));return Some(Instead::Refuse(Refusal::Busy));}
+                      }
+                      if scene.starts_with("stale") && n==2 && (call.tag==14 || call.tag==REFRESH) {
+                          let db=rusqlite::Connection::open(root.join(".git/squeal/store.sqlite")).unwrap();
+                          let path=root.join("../remember");
+                          if call.tag==14 && !path.exists() {
+                              let old:String=db.query_row("SELECT value FROM meta WHERE key=?",[&stale.0],|row|row.get(0)).unwrap();
+                              fs::write(&path,old).unwrap();
+                              db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",[&stale.0,&stale.1]).unwrap();
+                              eprintln!("DORMANT after refresh 2 at {:?}",call.at);
+                          } else if call.tag==REFRESH && path.exists() {
+                              let old=fs::read_to_string(path).unwrap();
+                              let seen:String=db.query_row("SELECT value FROM meta WHERE key=?",[&stale.0],|row|row.get(0)).unwrap();
+                              eprintln!("RESTORE at refresh 3 {:?} still dormant={}",call.at,seen.contains("dormant"));
+                              if seen==stale.1 {db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",[&stale.0,&old]).unwrap();}
+                          }
+                      }
+                      None
+                  });
+                  let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+                  let limit=if matches!(scene,"multi"|"ordinary"){5500}else{5200};
+                  cmd.env("XDG_RUNTIME_DIR",relay.runtime()).args(["status","--json",&format!("--wait={limit}")]);
+                  match scene {
+                      "pathless"=>(), "readme"=>{ cmd.args(["notes.md","README.md"]); }, "multi"=>{cmd.args(["y.test.mjs","x.test.mjs"]);}, _=>{cmd.arg("x.test.mjs");}
+                  }
+                  let start=Instant::now();
+                  let child=spawn(move||cmd.output().unwrap());
+                  if !matches!(scene,"no-note"|"ordinary") {
+                      sleep(Duration::from_millis(1100));
+                      db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",[&key,&msg]).unwrap();
+                  }
+                  let out=child.join().unwrap();let ms=start.elapsed().as_millis();
+                  let value=parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
+                  let calls=relay.calls();
+                  let wakes=calls.iter().filter(|c|c.tag==15 && c.body.contains("\"wake\"")).count();
+                  let refreshes=calls.iter().filter(|c|c.tag==REFRESH).count();
+                  for c in &calls {if c.tag==REFRESH || c.body.contains("\"wake\"") {println!("TIMELINE {scene} tag={} start={}ms ack={:?} written={} success={}",c.tag,c.at.as_millis(),c.took.map(|d|(d+c.at).as_millis()),c.written,c.success());}}
+                  let tags=calls.iter().map(|c|format!("{}@{}+{}",c.tag,c.at.as_millis(),c.took.map(|t|t.as_millis().to_string()).unwrap_or_default())).collect::<Vec<_>>().join(",");
+                  println!("SCENE {scene}: exit={:?} wall={ms}ms limit={limit} ssh={} wake={wakes} refresh={refreshes} calls={} result={} outcome={} files={} err={} tags={tags}",out.status.code(),asked(&r),calls.len(),value["wait"]["result"],value["wait"]["outcome"],value["selection"]["testFiles"].as_array().map_or(0,|f|f.len()),String::from_utf8_lossy(&out.stderr).trim());
+                  if let Some(error)=relay.failure(){println!("RELAY {scene}: {error}");}
+                  let follow=r.status(&["--wait=5000", "x.test.mjs"],if scene=="stale-fail"{1}else{0});
+                  println!("FOLLOW {scene} {}",follow["selection"]["result"]);
+                  drop(relay);
+              }
+          }
+          RUST
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path('tests/status_wait/relay/transport.rs')
+          a='    log.around(index, true);'
+          b='    if {let calls=log.calls.lock().unwrap();let c=&calls[index];c.tag==15 && c.body.contains("\\"wake\\"") && c.body.split(\'"\').any(|p|p.ends_with("/repo") && std::path::Path::new(p).join("../hold-ack-review").exists())} {\n              eprintln!("HOLD wake response 5000ms");std::thread::sleep(std::time::Duration::from_millis(5000));\n          }\n'
+          t=f.read_text().replace(a,b+a).replace('        if let Ok(Some(mut frame))', '        let mut wake=false;\n        if let Ok(Some(mut frame))').replace('            let answer = instead(index, log, asked);','            wake=frame[4]==15 && String::from_utf8_lossy(&frame).contains("wake");\n            let answer = instead(index, log, asked);').replace('        let _ = up.shutdown','        if wake {eprintln!("CLIENT EOF {:?}",started.elapsed());}\n        let _ = up.shutdown')
+          f.write_text(t)
+          PY
+          git diff --stat
+          cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run
+          testbin=$(find ../../target/debug/deps -name 'cli-*' -type f -executable | head -1)
+          if [ "${{ matrix.kind }}" = alternating ]; then
+            cp ../../target/debug/squeal "$RUNNER_TEMP/new-cli"
+            for ver in old new old new old new; do
+              echo "VERSION $ver"
+              cp --remove-destination "$RUNNER_TEMP/$ver-cli" ../../target/debug/squeal
+              SCENE=delay-ack "$testbin" review_late --nocapture --test-threads=1
+            done
+          else
+            for scene in stale stale-fail pending; do
+              SCENE="$scene" "$testbin" review_late --nocapture --test-threads=1
+            done
+            sed -i 's/if std::mem::take(\&mut wake_asked)/if false \&\& std::mem::take(\&mut wake_asked)/' src/status_wait/mod.rs
+            echo CONTROL_NO_EXTRA_REFRESH
+            SCENE=stale cargo test --locked --features squeal-daemon/dev-harness --test cli -- review_late --nocapture --test-threads=1
+          fi
