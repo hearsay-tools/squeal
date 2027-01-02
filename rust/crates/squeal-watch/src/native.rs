@@ -189,12 +189,15 @@ impl Watch {
     }
 
     /// The same for what git ignores or no longer ignores (032-1394). The live watch goes
-    /// on telling, by these rules from its next event on. So no folder may be there that
-    /// is left out no longer: what is in it has no watch.
+    /// on telling, by these rules from its next event on. What is there and is left out no
+    /// longer counts as one that came just now: git may name nothing in it yet. After an
+    /// error only another subscription will do.
     pub fn exclude(&mut self, path: &Path, excluded: bool) -> io::Result<()> {
         self.feed.spec.exclude(path, excluded)?;
         if !excluded && self.root.join(path).symlink_metadata().is_ok() {
-            // It came meanwhile, and its event was not for us then.
+            if let Some(native) = &mut self.native {
+                native.came(path, &mut self.feed)?;
+            }
             self.feed.hint(self.feed.now, path);
         }
         Ok(())

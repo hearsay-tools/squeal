@@ -1,11 +1,6 @@
 //! Watch updates take effect at stage, not writer ack. A discarded comparison
 //! can change the subscription, so never infer it from accepted listing rules.
-use super::inspect::NOFOLLOW;
 use super::*;
-use rustix::{
-    fs::{FileType, statat},
-    io::Errno,
-};
 use std::path::PathBuf;
 
 pub(super) struct Synced {
@@ -42,37 +37,16 @@ pub(crate) fn repeats(hints: &Hints, e: &io::Error) -> bool {
 impl Synced {
     /// 032-1394. What git ignores comes and goes in a folder that moves all the time.
     /// Another watch for each would end it each time, so the live one gets these rules.
-    /// False: only another will do. Git names nothing in a folder that is there and no
-    /// longer ignored before a file comes that it lists, and no watch is on it.
-    pub(super) fn follow(
-        &mut self,
-        watch: &mut Watch,
-        root: &Root,
-        now: &BTreeSet<PathBuf>,
-    ) -> io::Result<bool> {
+    /// False: it cannot take them.
+    pub(super) fn follow(&mut self, watch: &mut Watch, now: &BTreeSet<PathBuf>) -> bool {
         if self.excluded == *now {
-            return Ok(true);
+            return true;
         }
-        let left: Vec<_> = self.excluded.difference(now).collect();
-        let stays = |name: &PathBuf| {
-            let below = name.ancestors().skip(1).any(|dir| now.contains(dir));
-            let folder = || match statat(&root.fd, name, NOFOLLOW) {
-                Ok(stat) => FileType::from_raw_mode(stat.st_mode).is_dir(),
-                Err(e) => !matches!(e, Errno::NOENT | Errno::NOTDIR),
-            };
-            !below && folder()
-        };
-        if left.iter().any(|name| stays(name)) {
-            return Ok(false);
-        }
-        for name in now.difference(&self.excluded) {
-            watch.exclude(name, true)?;
-        }
-        for name in left {
-            watch.exclude(name, false)?;
-        }
+        let more = now.difference(&self.excluded).map(|name| (name, true));
+        let left = self.excluded.difference(now).map(|name| (name, false));
+        let done = (more.chain(left)).all(|(name, out)| watch.exclude(name, out).is_ok());
         self.excluded.clone_from(now);
-        Ok(true)
+        done
     }
     pub(super) fn new(
         listing: &Listing,

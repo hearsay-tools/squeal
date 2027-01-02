@@ -655,8 +655,7 @@ impl Listing {
         if let Some(told) = told {
             told.verify(watch)?;
         }
-        let follows = synced_still.map(|s| s.follow(watch, &root, excluded));
-        if !follows.transpose()?.unwrap_or(false) {
+        if !synced_still.is_some_and(|s| s.follow(watch, excluded)) {
             let spec = self.spec(ledger, excluded, &rules, &listed)?;
             *synced = Some(Synced::new(self, ledger, excluded, &rules, listed));
             watch.update(spec)?;

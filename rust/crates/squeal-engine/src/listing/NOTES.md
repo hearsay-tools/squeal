@@ -169,9 +169,10 @@
   changes the rules of the watch, and the whole look that must follow such a change
   finds what came before the watch told of it again.
   What git ignores there can change with each look, and the live watch gets those
-  rules (`Synced::follow`). Only for a folder that is there and no longer ignored is
-  another watch made. Git names nothing in it yet, so nobody else would tell of the
-  first file.
+  rules (`Synced::follow`). A folder that is there and no longer ignored counts as one
+  that came just now: git names nothing in it yet, so nobody else would tell of the
+  first file. Never a whole new watch for it: ignored folders that come and go all the
+  time would end the watch with each look.
   A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
   limit: 2,000,000 entries. The view keeps only identity, digests and the names
