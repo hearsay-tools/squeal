@@ -81,7 +81,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = [{"build": "clean", "seed": str(n)} for n in range(5, seeds + 5)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))
