@@ -16,6 +16,7 @@ fn a_wait_for_a_source_waits_for_a_test_that_came_back() {
     put("stays.test.mjs", &test(""));
     put("back.test.mjs", &test(""));
     let mut child = r.start();
+    r.run(&["run", "--all", "--wait"], 0);
     assert_eq!(files(&wait("20000", 0)), 2);
 
     fs::remove_file(r.root.join("back.test.mjs")).unwrap();
