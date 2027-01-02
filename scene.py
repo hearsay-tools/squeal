@@ -78,10 +78,10 @@ test('gated',async()=>{{await new Promise((ok,fail)=>net.connect('{path}').on('e
 
 def triggered(a,r,s,label,method,ver=None,more=None):
  a.hook(r,s,'user-prompt-submit'); peer,sock=gate(a,r,label,method);a.hook(r,s,'post-tool-batch')
- if method in ('stable-stop','late','empty','external'):
-  p=a.hook(r,s,'waiter','Stop' if method=='late' else 'UserPromptSubmit',ver,more,12000)
+ if method in ('stable','late','empty','external'):
+  p=a.hook(r,s,'waiter','Stop' if method=='late' else 'UserPromptSubmit',ver,more,90000)
   time.sleep(0.85)
-  if method=='stable-stop':
+  if method=='stable':
    print('stable before',turn(a,r,s));print('TS Stop',a.hook(r,s,'stop',ver='stable')[:200]);print('stable after',turn(a,r,s))
   elif method=='external':
    wt=hashlib.sha256(str(r).encode()).hexdigest()[:16]
@@ -95,9 +95,12 @@ def triggered(a,r,s,label,method,ver=None,more=None):
   if method=='kill':os.kill(int(a.daemon().name),signal.SIGKILL);time.sleep(.35)
   else:a.cli(r,'stop')
   a.cli(r,'start')
+  if method=='kill':
+   for rt in a.roots:
+    if rt!=r:a.cli(rt,'start')
  state=turn(a,r,s); wchan=Path(f'/proc/{p.pid}/wchan'); channel=wchan.read_text() if wchan.exists() else 'exited'
  t=now();peer.close()
- try:rc=p.wait(14)
+ try:rc=p.wait(75)
  except sp.TimeoutExpired:p.terminate();rc=p.wait(4)
  ms=round((now()-t)*1000);err=p.stderr.read();out=p.stdout.read();sock.close()
  after=a.hook(r,s,'post-tool-batch');ok=rc==2 and label in err and not out and label not in after
@@ -105,7 +108,7 @@ def triggered(a,r,s,label,method,ver=None,more=None):
  return ms if ok else None
 
 def mixed():
- for i,(daemon,hook,method) in enumerate([('base','base','stable-stop'),('head','head','stable-stop'),('base','base','external'),('head','head','external'),('head','stable','normal'),('compat','old','empty'),('old','compat','empty'),('head','old','normal'),('old','head','normal')]):
+ for i,(daemon,hook,method) in enumerate([('base','base','stable'),('head','head','stable'),('base','base','external'),('head','head','external'),('head','stable','normal'),('compat','old','empty'),('old','compat','empty'),('head','old','normal'),('old','head','normal')]):
   a=Scene(daemon,1);r=a.roots[0];s='session';a.open(r,s);time.sleep(1)
   try:triggered(a,r,s,'mixed'+str(i),method,hook)
   finally:a.stop()

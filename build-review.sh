@@ -1,4 +1,5 @@
 set -eu
+export SQUEAL_NODE="$(command -v node)"
 head=e413ca0cea025e5ce796c20fc7e78448d9292036
 base=f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed
 old=42c5c4bf2f27b14638229819ff1e3c0a6238b37d
@@ -14,4 +15,6 @@ build head "$head"
 if [[ $MODE == mixed ]]; then
  mkdir "$TMPDIR/stable";git archive "$stable" plugins/claude-code/dist |tar -C "$TMPDIR/stable" -xf -
  build base "$base"; build old "$old"; build compat "$head"
-elif [[ $MODE == pair* ]]; then build base "$base";fi
+elif [[ $MODE == pair* ]]; then build base "$base"
+ mkdir "$TMPDIR/stable";git archive "$stable" plugins/claude-code/dist |tar -C "$TMPDIR/stable" -xf -
+fi
