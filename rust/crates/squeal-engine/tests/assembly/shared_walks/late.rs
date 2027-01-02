@@ -128,6 +128,8 @@ fn what_the_runner_did_not_hear_of_is_asked_for_by_the_next_daemon() {
         if late.whole {
             t.write("src/more.ts", "export const more=1;");
         }
+        // A walk that is asked for beside the edit is not kept at all.
+        std::thread::sleep(Duration::from_millis(200));
         e.reconcile();
         until_in(30, || {
             pump(&mut e, 0);

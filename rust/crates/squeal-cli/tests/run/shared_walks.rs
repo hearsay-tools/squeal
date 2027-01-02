@@ -129,13 +129,11 @@ fn starts_again(config: &str) {
     assert_eq!(code, Some(0), "{text}");
     let squeal = r.root.join(".git/squeal");
     until(|| logs(&squeal).contains("of 4 marked as made here"));
-    for ask in [&run[..], &["status", "--wait", "60000", "t0.test.mjs"]] {
+    let one = ["run", "tests", "t0.test.mjs", "--wait", "60000"];
+    for ask in [&run[..], &one] {
         let (code, text) = cli(&r, &r.root, &["stop"]);
         assert_eq!(code, Some(0), "{text}");
         fs::write(r.root.join("node_modules/.pick"), "two").unwrap();
-        // A status starts none.
-        let (code, text) = cli(&r, &r.root, &["start"]);
-        assert_eq!(code, Some(0), "{text}");
         let (code, text) = cli(&r, &r.root, ask);
         assert_eq!(code, Some(1), "{ask:?}: {text} {}", logs(&squeal));
         fs::write(r.root.join("node_modules/.pick"), "one").unwrap();
