@@ -91,6 +91,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         preparing: false,
         known: false,
         differs: None,
+        told: None,
         tried: Default::default(),
         since: None,
         slow: None,

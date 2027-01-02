@@ -1,7 +1,10 @@
 //! 032-902: a tool call or a session start beside a daemon that hangs says so,
 //! once per consumer, and a later tool call that one answers again.
 use super::provider::Client;
-use squeal_daemon::{invocation::plan, waiter_lock};
+use squeal_daemon::{
+    invocation::plan,
+    waiter_lock::{self, Told},
+};
 use squeal_hooks::{Event, shell::Call};
 use squeal_json::JsString;
 
@@ -35,6 +38,7 @@ pub(super) fn news(client: &mut Client<'_>, call: &Call<'_>, answered: bool) -> 
     if !waiter_lock::tell_hung(&layout, &key, (hung.pid, hung.start)).ok()? {
         return None;
     }
+    client.told = Some((layout, key, Told::Hung));
     let line =
         format!("SQUEAL · Not validated: {hung}; no change has a result until it validates again.");
     Some(line.into())
