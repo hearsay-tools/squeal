@@ -1,0 +1,65 @@
+name: Review 1439 startup
+on:
+  push:
+    branches: [probe/review-1439-compare]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  startup:
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [0ea2f8a78161b7e0a99623c20820aba7a1e2ddde, 792d97724e667801eadde74078552bab01eb7c9b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.sha }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - name: Build
+        run: |
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          git diff --exit-code
+          cd rust
+          rustup toolchain install
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run
+      - name: Pinned
+        run: |
+          cd rust
+          t=$(find target/debug -name 'cli-*' -executable -type f | head -1)
+          "$t" --list | grep 'moved_node::the_same_program'
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          for i in $(seq 1 18); do
+            echo "ROUND $i"
+            taskset -c "$cpu" "$t" --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program || echo "problem $i"
+          done
+      - name: Groups
+        if: matrix.sha == '792d97724e667801eadde74078552bab01eb7c9b'
+        run: |
+          cd rust
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait::remote relay:: moved_node:: remote_walk:: --include-ignored --test-threads=3
+      - name: Checks
+        if: always() && matrix.sha == '792d97724e667801eadde74078552bab01eb7c9b'
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          git status --short
+          git diff --exit-code
