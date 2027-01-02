@@ -265,7 +265,23 @@ function install(settings) {
   };
 
   /** The call that a wrapper is about to record. */
-  const calls = { name: "import", kind: "m" };
+  const calls = {
+    called: "import",
+    kind: "m",
+    get name() {
+      return this.called_;
+    },
+    set name(value) {
+      this.called_ = value;
+      const owner = current();
+      if (owner !== last.owner) other = last;
+      last = { owner, at: now() };
+    },
+  };
+  let last = { owner: undefined, at: began };
+  let other = last;
+  const boundOf = (file) => (last.owner === file ? other.at : last.at);
+  calls.name = "import";
   const branched = new Set();
   const flush = () => {
     scheduled = false;
@@ -443,11 +459,12 @@ function install(settings) {
    * 032-1424. Does this name hold a millisecond of this run? Other digits can stand before it or
    * after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
    * process can have one by now: so it counts only for a folder that a `mkdir` of the test made new.
+   * A whole second can be a time rounded to a second, a minute or a day, which comes again.
    */
   const isTimed = (abs) => {
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time >= began && time <= now()) return true;
+        if (time > boundOf(current()) && time <= now() && time % 1000 !== 0) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
@@ -638,6 +655,8 @@ function install(settings) {
   globalThis[Symbol.for("squeal.observeReset")] = (nextOut, nextSkip) => {
     flush();
     began = now();
+    last = { owner: undefined, at: began };
+    other = last;
     seen.clear();
     branched.clear();
     if (typeof nextOut !== "string" || nextOut === "") return;

@@ -1,0 +1,56 @@
+name: Review 1424 scenes
+on:
+  push:
+    branches: [probe/review3-1424-last]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  scenes:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        which: [last, base]
+        part: [five, rest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        if: matrix.which != 'stable'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile
+      - name: The program
+        run: |
+          W=${{ matrix.which }}; T="$RUNNER_TEMP/r2"; mkdir -m 700 "$T"
+          { echo "TMPDIR=$T"; echo "NODEBIN=$(dirname "$(which node)")"; echo "ROOT=$PWD"; } >> "$GITHUB_ENV"
+          cp probe/scene.py "$T/scene.py"
+          mkdir "$T/extra"; (cd "$T/extra" && echo '{}' > package.json && npm install --ignore-scripts --no-audit --no-fund --before=2026-12-01 jest@30 jsdom happy-dom)
+          case $W in last) C=$(git rev-parse HEAD);; head) C=51d0110f659502dffa2e1fb17bcdbd52d8678cbb;; base) C=$(git rev-parse 0ea2f8a781);; stable) C=$(git rev-parse 'squeal--v0.1.812^{commit}');; esac
+          echo "$W is $C"; mkdir "$T/$W-src"; C=$(git rev-parse "$C^{commit}"); git archive "$C" | tar -x -C "$T/$W-src"
+          if [ $W != stable ]; then
+            git checkout -q "$C" -- rust plugins && (cd rust && rustup toolchain install && cargo build --locked -p squeal-cli) && cp rust/target/debug/squeal "$T/$W"
+          fi
+      - run: |
+          W=${{ matrix.which }}
+          [ $W = last ] && { X="q T-gain T-gaincov T-threadsgain T-make-prom T-deeprec T-edit T-minute T-stay T-tree2 T-stampown T-gsenv"; J="q j T-gain T-make-prom T-deeprec T-edit T-minute T-stay T-tree2"; }
+          if [ ${{ matrix.part }} = five ]; then python3 "$TMPDIR/scene.py" $W vitest p $X
+          else python3 "$TMPDIR/scene.py" $W jest p $J & python3 "$TMPDIR/scene.py" $W vitest4 p T-gain & wait; fi
+      - if: matrix.which == 'last'
+        run: node_modules/.bin/vitest run test/runners/observe/timed.test.ts test/runners/observe/unshown.test.ts
