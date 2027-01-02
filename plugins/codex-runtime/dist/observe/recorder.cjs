@@ -289,6 +289,8 @@ function install(settings) {
     let known = seen.get(file);
     if (known === undefined) {
       known = {
+        // Only what this very file named: another one, or Jest's `globalSetup`, can hand over an older stamp.
+        began: seen.size === 0 && globalThis[CURRENT_FILE] === undefined ? began : now(),
         f: new Set(),
         l: new Set(),
         r: new Set(),
@@ -444,14 +446,14 @@ function install(settings) {
    * after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
    * process can have one by now: so it counts only for a folder that a `mkdir` of the test made new.
    */
-  const isTimed = (abs) => {
+  const isTimed = (known, abs) => {
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time >= began && time <= now()) return true;
+        if (time % 1000 !== 0 && time >= known.began && time <= now()) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
-  const timedPart = (abs) => {
+  const timedPart = (known, abs) => {
     if (!calls.name?.startsWith("mkdir") || !/\d{13}/.test(abs)) return null;
     let first = null;
     try {
@@ -462,11 +464,11 @@ function install(settings) {
     } catch {
       return null;
     }
-    return first !== null && isTimed(first) ? first : null;
+    return first !== null && isTimed(known, first) ? first : null;
   };
   /** Does `abs` lie in a folder with a made-up name, and no link there leads out of it? */
   const isMine = (file, known, abs) => {
-    const random = randomPart(file, abs, root.length) ?? timedPart(abs);
+    const random = randomPart(file, abs, root.length) ?? timedPart(known, abs);
     if (random !== null) known.mine.add(random.toLowerCase());
     if (!isIn(known.mine, abs)) return false;
     if (!known.linked) return true;
@@ -904,7 +906,7 @@ function install(settings) {
       }
       if (!clean.includes(first)) return;
       knownOf(file).anew.add(first);
-      if (isTimed(first)) add(file, "n", first);
+      if (isTimed(knownOf(file), first)) add(file, "n", first);
     };
   };
 
