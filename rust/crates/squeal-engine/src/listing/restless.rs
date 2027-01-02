@@ -41,7 +41,7 @@ const LATER_MS: u64 = 500;
 const EAGER_MS: u64 = 60_000;
 /// The pause is no shorter than so many times the last look: a folder with 20,000
 /// names takes 8 ms.
-const SHARE: u64 = 20;
+const SHARE: u64 = 50;
 
 #[derive(Default)]
 pub(super) struct Restless(BTreeMap<Directory, Folder>);

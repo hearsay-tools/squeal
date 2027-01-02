@@ -806,7 +806,7 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   A look that took half a second is no time in which the folder stood still: its
   moment is the end of the look.
   `look_for_still_folders` reads each watched folder by itself, every 50 ms for a minute
-  after it began or somebody asked, then every 500 ms, and no more often than 20 times
+  after it began or somebody asked, then every 500 ms, and no more often than 50 times
   the time that it takes. Without such a folder there is no wake for it.
 - **A test that rests because of somebody else** (032-1394). A move during its own run
   counts as its own, and no event tells of a name that git ignores. So while it rests
