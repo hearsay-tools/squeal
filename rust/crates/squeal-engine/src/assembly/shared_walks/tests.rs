@@ -19,16 +19,17 @@ const SETTINGS: &str = r#"[{"alias":[["@","src"]]}]"#;
 fn walk(r: &Repo) -> Closure {
     let imports = PATHS.iter().map(|&path| {
         let bytes = std::fs::read(r.0.join(path)).unwrap();
-        let led: &[&str] = match path {
-            "a.test.ts" => &["src/a.ts"],
-            "src/a.ts" => &["packages/p/main.js"],
-            _ => &[],
+        let (led, later): (&[&str], &[&str]) = match path {
+            "a.test.ts" => (&["src/a.ts"], &[]),
+            "src/a.ts" => (&["packages/p/main.js"], &[]),
+            "packages/p/main.js" => (&[], &["packages/p/lib/x.js"]),
+            _ => (&[], &[]),
         };
         Arc::new(FileImports {
             path: path.into(),
             sha1: squeal_keys::digest::sha1_hex(&[&bytes]),
             static_paths: led.iter().map(|&p| p.into()).collect(),
-            dynamic: vec!["packages/p/lib/x.js".into()],
+            dynamic: later.iter().map(|&p| p.into()).collect(),
         })
     });
     Closure {
@@ -375,7 +376,7 @@ fn a_walk_is_the_same_only_with_every_item() {
             module(c).static_paths.reverse()
         }),
         ("what a module imports later", |c| {
-            module(c).dynamic[0] = "new".into();
+            module(c).dynamic.push("new".into());
         }),
         ("no packages", |c| c.packages = None),
         ("a package more", |c| {

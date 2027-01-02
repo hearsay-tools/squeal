@@ -124,7 +124,7 @@ impl Project {
             said: texts(said.into_iter().chain(lists.map(String::as_str))),
             files: r.files.clone(),
             aliases: Arc::new(Aliases::of(&walks.settings)),
-            doubted: aliases::is_doubted(&walks.settings),
+            doubted: aliases::is_doubted(&walks.settings) || !print::is_plain(&walks.settings),
             walks,
         })
     }
@@ -210,10 +210,10 @@ fn take(
                 && here.print == print
             {
                 stands.insert(walk.test_file.clone());
-                let mark = |m: &mut Marks<'_>| m.mark(scope, &print, &walk);
-                if here.sure
+                let mark = |m: &mut Marks<'_>, proof| m.mark(scope, proof, &walk);
+                if let Some(proof) = here.proof
                     && !known.is_empty()
-                    && let Some(mark) = marks.as_mut().and_then(mark)
+                    && let Some(mark) = marks.as_mut().and_then(|m| mark(m, &proof.digest))
                     && known.contains(&mark)
                 {
                     taken.own.insert(walk.test_file.clone());
@@ -230,11 +230,10 @@ fn take(
 struct Keep {
     /// Another worktree may take these over. It makes its own afterwards.
     rows: Vec<(WalkScope, WalkPrint, Closure)>,
-    /// Of each: the runner that made it saw what the print and the scope say, so
-    /// the walk needs no second look. Nothing that led it is newer than that
-    /// runner, the scope is the one that it started with, and the print has every
-    /// path that its sources name.
-    sure: Vec<bool>,
+    /// Of each, what its mark rests on. Only if the runner that made it saw all
+    /// that this and the scope say, so that the walk needs no second look: nothing
+    /// of it is newer than that runner, which started with this scope.
+    proofs: Vec<Option<Digest>>,
 }
 
 /// What each runner started with, by when it started: the first reading since.
@@ -266,7 +265,7 @@ fn keepable(
         let Ok(Printed {
             print,
             changed,
-            sure,
+            proof,
         }) = print
         else {
             continue;
@@ -275,9 +274,10 @@ fn keepable(
         if changed < asked.at && (walk.imports.iter().flatten()).all(|i| tree.has(&i.path, &i.sha1))
         {
             let same = |f: &Seen| f.scopes.get(name) == Some(scope) && f.here == *here;
-            let old = sure && changed.max(tree.newest) < asked.runner;
-            keep.sure
-                .push(old && first.get(&asked.runner).is_some_and(same));
+            let proof = proof
+                .filter(|proof| proof.changed.max(tree.newest) < asked.runner)
+                .filter(|_| first.get(&asked.runner).is_some_and(same));
+            keep.proofs.push(proof.map(|proof| proof.digest));
             keep.rows.push((*scope, print, walk));
         }
     }
@@ -291,8 +291,8 @@ fn marked(before: &Seen, now: &Seen, keep: &Keep) -> Vec<WalkMark> {
         return vec![];
     };
     let mut marks = Marks::of(here);
-    let sure = keep.rows.iter().zip(&keep.sure).filter(|(_, sure)| **sure);
-    sure.filter_map(|((scope, print, walk), _)| marks.mark(scope, print, walk))
+    let rows = keep.rows.iter().zip(&keep.proofs);
+    rows.filter_map(|((scope, _, walk), proof)| marks.mark(scope, proof.as_ref()?, walk))
         .collect()
 }
 
@@ -308,14 +308,11 @@ fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<Print
         return Err(print::Undecided);
     }
     let paths = walk.paths.iter().map(|p| &**p);
-    let modules = walk.imports.iter().flatten().map(|i| &*i.path);
     let rules = Rules {
-        project: &p.name,
-        folder: &p.folder,
-        aliases: &p.aliases,
         targets: &p.walks.targets,
+        doubted: p.doubted,
     };
-    tree.print(paths, packages, modules, &rules)
+    tree.print(paths, packages, walk.imports.iter().flatten(), &rules)
 }
 
 /// It has an import of a path where nothing is.
@@ -664,7 +661,7 @@ impl WorktreeEngine {
             };
             let mut keep = keepable(&mut tree, (&before, &now), &first, &projects, own);
             let marks = marked(&before, &now, &keep);
-            let late = keep.sure.iter().filter(|sure| !**sure).count();
+            let late = keep.proofs.iter().filter(|p| p.is_none()).count();
             let log = |said: String| (on.log)(&format!("walks of test files: {said}"));
             if new > 0 {
                 let rows = &mut keep.rows;
@@ -678,7 +675,7 @@ impl WorktreeEngine {
             log(match on.store.mark(&on.root, &marks) {
                 Ok(()) if late == 0 => format!("{} of {all} marked as made here", marks.len()),
                 Ok(()) => format!(
-                    "{} of {all} marked as made here, {late} not: a change since the runner started",
+                    "{} of {all} marked as made here, {late} not: an import of another kind, or a change since",
                     marks.len()
                 ),
                 Err(e) => format!("not marked as made here: {e}"),

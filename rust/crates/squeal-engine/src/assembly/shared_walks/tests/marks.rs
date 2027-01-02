@@ -207,7 +207,11 @@ fn a_list_that_was_changed_in_the_store_is_confirmed() {
             module(c).sha1 = "0".repeat(40);
         }),
         ("an import less", |c| module(c).static_paths.clear()),
-        ("a later import less", |c| module(c).dynamic.clear()),
+        ("a later import less", |c| {
+            for module in c.imports.as_mut().unwrap() {
+                Arc::get_mut(module).unwrap().dynamic.clear();
+            }
+        }),
         ("another kind of package", |c| {
             packages(c).imports[0].manifest = true;
         }),

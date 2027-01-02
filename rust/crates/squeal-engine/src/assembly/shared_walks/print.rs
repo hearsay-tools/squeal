@@ -10,26 +10,28 @@
 //! - the bytes of `package.json`, `tsconfig.json` and `jsconfig.json`, and
 //!   whatever a target of the manifest names;
 //! - the names in `node_modules`, and where its links lead;
-//! - near names of each path that a module of the walk names in its text, and not
-//!   only of the one that it led to (`print/named.rs`);
+//! - where each import is of a kind that a mark can rest on, every place that one
+//!   is looked for in (`print/named.rs`);
 //! - for each package that it imports, whether it is there. A name that led
 //!   nowhere, and is a package here, makes the walk another one.
 //!
 //! For the whole worktree: its links, its tsconfigs with what they extend and
 //! refer to, and the files of the public folder. Random projects with one random
 //! change each gave 958,418 comparisons without a wrong one (run 52245756022).
-use super::aliases::Aliases;
 use squeal_json::Value;
 use squeal_keys::digest::sha256;
+use squeal_wire::runner::FileImports;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
 };
 
 mod named;
+pub(super) use named::is_plain;
 
 pub(super) type Digest = [u8; 32];
 
@@ -177,34 +179,42 @@ enum Ask {
     Bytes(String),
     /// Whether this folder finds a package of this name.
     Package(String, String),
+    /// Where this folder finds that package, and its manifest.
+    Place(String, String),
 }
 
 /// What is the same for all walks of a project.
 pub(super) struct Rules<'a> {
-    pub project: &'a str,
-    /// Its root.
-    pub folder: &'a str,
-    pub aliases: &'a Aliases,
-    /// What these name.
+    /// What its aliases name.
     pub targets: &'a [String],
+    /// No walk of it gets a mark.
+    pub doubted: bool,
 }
 
 pub(super) struct Printed {
     pub print: Digest,
     /// When the newest of what it was made from last changed.
     pub changed: i128,
-    /// It has every path that an import of the walk names. Otherwise a file can
-    /// come that takes one over, and the print stays.
-    pub sure: bool,
+    /// None: the walk has an import that is not known to the end (`named.rs`). A
+    /// file can come that takes it over, and the print stays.
+    pub proof: Option<Proof>,
+}
+
+/// What a mark rests on: all of the print, and every place that an import of the
+/// walk is looked for in.
+#[derive(Clone, Copy)]
+pub(super) struct Proof {
+    pub digest: Digest,
+    /// As that of the print.
+    pub changed: i128,
 }
 
 /// Of the answers so far.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Total {
     sum: Sum,
     count: u64,
     changed: i128,
-    unsure: bool,
 }
 
 struct Answer {
@@ -234,12 +244,11 @@ pub(super) struct Tree {
     /// By path, of what `Ask::Bytes` read.
     sha1s: HashMap<String, String>,
     /// From the same bytes: what each module names. None: this cannot tell.
-    imports: HashMap<String, Option<Vec<String>>>,
-    /// By project and module: the questions for whatever these can mean.
-    named: HashMap<String, HashMap<String, Asks>>,
-    manifests: HashMap<String, Option<Rc<Value>>>,
-    /// From this folder, the folder of the package of this name.
-    members: HashMap<(String, String), Option<String>>,
+    imports: HashMap<String, Option<Vec<named::Import>>>,
+    /// The questions for these. The copy keeps the address its own.
+    named: HashMap<*const FileImports, (Arc<FileImports>, Asks)>,
+    /// By folder: the name of the package that it is in.
+    own_names: HashMap<String, Decided<Option<String>>>,
     /// The links of the worktree outside of `node_modules`.
     links: Vec<String>,
 }
@@ -317,8 +326,7 @@ impl Tree {
             sha1s: HashMap::new(),
             imports: HashMap::new(),
             named: HashMap::new(),
-            manifests: HashMap::new(),
-            members: HashMap::new(),
+            own_names: HashMap::new(),
             links: Vec::new(),
         })
     }
@@ -570,6 +578,7 @@ impl Tree {
             Ask::Near(path) => self.near(path),
             Ask::Folder(dir) => self.folder(dir),
             Ask::Package(dir, name) => self.found(dir, name),
+            Ask::Place(dir, name) => self.place(dir, name),
         }
     }
 
@@ -658,9 +667,6 @@ impl Tree {
             if name == "package.json" {
                 for target in targets(&String::from_utf8_lossy(&bytes))? {
                     if let Some(to) = joined(dir, &target) {
-                        if let Ok(Some(real)) = self.real(&to) {
-                            next.push(self.id(Ask::Near(real)));
-                        }
                         next.push(self.id(Ask::Near(to)));
                     }
                 }
@@ -718,8 +724,8 @@ impl Tree {
     pub fn print<'a>(
         &mut self,
         paths: impl IntoIterator<Item = &'a str>,
-        packages: impl IntoIterator<Item = (&'a str, &'a str)>,
-        modules: impl IntoIterator<Item = &'a str>,
+        packages: impl Iterator<Item = (&'a str, &'a str)> + Clone,
+        modules: impl IntoIterator<Item = &'a Arc<FileImports>>,
         rules: &Rules<'_>,
     ) -> Decided<Printed> {
         self.round += 1;
@@ -731,33 +737,46 @@ impl Tree {
             open.push(self.id(Ask::Bytes(path.to_owned())));
             open.push(self.id(Ask::Near(path.to_owned())));
         }
-        for (from, name) in packages {
+        for (from, name) in packages.clone() {
             open.push(self.id(Ask::Package(from.to_owned(), name.to_owned())));
         }
         let mut total = Total::default();
         while let Some(id) = open.pop() {
             self.add(id, &mut total, &mut open)?;
         }
-        // What these lead to is no part of the walk. Where it cannot be compared,
-        // the walk can still be taken over, as it is made here again afterwards.
+        let (print, changed) = (total.sum.close(total.count), total.changed);
+        let proof = match rules.doubted {
+            true => None,
+            false => self.proof(packages, modules, total).ok(),
+        };
+        Ok(Printed {
+            print,
+            changed,
+            proof,
+        })
+    }
+
+    /// What a mark needs beside the print, whose parts are in `total`.
+    fn proof<'a>(
+        &mut self,
+        packages: impl Iterator<Item = (&'a str, &'a str)>,
+        modules: impl IntoIterator<Item = &'a Arc<FileImports>>,
+        mut total: Total,
+    ) -> Decided<Proof> {
+        let mut open = vec![];
         for module in modules {
-            match self.named(rules, module) {
-                Ok(asks) => open.extend(&*asks),
-                Err(Undecided) => total.unsure = true,
-            }
+            open.extend(&*self.named(module)?);
+        }
+        // Also those that no text has, such as the one that JSX needs.
+        for (from, name) in packages {
+            open.push(self.id(Ask::Place(from.to_owned(), name.to_owned())));
         }
         while let Some(id) = open.pop() {
-            if self.add(id, &mut total, &mut open).is_err() {
-                let ask = format!("{:?}", self.asks[id as usize]);
-                total.sum.add(&texts(["not sure", &ask]));
-                total.count += 1;
-                total.unsure = true;
-            }
+            self.add(id, &mut total, &mut open)?;
         }
-        Ok(Printed {
-            print: total.sum.close(total.count),
+        Ok(Proof {
+            digest: total.sum.close(total.count),
             changed: total.changed,
-            sure: !total.unsure,
         })
     }
 

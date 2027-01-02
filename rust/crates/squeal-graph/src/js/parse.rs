@@ -28,6 +28,9 @@ pub struct ParsedModule {
     pub unnamed: bool,
     /// The parser gave it up, so what it names is a guess.
     pub broken: bool,
+    /// An `import()` of more than a text, but it begins with one. Vite can make a
+    /// list of files of it.
+    pub begun: bool,
 }
 
 fn position(source: &str, at: usize) -> String {
@@ -105,13 +108,12 @@ fn esm(source: &str, name: &str) -> ParsedModule {
     }
     for call in &parsed.module_record.dynamic_imports {
         let start = call.span.start;
-        if let Some(spec) = literal(
-            call.module_request.source_text(source),
-            ty,
-            SpecifierKind::Dynamic,
-        ) {
+        let argument = call.module_request.source_text(source);
+        if let Some(spec) = literal(argument, ty, SpecifierKind::Dynamic) {
             imports.push((start, spec));
         } else {
+            let first = argument.trim_start_matches(['(', ' ', '\n', '\r', '\t']);
+            result.begun |= first.starts_with(['"', '\'', '`', '/']);
             result.computed("import", source, name, start as usize);
         }
     }

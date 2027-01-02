@@ -7,15 +7,16 @@
 //! - the worktree: its path, its folder and its `.git`. One that was removed and
 //!   made again at the same path is another one;
 //! - Node, and the packages that the manifests name, by the manifest of each;
-//! - the `WalkScope` and the `WalkPrint`, as read here now: the settings, the
+//! - the `WalkScope` and the `Proof`, as read here now: the settings, the
 //!   lockfile, the linked packages, the version of Squeal, and each file;
 //! - the list itself, as it was taken over now.
 //!
 //! What cannot be read gives no mark. Nor does a project whose own plugin can
-//! lead an import by something that none of these tells (`Project::doubted`), nor a
-//! list whose sources do not tell what they name (`Printed::sure`).
+//! lead an import by something that none of these tells, one with an alias or other
+//! settings of its own (`Project::doubted`), or a list with an import that is none of
+//! the few kinds known to the end (`Printed::proof`).
 use super::{
-    Project, WalkPrint, WalkScope,
+    Project, WalkScope,
     print::{Digest, there},
     texts,
 };
@@ -35,11 +36,9 @@ pub type WalkMark = [u8; 32];
 /// Another one whenever a mark is made of something else.
 const FORMAT: &[u8] = b"squeal walk made here 1\n";
 
-/// No mark is made or believed. An import can lead elsewhere by a file that the
-/// print does not name: `../rates` led to what `rates/package.json` names, and a new
-/// `rates.mjs` wins. Only the runner, asked again after each start, finds that.
-/// The unit tests still hold what a mark rests on.
-const BELIEVED: bool = cfg!(test);
+/// The one switch for all marks. Without them each start asks the runner for every
+/// list again.
+const BELIEVED: bool = true;
 
 /// What the marks of a worktree have in common.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,15 +76,10 @@ impl<'a> Marks<'a> {
         }
     }
 
-    pub fn mark(
-        &mut self,
-        scope: &WalkScope,
-        print: &WalkPrint,
-        walk: &Closure,
-    ) -> Option<WalkMark> {
+    pub fn mark(&mut self, scope: &WalkScope, proof: &Digest, walk: &Closure) -> Option<WalkMark> {
         let packages = self.here.packages.get(&walk.test_file.project)?;
         let list = self.list(walk)?;
-        let parts: [&[u8]; 6] = [FORMAT, &self.here.worktree, packages, scope, print, &list];
+        let parts: [&[u8]; 6] = [FORMAT, &self.here.worktree, packages, scope, proof, &list];
         Some(sha256(&parts))
     }
 

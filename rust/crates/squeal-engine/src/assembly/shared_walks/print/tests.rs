@@ -31,10 +31,13 @@ impl Repo {
         let repo = Self::empty(name);
         for (path, text) in [
             ("a.test.ts", "import './src/a';"),
-            ("src/a.ts", "import 'p';"),
+            (
+                "src/a.ts",
+                "import '../packages/p/main.js'; import 'installed';",
+            ),
             ("src/index.ts", ""),
             ("src/late.js.jsx", ""),
-            ("packages/p/main.js", ""),
+            ("packages/p/main.js", "import('./lib/x.js');"),
             ("packages/p/lib/x.js", ""),
             (
                 "packages/p/package.json",
@@ -46,6 +49,7 @@ impl Repo {
             ("package.json", r#"{"type":"module"}"#),
             ("node_modules/.pnpm/lock.yaml", "lockfileVersion: '9.0'\n"),
             ("node_modules/installed/index.js", ""),
+            ("node_modules/installed/package.json", "{}"),
             ("conf/base.json", "{}"),
             (
                 "conf/tsconfig.json",
@@ -91,8 +95,7 @@ impl Repo {
             ("served".into(), tree.served("public")?),
             ("files".into(), tree.files(&[".env".into()])?),
         ]);
-        let all = print(&mut tree, PATHS)?;
-        parts.insert("print".into(), all.print);
+        parts.insert("print".into(), print(&mut tree)?.print);
         for (at, ask) in tree.asks.iter().enumerate() {
             if let Some(Ok(answer)) = &tree.answers[at] {
                 parts.insert(format!("{ask:?}"), answer.digest);
@@ -102,16 +105,13 @@ impl Repo {
     }
 }
 
-/// With an alias, and each path as a module that was read.
-fn print<const N: usize>(tree: &mut Tree, paths: [&str; N]) -> Decided<Printed> {
-    let aliases = Aliases::of(r#"[{"alias":[["@","alias"]]}]"#);
+/// Without what a mark needs beside it.
+fn print(tree: &mut Tree) -> Decided<Printed> {
     let rules = Rules {
-        project: "app",
-        folder: "",
-        aliases: &aliases,
         targets: &["alias".into()],
+        doubted: true,
     };
-    tree.print(paths, [], paths, &rules)
+    tree.print(PATHS, [].into_iter(), &[], &rules)
 }
 
 type Change = (&'static str, fn(&Repo), &'static [&'static str]);
@@ -126,7 +126,7 @@ const CHANGES: &[Change] = &[
     (
         "another ending for the same name",
         |r| r.write("src/a.js", ""),
-        &["Near(\"src/a\")", "Near(\"src/a.ts\")", "print"],
+        &["Near(\"src/a.ts\")", "print"],
     ),
     (
         "the source of a script that another ending had answered for",
@@ -136,12 +136,12 @@ const CHANGES: &[Change] = &[
     (
         "a folder with the name of a file",
         |r| r.write("src/a/x.ts", ""),
-        &["Near(\"src/a\")", "Near(\"src/a.ts\")", "print"],
+        &["Near(\"src/a.ts\")", "print"],
     ),
     (
         "the same name in other letters",
         |r| r.write("src/A.ts", ""),
-        &["Near(\"src/a\")", "Near(\"src/a.ts\")", "print"],
+        &["Near(\"src/a.ts\")", "print"],
     ),
     (
         "another index of a folder that an alias names",
@@ -271,7 +271,7 @@ fn each_change_is_newer_than_the_print_before_it() {
     let print = |r: &Repo| {
         let mut tree = Tree::new(&r.0).unwrap();
         tree.whole().unwrap();
-        super::tests::print(&mut tree, PATHS).unwrap().changed
+        super::tests::print(&mut tree).unwrap().changed
     };
     for (n, (what, change, seen)) in CHANGES.iter().enumerate() {
         if !seen.contains(&"print") {

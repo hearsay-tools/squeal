@@ -16,8 +16,6 @@ use std::{
 
 #[path = "shared_walks/late.rs"]
 mod late;
-/// They want a mark, and none is made (`BELIEVED`, 032-1413).
-#[cfg(any())]
 #[path = "shared_walks/marks.rs"]
 mod marks;
 #[path = "pnpm.rs"]

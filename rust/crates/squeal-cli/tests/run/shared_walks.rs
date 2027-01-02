@@ -63,8 +63,7 @@ fn a_run_of_one_file_is_answered_by_the_walk_of_this_worktree() {
 }
 
 /// The daemon that starts next has the walks of each worktree that asks, and
-/// makes none of them again (032-1413). Not now: no mark is believed.
-#[cfg(any())]
+/// makes none of them again (032-1413).
 #[test]
 #[ignore = "requires pnpm install"]
 fn the_next_daemon_confirms_no_walk_again() {
