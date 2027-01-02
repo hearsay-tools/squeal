@@ -12,7 +12,7 @@ const FAR: u64 = 60_000;
 
 /// `t05.test.mjs` is the source's own test, three more import the source
 /// themselves, and four others through `via.mjs`. A first part has room for four.
-fn near_and_far(name: &str) -> Day {
+fn near_and_far(name: &str, takes: fn(usize) -> u64) -> Day {
     let (t, seed) = stopped(&format!("steady-{name}"), 0);
     let config = t.0.join("repo/squeal.config.json");
     let text = fs::read_to_string(&config).unwrap();
@@ -26,7 +26,10 @@ fn near_and_far(name: &str) -> Day {
     for n in 6..10 {
         t.write(&test(n), &held(n, "via"));
     }
-    Day::begin(t, seed, |n| if n > 5 { FAR } else { 300 })
+    Day::begin(t, seed, takes)
+}
+fn quick_ones(n: usize) -> u64 {
+    if n > 5 { FAR } else { 300 }
 }
 
 /// The source and its own test by turns, as an agent works, and no list of all
@@ -36,7 +39,7 @@ fn near_and_far(name: &str) -> Day {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn the_near_tests_run_again_after_each_edit_of_their_source() {
-    let mut day = near_and_far("near");
+    let mut day = near_and_far("near", quick_ones);
     for edit in 1..=5 {
         day.source(1 + edit);
         let limit = day.now + FAR / 2;
@@ -54,7 +57,7 @@ fn the_near_tests_run_again_after_each_edit_of_their_source() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_near_test_that_is_gone_or_reads_the_source_no_more_does_not_run() {
-    let mut day = near_and_far("gone");
+    let mut day = near_and_far("gone", quick_ones);
     let limit = day.now + FAR / 2;
     day.source(2);
     day.until_or(limit, |day| day.of(2).len() == 1);
@@ -74,5 +77,25 @@ fn a_near_test_that_is_gone_or_reads_the_source_no_more_does_not_run() {
     let part = |l: &(bool, Vec<String>)| l.0 && !l.1.contains(&test(1));
     assert!(after.iter().all(part), "{after:?}");
     assert_eq!([1, 2].map(|n| day.runs(n)), [1, 2]);
+    day.end();
+}
+
+/// The own test is a slow one and was edited too, so it runs alone and first.
+/// Meanwhile something has to be listed again. The next tests were listed then,
+/// and those that waited had lost their place.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn near_tests_that_wait_for_the_own_test_keep_their_turn() {
+    let mut day = near_and_far("turn", |n| if n > 4 { FAR } else { 300 });
+    day.edit("t05.test.mjs");
+    day.source(2);
+    let limit = day.now + 3 * FAR;
+    day.until_or(limit, |day| day.runs(5) == 1);
+    assert_eq!([0, 1, 2].map(|n| day.runs(n)), [0; 3], "{:?}", day.lists);
+    day.t.write("unread.mjs", "");
+    day.e.reconcile();
+    day.until_or(limit, |day| (0..3).all(|n| day.of(n).len() == 1));
+    assert!(day.lists.iter().all(|l| l.0), "{:?}", day.lists);
+    assert_eq!([6, 7, 8, 9].map(|n| day.runs(n)), [0; 4], "{:?}", day.lists);
     day.end();
 }
