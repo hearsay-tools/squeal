@@ -32,13 +32,14 @@ impl Machine {
     pub fn start(&self, repo: &Repo, root: &Path, name: &str) -> Journal {
         let here = repo.root.parent().unwrap();
         self.reachable(repo, here);
-        let reg = repo.registration_with(root, name, |vars| {
+        let mut reg = repo.registration_with(root, name, |vars| {
             let mut path = here.as_os_str().to_owned();
             path.push(":");
             path.push(&vars["PATH".as_ref() as &std::ffi::OsStr]);
             vars.insert("PATH".into(), path);
             vars.insert("XDG_RUNTIME_DIR".into(), here.into());
         });
+        super::first::short(&mut reg);
         let mut j = Journal::start(&repo.scratch, &repo.writer, reg, 0, 100).unwrap();
         j.engine_mut()
             .configure_remote(|o| o.log = Arc::new(|line| eprintln!("machine: {line}")))
