@@ -89,6 +89,7 @@ export function build(records, jobs) {
   const missing = [];
   const waits = unnamed(records, jobs);
   const wrong = { stable: [], beta: [], control: [] };
+  const commits = [...new Set([...records.values()].map((r) => r.commit).filter(Boolean))];
   for (const { lane, pairs } of jobs) {
     const runs = [];
     for (let pair = 1; pair <= pairs; pair++) {
@@ -121,7 +122,7 @@ export function build(records, jobs) {
   rows.sort(
     (a, b) => (b.ratio ?? Number.POSITIVE_INFINITY) - (a.ratio ?? Number.POSITIVE_INFINITY),
   );
-  return { rows, missing, wrong, waits };
+  return { rows, missing, wrong, waits, commits };
 }
 
 function line(r) {
@@ -149,7 +150,7 @@ const WAITS_HEAD = [
   "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
 ];
 
-export function render({ rows, missing, wrong, waits = [] }, run) {
+export function render({ rows, missing, wrong, waits = [], commits = [] }, run) {
   const list = (title, items) =>
     items.length ? ["", `**${title}**`, "", ...items.map((i) => `- ${i}`)] : [];
   const above = rows.filter((r) => r.mark === "**ABOVE**").length;
@@ -161,6 +162,12 @@ export function render({ rows, missing, wrong, waits = [] }, run) {
     ...list("Wrong, missing or untold in the beta", wrong.beta),
     ...list("The same in stable", [...wrong.stable, ...wrong.control]),
     "",
+    ...(commits.length
+      ? [
+          `\`used\` is Squeal's own repository at ${commits.join(" and ")}, with its CI results.`,
+          "",
+        ]
+      : []),
     "Seconds where the cell names no other unit. The last but one column is how far stable is from itself in a pair.",
     "",
     "| Runner | Cell | Stable | Beta | Difference | Ratio | In the pairs | Stable against stable | |",

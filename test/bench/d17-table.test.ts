@@ -85,7 +85,7 @@ test("a wrong result stands above the table", () => {
   expect(text.indexOf("edit 5: exit 0")).toBeLessThan(text.indexOf("| Runner |"));
 });
 
-test("the run file chooses lanes, files and pairs, and never more pairs than a job takes", () => {
+test("the run file chooses lanes, files and pairs, and the whole table takes one pair of the long-used store", () => {
   expect(jobsOf({}).map((j: { lane: string; pairs: number }) => [j.lane, j.pairs])).toEqual([
     ["vitest-5", 3],
     ["beside", 3],
@@ -101,10 +101,28 @@ test("the run file chooses lanes, files and pairs, and never more pairs than a j
     ["docker-node-test", 3],
     ["docker-pytest", 3],
   ]);
+  expect(jobsOf({ lanes: "used", results: "1c40" })).toEqual([
+    { lane: "used", files: 2950, pairs: 3, results: "1c40" },
+  ]);
   expect(jobsOf({ lanes: "vitest-3,jest", files: 60, pairs: 1 })).toEqual([
     { lane: "vitest-3", files: 60, pairs: 1 },
     { lane: "jest", files: 60, pairs: 1 },
   ]);
+});
+
+test("the table names the commit whose CI results the long-used store took", () => {
+  const used = [{ lane: "used", files: 2950, pairs: 1 }];
+  const records = new Map(
+    ["stable", "control", "beta"].map((arm) => [
+      `used-${arm}-1`,
+      record(1, { commit: "0c96c4c0" }),
+    ]),
+  );
+  const run = { beta: "b", stable: "s" };
+  expect(render(build(records, used), run)).toContain(
+    "repository at 0c96c4c0, with its CI results",
+  );
+  expect(render(build(new Map(), used), run)).not.toContain("with its CI results");
 });
 
 test("the meter reads a process by its whole time and its anonymous memory", () => {
