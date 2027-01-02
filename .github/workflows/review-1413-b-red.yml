@@ -1,0 +1,42 @@
+name: Review 1413 b red
+on:
+  push:
+    branches: ["probe/review-1413-b-red"]
+permissions:
+  contents: read
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  red:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        m: [none, plugin-sure, plugin-unasked, replaced, one-differs, packages, worktree, edit-unasked, awaited-unasked, run-unasked]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: cp .github/probe/mutate.py $RUNNER_TEMP/ && git checkout -q --detach 66e9ca106247819fbf23cfe2ca70c4c4bd0fdfa7 && python3 $RUNNER_TEMP/mutate.py ${{ matrix.m }} && git diff --stat
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && (cd rust && rustup toolchain install)
+      - name: The tests
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
+          set +e
+          cargo test --locked -p squeal-engine --lib --test assembly -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/a; a=${PIPESTATUS[0]}
+          cargo test --locked -p squeal-cli --test run -- --include-ignored --test-threads=3 shared_walks 2>&1 | tee $RUNNER_TEMP/b; b=${PIPESTATUS[0]}
+          cargo test --locked -p squeal-daemon --lib -- --test-threads=3 walks packed 2>&1 | tee $RUNNER_TEMP/c; c=${PIPESTATUS[0]}
+          echo "SUMMARY ${{ matrix.m }} engine=$a cli=$b daemon=$c"; grep -hE "^test .*FAILED|^test result|^error" $RUNNER_TEMP/{a,b,c} | sed 's/^/SUMMARY /'
