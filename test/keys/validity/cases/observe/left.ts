@@ -67,9 +67,9 @@ export const LEFT_FOLDERS: readonly Case[] = [
         'fs.cpSync("made", temp + "/m", { recursive: true });',
         "const all = { recursive: true, dereference: true };",
         'fs.mkdirSync("made/in"); fs.symlinkSync("..", "made/in/up"); try { fs.cpSync("made/in", "made/in/i", all); } catch {}',
-        'fs.chmodSync("made", 0o300); try { fs.cpSync("made", temp + "/o", all); } catch {}',
-        'fs.chmodSync("made", 0o700); fs.rmSync("made", { recursive: true });',
-        'process.stdout.write(temp + "\\n");',
+        'process.stdout.write(temp + "\\n"); fs.chmodSync("made", 0o300);',
+        // Not `cpSync`, which ends the process of Node 22 there.
+        'fs.cp("made", temp + "/o", all, () => { fs.chmodSync("made", 0o700); fs.rmSync("made", { recursive: true }); });',
       ].join("\n"),
       temporary: true,
     },
