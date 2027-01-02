@@ -171,6 +171,24 @@ fn a_store_is_looked_at_once() {
     assert_eq!(s.clean(), names);
 }
 
+/// Each record is one write, and the mark comes last.
+#[test]
+fn a_start_that_ended_in_between_goes_on_at_the_next_one() {
+    let s = store(r#"{"a.test.js":["tmp/1/m.js","tmp/2/m.js"]}"#);
+    let short = r#"{"a.test.js":["tmp"]}"#;
+    assert_eq!(s.clean(), short);
+    let sql = "DELETE FROM meta WHERE key=?";
+    s.db.execute(sql, [MARK]).unwrap();
+    let web =
+        r#"INSERT INTO meta VALUES ('observed.web','{"b.test.js":["tmp/3/m.js","tmp/4/m.js"]}')"#;
+    s.db.execute(web, []).unwrap();
+    assert_eq!(s.clean(), short);
+    let sql = "SELECT value FROM meta WHERE key='observed.web'";
+    let web: String = s.db.query_row(sql, [], |r| r.get(0)).unwrap();
+    assert_eq!(web, r#"{"b.test.js":["tmp"]}"#);
+    assert!(s.marked());
+}
+
 #[test]
 fn a_record_with_few_such_names_stays() {
     let many: Vec<_> = (100..200).map(|n| format!(r#""src/{n}.js""#)).collect();
