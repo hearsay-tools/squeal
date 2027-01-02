@@ -182,7 +182,8 @@ daemon that listens.
   `unconfirmedImports`. Plain status and the hooks use the same words
   (`unconfirmed_text` in squeal-text), and none of them says "current" then.
   Before its first listing since the start the daemon knows of no file at all
-  (`total` is 0). Then that is the number of all current results.
+  (`total` is 0). Then that is the number of all current results but those of
+  node:test: Squeal makes their lists itself, and the start compared them (032-1051).
   A list that never comes ends at the limit, without a verdict and with exit 3.
   Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
   A confirmed list can turn back (032-1413): one that is another here puts all
