@@ -1,0 +1,88 @@
+name: Probe keep editing 1356
+on:
+  push:
+    branches: ["probe/keep-editing-1356"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+  LINE: bab1eb64a314cfb3f546911017dbbf286819a0e8
+  LOOK: 6b5d5a2cd70996a48884e3c3d8e8cac32f63b97f
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          mkdir out
+          for v in "line $LINE" "look $LOOK"; do
+            set -- $v
+            git checkout -q --force "$2"; pnpm install --frozen-lockfile
+            (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked -q --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$RUNNER_TEMP/b/$1" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            cp "$RUNNER_TEMP/b/$1/squeal-linux-x64.tar.gz" "out/$1.tar.gz"
+          done
+          sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: package, path: out, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "built-${{ env.LINE }}", path: "${{ runner.temp }}/b/line", retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "built-6b5d5a2cd70996a48884e3c3d8e8cac32f63b97f", path: "${{ runner.temp }}/b/look", retention-days: 3 }
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["stable line look", "line look stable", "look stable line", "line stable look"]
+    env: { JUNK: "0", TREES: "1", SCENE: one, IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "" }
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: project/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: project/.node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package }
+      - uses: actions/download-artifact@v4
+        with: { name: package, path: before, run-id: "53057255320", github-token: "${{ github.token }}" }
+      - name: Measure
+        run: |
+          set -euo pipefail
+          lscpu | grep 'Model name'
+          gcc -O2 -static -Wall -o /home/runner/timed timed.c
+          mv before/stable.tar.gz . && sha256sum *.tar.gz
+          (cd project && pnpm install --frozen-lockfile)
+          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
+          git -C project show FETCH_HEAD:squeal-results.json.gz > results.json.gz
+          for CODE in $ORDER; do
+            mkdir /home/runner/pkg; : > /home/runner/probe.log; : > /home/runner/timed.log
+            tar xzf "$CODE.tar.gz" -C /home/runner/pkg
+            python3 -uB run-all.py "$CODE" /home/runner/pkg 420 "$RUNNER_TEMP/out/$CODE" || echo "failed $CODE"
+            lscpu > "$RUNNER_TEMP/out/$CODE/lscpu.txt"
+            gzip -c /home/runner/timed.log > "$RUNNER_TEMP/out/$CODE/timed.log.gz"
+            sudo pkill -f /home/runner/pkg/ || true; sleep 5
+            chmod -R u+w /home/runner/w; rm -rf /home/runner/w /home/runner/pkg
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7 }
