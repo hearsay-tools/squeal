@@ -12,6 +12,10 @@ the day of the release. Nothing is released from it. The steps of the release it
 | Line of the betas: beta.269 and one test commit | `74d10a2e1a` |
 | 0.2 release line `dca5de5066` merged into it | `631caa66f7` |
 | main `e464ab1da9` merged into that | `abca645d67` |
+| Line of beta.270, the source `e1b5685873` and not the stamped commit | `884e333f8e` |
+| main `26f0b7afd7` | `73cf9a1e3a` |
+| `cez/60735288-stable-docs` `413ed2e097` | `c7657f3de9` |
+| `cez/60735288-stable-small` `e1dc11bac3`, without its job `installer` in `rust-parity.yml` | `716021055e` |
 
 `pnpm run build` changes no bundle after the merges. Main brings no product change: only bench,
 tests and pages.
@@ -22,7 +26,7 @@ tests and pages.
 | `test/cli/install-sh-rust.test.ts` | The line's kill tests, split in parts of 300 s each. The release line's 900 s stay for the first switch. |
 | `test/bench/beta-check-boat.test.ts` | The line's test of the load and main's four counts of trees: both. |
 | Pages 032-1332, 1376 and 1390 | As on main. |
-| Pages 032-706, 1162 and 1395 | As on the line, where the text is newer. |
+| Pages 032-706, 1162, 1356 and 1395 | As on the line, where the text is newer. |
 
 ## Findings
 
@@ -42,8 +46,8 @@ Read in the code, except where a run is named.
    `tell_differs`). The release line registers a session in the background after an install
    (`src/harness/native-install.ts`, `SQUEAL_BACKGROUND_REGISTRATION`), with its output closed. So
    the mark is set and nobody heard the sentence. Every later start of that session is silent.
-   `tell_full`, for a full list of sessions, has the same order. Repair: a background registration
-   does not set these marks. The next start of the session then says it.
+   `tell_full`, for a full list of sessions, has the same order. Repaired in the line (`b8a0348292`):
+   a mark counts only once its output was written, otherwise it is taken back.
 3. **Going back to beta.261 or older, killed in between.** With more than 32 MB of saved files the
    record of a switch has the form of row 1229. If the way back is killed after `current` names the
    old beta, that beta does not know the form and stops with "unknown state in … pending.json"
@@ -56,11 +60,12 @@ Read in the code, except where a run is named.
 5. **main moves, and the stamp refuses.** `scripts/prepare-version.ts` needs a base that is an
    ancestor of the head. One commit on main after the last merge is enough to stop it (run
    53279533012). On the day: merge main, stamp, and hold main until the candidate is on it.
-6. **Two branches of row 1206 are in neither line.** Both merge without a conflict.
-   `cez/60735288-stable-docs` has the amendments of spec 011. `cez/60735288-stable-small` has the
-   key-format test that compares with the last stable release. Without it
-   `test/keys/validity/trees.ts` takes the newest tag `squeal--v*`, which is a beta. Leave out its
-   job `installer` in `rust-parity.yml`: it expects exactly 68 tests, and `rust.yml` has the job now.
+6. **Two branches of row 1206 were in neither line.** Both are merged now. `stable-docs` has the
+   amendments of spec 011. `stable-small` has the key-format test that compares with the last stable
+   release; before, `test/keys/validity/trees.ts` took the newest tag `squeal--v*`, which is a beta.
+   Its job `installer` in `rust-parity.yml` is left out: it expects exactly 68 tests, and `rust.yml`
+   has the job. Since that branch, the tests of `install-sh-rust.test.ts` that need the Rust program
+   are skipped unless `SQUEAL_BIN` names it. So both steps in `rust.yml` that run them now name it.
 
 These fit together: `--recover` in both languages knows the way back `rollback/0.1.812`; the release
 line's changes to `record_switch` go through the journal of row 1229; Codex runtimes that only
@@ -80,11 +85,13 @@ any write", had no tag `squeal--v0.1.812` in a shallow checkout; it passes in th
 all tags. `pytest-bundle.test.ts` had no `uv`. Not run yet: the full `rust.yml`, `rust-parity.yml`
 and `ci.yml`.
 
+After the merge of beta.270's line, here: `pnpm run build` changes no bundle; lint, typecheck, fmt and the
+board and private checks pass. The full runs are still to come.
+
 ## What a stable release still needs
 
 | What | Where |
 |---|---|
-| Finding 2 | repaired in the line of the betas (`b8a0348292`), comes with the next merge |
 | One install with the stamped `install.sh` | by hand on a fresh computer before the release: install, a start of Squeal, the way back to 0.1.812. No job does it, see finding 1. |
 | The stamp 0.2.0 | `node scripts/prepare-version.ts origin/main 0.2.0`, commit, then the same with `--check`. It writes `package.json`, `install.sh`, seven manifests and the bundles. |
 | The Codex adapter | `plugins/codex/.codex-plugin/plugin.json` stays at 1.0.4, and its seed at 0.1.368. The merges do not change `plugins/codex`, so there is nothing to raise. |
@@ -92,9 +99,6 @@ and `ci.yml`.
 | The sentence on globs | `plugins/{claude-code,antigravity,codex-runtime,pi}/skills/squeal/references/policy.md:30`, `inputs`: "A glob also takes files that Git ignores, if it names their folder before its first `**` (`dist/**`, not `**/*.js`). Above 10,000 such files no result of these tests is saved." |
 | The flags of `squeal update` | `--yes`, `--check`, `--rollback`, `--prerelease`, `--version` and `--source` are missing: `reference/commands.json` has `"flags": []`, and `references/catalog.md` of the plugins follows. |
 | README, "Install" and "Setup, update, and uninstall" | `README.md` does not name the supported systems (Linux and macOS, x64 and arm64), the Rust program, or the way back to 0.1.812. The READMEs of the plugins do not either. |
-| Spec 011, C1 to C3, step 5, `inputs`, K4, K5 and K10 | on `cez/60735288-stable-docs`, ready to merge |
-| Spec 011, C15, "Focused checks" | written on this branch, 2027-01-02: in Rust `--check` runs the whole file and reads the named checks from its stored result |
-| The key-format test | on `cez/60735288-stable-small`, see finding 6 |
 | The name `0.2.0-beta.104` | `install.sh:290`, `:437` and `:3291`, `src/harness/antigravity/build.ts:76`. Rules for one old beta, without effect at 0.2.0. Can stay. |
 
 ## The recorder from 10 to 11

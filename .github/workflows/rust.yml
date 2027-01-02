@@ -267,6 +267,7 @@ jobs:
         if: matrix.part == 'waits-and-kit' && !cancelled()
         env: {INSTALLER_KILL_STEPS: 8}
         run: |
+          export SQUEAL_BIN=$PWD/rust/target/debug/squeal
           pnpm exec vitest run test/cli/install-sh-rust.test.ts -t "was killed|moved on after" \
             --reporter=default --reporter=json --outputFile.json=/tmp/installer.json
           # Without the Rust program they would all be left out.
