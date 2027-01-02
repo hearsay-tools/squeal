@@ -68,7 +68,7 @@ fn a_refused_question_is_asked_again_beside_the_next_list() {
     );
     assert!(told.is_some());
     assert_eq!((lists, asked), (3, 3));
-    // Each costs of the same half second, and no look does this for long.
+    // Each costs of the same time, and no look does this for long.
     let (mut ask, began) = (Ask::new(), Instant::now());
     let told = ask.proves(
         &s.look(),
@@ -83,8 +83,8 @@ fn a_refused_question_is_asked_again_beside_the_next_list() {
     assert!(began.elapsed() < MOST_LISTING);
 }
 
-/// All its comparisons together get half a second, then the others have a pause from
-/// them. One that needs more than a whole round gets more in the next.
+/// All its comparisons together get half a second, and as much for those of others that
+/// they stand behind. Then the others have a pause from them. One that needs more than a whole round gets more in the next.
 #[test]
 fn a_slow_comparison_is_given_up_until_the_next_round() {
     let mut s = seen(false);
@@ -96,7 +96,7 @@ fn a_slow_comparison_is_given_up_until_the_next_round() {
             assert!(ask.next > Instant::now() + ROUND * 2);
             ask.next = Instant::now();
         }
-        let one = if n < 4 { 300 } else { 9000 };
+        let one = if n < 4 { 600 } else { 9000 };
         s.selected.rows = vec![format!("run {n}")];
         assert!(
             !ask.proves(
@@ -114,9 +114,9 @@ fn a_slow_comparison_is_given_up_until_the_next_round() {
         );
     }
     assert_eq!(left.len(), 4, "{left:?}");
-    let most = [ROUND, Duration::from_millis(200), ROUND, ROUND * 2];
+    let most = [ROUND * 2, Duration::from_millis(400), ROUND * 2, ROUND * 4];
     assert!(left.iter().zip(most).all(|(a, b)| *a <= b), "{left:?}");
-    assert!(left[2] > ROUND / 2 && left[3] > ROUND, "{left:?}");
+    assert!(left[2] > ROUND && left[3] > ROUND * 2, "{left:?}");
 }
 
 /// The question about the list and the one about the files have that half together.

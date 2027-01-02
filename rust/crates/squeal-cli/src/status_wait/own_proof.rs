@@ -22,6 +22,10 @@ use std::io;
 /// before this question was there, until the next of these.
 const ROUND: Duration = Duration::from_millis(500);
 
+/// Those who wait share a comparison, and one that had begun when this one asks is for
+/// others. So its own is the second, and an answer can take two.
+const SHARED: u32 = 2;
+
 /// The pause after a round, in rounds: the daemon starts no run while it compares,
 /// and the others have to go on.
 const PAUSE: u32 = 3;
@@ -86,9 +90,9 @@ impl Ask {
                 return None;
             }
             let began = Instant::now();
-            let whole = self.left == self.round && began + self.round <= half;
-            let now = ask(half.min(began + self.left));
-            self.left = self.left.saturating_sub(began.elapsed());
+            let whole = self.left == self.round && began + self.round * SHARED <= half;
+            let now = ask(half.min(began + self.left * SHARED));
+            self.left = self.left.saturating_sub(began.elapsed() / SHARED);
             if self.left < AGAIN {
                 self.left = Duration::ZERO;
                 self.next = Instant::now() + self.round * PAUSE;

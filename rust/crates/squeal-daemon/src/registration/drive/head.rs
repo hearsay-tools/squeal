@@ -55,7 +55,7 @@ impl Driver {
         owner: &Owner,
         analysis: &mut analysis::Analysis,
     ) -> u64 {
-        if self.refresh.is_some() || !self.askers.is_empty() {
+        if self.refresh.is_some() || !self.askers.is_empty() || !self.lasts.is_empty() {
             return u64::MAX;
         }
         let Some(look) = &mut self.head else {
