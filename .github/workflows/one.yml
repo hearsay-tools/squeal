@@ -1,0 +1,34 @@
+name: Probe 1394 one test of both
+on: {push: {branches: ['probe/1394-one-test*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0', BASE: e2a53471e6a06ae42219392f7bbe75aa628aae37}
+jobs:
+  t:
+    strategy: {fail-fast: false, matrix: {order: [base first, head first]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          set +e -u; export SQUEAL_NODE=$(command -v node)
+          git worktree add -q --detach ../base "$BASE"; ln -s "$PWD/node_modules" ../base/node_modules
+          (cd rust && rustup toolchain install && cargo test --locked -p squeal-cli --test cli --no-run)
+          (cd ../base/rust && cargo test --locked -p squeal-cli --test cli --no-run)
+          H=$(ls rust/target/debug/deps/cli-* rust/target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1); B=$(ls ../base/rust/target/debug/deps/cli-* ../base/rust/target/debug/build/squeal-cli/*/out/cli-* 2>/dev/null | grep -v '\.d$' | head -1)
+          H=$(realpath $H); B=$(realpath $B); ls -l $H $B; h=0; b=0
+          # Only this test, four copies at a time, the arms in turn.
+          t=daemon::first_look::a_start_with_nothing_changed_says_all_current_without_a_run
+          declare -A red=([H]=0 [B]=0) all=([H]=0 [B]=0)
+          four() { for k in 1 2 3 4; do (cd "$2/rust/crates/squeal-cli" && timeout 120 "$3" --exact $t > "$RUNNER_TEMP/$1$k" 2>&1) & p[$k]=$!; done
+            for k in 1 2 3 4; do all[$1]=$((all[$1]+1)); wait ${p[$k]} || red[$1]=$((red[$1]+1)); done; }
+          declare -a p; lscpu | grep 'Model name'; n=0
+          while [ $SECONDS -lt 1800 ]; do n=$((n+1))
+            if [ $(( (n + ${#ORDER}) % 2 )) = 0 ]; then four B ../base "$B"; four H . "$H"; else four H . "$H"; four B ../base "$B"; fi
+            [ $((n%20)) = 0 ] && echo "SO FAR $n: head ${red[H]} of ${all[H]}, base ${red[B]} of ${all[B]}"
+          done; echo "END: head ${red[H]} of ${all[H]}, base ${red[B]} of ${all[B]}"
+        env: {ORDER: '${{ matrix.order }}'}
