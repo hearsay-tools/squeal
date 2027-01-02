@@ -1,0 +1,57 @@
+name: Review 1424 scenes
+on:
+  push:
+    branches: [probe/review3-1424-r3]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  scenes:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        which: [head, base]
+        part: [all]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        if: matrix.which != 'stable'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile
+      - name: The program
+        run: |
+          W=${{ matrix.which }}; T="$RUNNER_TEMP/r2"; mkdir -m 700 "$T"
+          { echo "TMPDIR=$T"; echo "NODEBIN=$(dirname "$(which node)")"; echo "ROOT=$PWD"; } >> "$GITHUB_ENV"
+          cp probe/scene.py "$T/scene.py"
+          mkdir "$T/extra"; (cd "$T/extra" && echo '{}' > package.json && npm install --ignore-scripts --no-audit --no-fund --before=2026-12-01 jest@30 jsdom happy-dom)
+          put() { C=$(git rev-parse "$2^{commit}"); echo "$1 is $C"; mkdir "$T/$1-src"; git archive "$C" | tar -x -C "$T/$1-src"; }
+          build() { git checkout -q "$C" -- rust plugins && (cd rust && rustup toolchain install && cargo build --locked -p squeal-cli) && cp rust/target/debug/squeal "$T/$1"; }
+          if [ $W = head ]; then put head 706f5a901f1c4fa386932ab86bea690490d8bfb5; build head; put fix 1a35330deb0752f9d5a845b795397042be2fc1eb; cp "$T/head" "$T/fix"
+          else put stable squeal--v0.1.812; put base 1b24ba4f09; build base; fi
+      - if: matrix.which == 'head'
+        run: |
+          s() { python3 "$TMPDIR/scene.py" "$@"; }
+          s head vitest v & s head vitest4 v & s head jest jv & wait
+          s fix jest jv w j & s fix vitest T-gain P-gaintop z & wait
+      - if: matrix.which == 'base'
+        run: |
+          s() { python3 "$TMPDIR/scene.py" "$@"; }
+          s base vitest v & s base vitest4 v & s stable vitest v & wait
