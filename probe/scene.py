@@ -87,6 +87,28 @@ scene('rmparent', later='rm'); scene('rmparentclean', after=CLEAN, later='rm')
 scene('tree2', later='tree'); scene('tree2clean', after=CLEAN, later='tree')
 scene('tree2out', later='treeout')
 
+# Round two: the folder around the left one, and the cases of the coordinator.
+DEEP = 'const d=fs.mkdtempSync("out/a/b/t-");'
+UUID = 'const d="out/"+crypto.randomUUID();fs.mkdirSync(d);'
+OWNREAD = 'fs.appendFileSync(d+"/f","x");if(fs.readdirSync(d).length!==1)throw Error("read");if(fs.existsSync(d+"/missing"))throw Error("bad");'
+for end, l in (('rm', 'rm'), ('tree', 'tree')):
+    scene('uuid-' + end, make=UUID, later=l); scene('append-' + end, read=OWNREAD, later=l)
+    scene('appendclean-' + end, read=OWNREAD, after=CLEAN, later=l)
+    scene('deep-' + end, make=DEEP, setup='out/a/b', later=l)
+    scene('link-' + end, link={'tmp': 'out'}, make='const d=fs.mkdtempSync("tmp/t-");', later=l)
+    scene('own-' + end, before='fs.mkdirSync("out/new",{recursive:true});', make='const d=fs.mkdtempSync("out/new/t-");', times=2, later=l)
+    scene('guard-' + end, before='if(!fs.existsSync("out"))fs.mkdirSync("out");', later=l)
+    scene('recursive-' + end, before='fs.mkdirSync("out",{recursive:true});', later=l)
+scene('deep-rmlast', make=DEEP, setup='out/a/b', later='rm:out/a/b'); scene('deep-rmmid', make=DEEP, setup='out/a/b', later='rm:out/a')
+scene('file', later='file')
+scene('stay', later='stay'); scene('stay-deep', make=DEEP, setup='out/a/b', later='stay'); scene('stay-uuid', make=UUID, later='stay')
+scene('stay-root', make='const d=fs.mkdtempSync("t-");', ignore='/t-*/\n', later='stay')
+scene('stay-sibling', later='sibling')
+scene('nmread', after='fs.readFileSync("node_modules/vitest/package.json");fs.statSync("node_modules/vitest");fs.readdirSync("node_modules");', later='stay')
+scene('pairboth', files=S['pairlist']['files'], config='fileParallelism:false', all=True, both=True)
+ROUND2 = ['gain', 'gaincov', 'gainimport', 'gainsetupmk', 'threadsgain', 'edit', 'list', 'nlink', 'textin', 'symlinked', 'nmcache', 'nmlink', 'rmparent', 'rmparentclean', 'tree2', 'tree2clean', 'tree2out'] + [c for c in S if '-' in c] + ['file', 'stay', 'nmread', 'pairboth']
+scene('symlinked', before='const prev=fs.existsSync("out/latest");', after='if(!prev)fs.symlinkSync(d.slice(4),"out/latest");' + LEFT('prev'))
+
 def one(which, runner, case):
     s = S[case]; jest = runner == 'jest'; ext = 'cjs' if jest else 'mjs'
     folder = P(tempfile.mkdtemp(prefix=f'{which}-{case}-', dir=T)); r = folder / 'r'; home = folder / 'h'
@@ -100,7 +122,7 @@ def one(which, runner, case):
     def put(name, text):
         (r / name).parent.mkdir(parents=True, exist_ok=True); (r / name).write_text(text)
     cfg = {'baseline': {'onStart': 'lookup-then-run-missing'}, 'coverage': {'enabled': bool(s.get('coverage'))}}
-    (r / 'node_modules').mkdir(); put('out/old', 'old'); put('.gitignore', 'node_modules\nout/\ntmp\n'); put('package.json', '{}')
+    (r / 'node_modules').mkdir(); put('out/old', 'old'); put('.gitignore', 'node_modules\nout/\ntmp\n' + s.get('ignore', '')); put('package.json', '{}')
     put('src.cjs', 'module.exports=true;')
     if s.get('setup'): (r / s['setup']).mkdir(parents=True, exist_ok=True)
     if s.get('keep'): put(s['keep'], '')
@@ -126,9 +148,9 @@ def one(which, runner, case):
     if jest: put(name, body.replace('vi.', 'jest.'))
     for c in (['init', '-q'], ['add', '.'], ['-c', 'user.email=t@example.com', '-c', 'user.name=p', 'commit', '-qm', 'i']):
         assert run(['git', *c]).returncode == 0
-    def left(at=r): return sum(1 for d in ('out', 'fix', 'out/run') for x in (at / d).glob('*') if x.is_dir() and x.name != 'run')
+    def left(at=r): return sum(1 for d in ('out', 'fix', 'out/run', 'out/a/b', 'out/new', '.') for x in (at / d).glob('*') if x.is_dir() and x.name not in ('run', 'a', 'new', 'out', 'node_modules', '.git', 'tmp', 'fix'))
     def status(at=r):
-        c = run(sq + ['status', '--json', '--wait', '20000', name], at)
+        c = run(sq + ['status', '--json', '--wait', '20000'] + ([] if s.get('both') else [name]), at)
         try: sel = json.loads(c.stdout).get('selection', {})
         except ValueError: sel = {'result': (c.stdout + c.stderr)[-200:]}
         return c.returncode, sel.get('result'), left(at)
@@ -147,13 +169,17 @@ def one(which, runner, case):
         at = r; first = None
         if s.get('later'):
             first = by_hand()[0]
-            if s['later'] == 'rm': shutil.rmtree(r / 'out'); time.sleep(1)
+            had = left()
+            if s['later'].startswith('rm'): shutil.rmtree(r / (s['later'][3:] or 'out')); time.sleep(1)
+            elif s['later'] == 'file': shutil.rmtree(r / 'out'); (r / 'out').write_text(''); time.sleep(1)
+            elif s['later'] == 'sibling': put('out/other', 'x'); time.sleep(1)
+            elif s['later'] == 'stay': time.sleep(1)
             else:
                 at = folder / 'r2'; assert run(['git', 'worktree', 'add', '-q', str(at), 'HEAD']).returncode == 0
                 (at / 'node_modules').symlink_to(r / 'node_modules')
                 if s['later'] == 'treeout': (at / 'out').mkdir(); (at / 'out/old').write_text('old')
                 run(sq + ['start'], at)
-            code, res, _ = status(at); out.append(f'later={code}/{res}')
+            code, res, _ = status(at); out.append(f'later={code}/{res}' + (f' ranagain={left() - had}' if s['later'] in ('stay', 'sibling') else ''))
             if at != r: run(sq + ['stop'], at)
     finally:
         run(sq + ['stop'])
@@ -164,6 +190,7 @@ def one(which, runner, case):
 if __name__ == '__main__':
     which, runner, *cases = sys.argv[1:]
     skip = {'metaglob', 'configlist', 'globalsetup', 'setupstat', 'gainsetupmk', 'mocktemp', 'urllist', 'retry', 'retryblind', 'gainimport', 'snapshot', 'filesnapshot'}
+    if cases == ['round2']: cases = [c for c in ROUND2 if runner != 'jest' or (c not in skip and not S[c].get('config') and not S[c].get('files') and not S[c].get('coverage'))]
     if not cases: cases = [c for c, s in S.items() if runner != 'jest' or (c not in skip and not s.get('config') and not s.get('files') and not s.get('coverage') and not s.get('options'))]
     with cf.ThreadPoolExecutor(3) as pool:
         for f in [(c, pool.submit(one, which, runner, c)) for c in cases]:
