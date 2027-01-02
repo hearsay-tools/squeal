@@ -79,6 +79,9 @@ describe("observedInputs: a new folder with the time of this run in its name", {
     ['fs.symlinkSync("in", "out/latest");', undefined],
     ['fs.writeFileSync("out/latest.txt", now.toString());', undefined],
     ['fs.mkdirSync("out/in/fixed");', undefined],
+    // As many digits, but of no time of this run, and a new folder around one that has it.
+    ['fs.mkdirSync("out/in/1700000000000");', undefined],
+    ["fs.mkdirSync(`out/new/${now}`, { recursive: true });", undefined],
     ["fs.writeFileSync(`out/in/${now}.log`, '');", undefined],
     ['execFileSync("true");', undefined],
     // With another folder that it leaves, whose name says nothing of this run.
@@ -95,5 +98,27 @@ describe("observedInputs: a new folder with the time of this run in its name", {
       if (both.startsWith("const d = `out/in/run-${now}`; fs.readdirSync(d)")) continue;
       expect(run(both).row?.unshown, both).toBe(unshown);
     }
+  });
+
+  // A worker that lives on begins each run with a reset (Jest's), and a test can keep a name in it.
+  it("not with the time of an earlier run of the same process", () => {
+    const again =
+      'const reset = globalThis[Symbol.for("squeal.observeReset")]; while (Date.now() === now); reset();';
+    const old = run(`${again} const d = \`out/in/\${now}\`; fs.mkdirSync(d);`);
+    expect(old.row?.made).toEqual([old.d]);
+    expect(old.row?.temporary).toBeUndefined();
+    const own = run(`${again} const d = \`out/in/\${Date.now()}\`; fs.mkdirSync(d);`);
+    expect(own.row?.temporary).toEqual([own.d]);
+  });
+
+  // What the test did there before can have left what it finds now.
+  it.each([
+    "fs.writeFileSync(d, now.toString()); fs.rmSync(d); fs.mkdirSync(d);",
+    "fs.writeFileSync(d, now.toString()); fs.rmSync(d); fs.mkdirSync(`${d}/a`, { recursive: true });",
+    "fs.writeFileSync(d, now.toString()); fs.rmSync(d); await fs.promises.mkdir(`${d}/a`, { recursive: true });",
+  ])("not one that the test had changed before: %s", (body) => {
+    const { row } = run(`const d = \`out/in/\${now}\`; ${body}`);
+    expect(row?.temporary).toBeUndefined();
+    expect(row?.unshown).toBeUndefined();
   });
 });
