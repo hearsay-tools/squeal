@@ -1,0 +1,36 @@
+name: Verify second write in hunt
+on: {push: {branches: [probe/review-268-delta-repaired]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HUNT_GROUPS: '1'
+  HUNT_BESIDE: '1'
+  HUNT_STEPS: '28'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env: {HUNT_SEED: '3722'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: bb305ebc0e930a863b3eb37371a8746ad0d413a8, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo fmt --all -- --check
+          cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::random_steps -- --exact --ignored --nocapture
+          git diff --exit-code
