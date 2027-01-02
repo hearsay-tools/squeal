@@ -1,0 +1,96 @@
+name: Stable trial quick checks
+on:
+  push:
+    branches: ["probe/stable-trial-**"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+jobs:
+  static:
+    name: fmt, clippy, lint, typecheck, bundles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: &cargo-cache
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo fmt --check
+        working-directory: rust
+      - if: always()
+        run: pnpm run lint
+      - if: always()
+        run: pnpm run typecheck
+      - if: always()
+        run: pnpm run build && git status --short && git diff --exit-code --stat
+      - if: always()
+        run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+        working-directory: rust
+  rust-update:
+    name: squeal update, Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - working-directory: rust
+        run: |
+          SQUEAL_NODE=$(command -v node) cargo test --locked --no-fail-fast -p squeal-cli --test cli update::
+      - if: always()
+        working-directory: rust
+        run: |
+          cargo test --locked --no-fail-fast -p squeal-cli --lib update
+          touch /tmp/tests-not-run; sort -u /tmp/tests-not-run; test ! -s /tmp/tests-not-run
+  installer:
+    name: install.sh with the Rust program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - run: pnpm exec vitest run test/cli/install-sh-rust.test.ts
+  others:
+    name: the other install, stable and release tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - run: >-
+          pnpm exec vitest run $(ls test/cli/install*.test.ts | grep -v install-sh-rust) test/harness test/e2e/pi-update.test.ts
+          test/bench test/ci-shard.test.ts
