@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::{beside, groups, machine};
+use super::{beside, disturb, groups, machine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -51,7 +51,12 @@ pub fn create(root: &Path) {
         ".build/\nwalk/cache/\n"
     };
     put(root, "walk/a/file", "x");
-    put(root, ".gitignore", &format!("node_modules\n{built}"));
+    let busy = if disturb::asked() {
+        "/.hunt-busy\n"
+    } else {
+        ""
+    };
+    put(root, ".gitignore", &format!("node_modules\n{busy}{built}"));
     put(
         root,
         "squeal.config.json",
@@ -94,6 +99,9 @@ pub fn create(root: &Path) {
     if beside::asked() {
         beside::create(root);
     }
+    if disturb::hard() {
+        disturb::hard_tests(root);
+    }
     ignored(root);
 }
 
@@ -103,6 +111,9 @@ pub fn ignored(root: &Path) {
     put(root, &format!("{LISTED}/e0"), "2");
     if beside::asked() {
         beside::ignored(root);
+    }
+    if disturb::asked() {
+        disturb::files(root);
     }
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");
@@ -174,6 +185,12 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 let n = text("src/pick.txt").unwrap();
                 even(text(&format!(".build/d{}.txt", n.trim())))
             }
+            "deep" => fs::read_dir(root.join(LISTED).join("deep"))
+                .unwrap()
+                .count()
+                .is_multiple_of(2),
+            "rec" => entries(&root.join(LISTED)).unwrap().is_multiple_of(2),
+            "val" => even(text(&format!("{LISTED}/val"))),
             "beside" => even(text(beside::READ)),
             "conf" => conf(),
             _ => {
