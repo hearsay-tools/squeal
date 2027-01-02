@@ -1,5 +1,5 @@
 name: Probe 1413 start
-on: {push: {branches: ['probe/1413-entry-start*']}}
+on: {push: {branches: ['probe/1413-wayout-start*']}}
 permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
@@ -11,6 +11,7 @@ jobs:
   start:
     name: Where the time of a start with new worktrees goes
     runs-on: ubuntu-24.04
+    strategy: {fail-fast: false, matrix: {round: [1, 2, 3]}}
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +35,7 @@ jobs:
           git worktree add -q --detach $RUNNER_TEMP/line $BASE; cd $RUNNER_TEMP/line/rust
           rustup toolchain install && rustup target add "$T"
           for n in before after; do
-            case $n in before) git checkout -qf dc9967dbb6;; after) git checkout -qf fd89fbeb20;; esac
+            case $n in before) git checkout -qf 1d12f53e0c415cae38bbedbb648e54ade37375d2;; after) git checkout -qf e0118c6254984cad09ad19956b314a61978683b2;; esac
             git log --oneline -1; git checkout -qf -- ../package.json; sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" ../package.json
             cargo build -q --locked --release --target "$T" -p squeal-cli
             [ -d $P/$n ] || cp -a $P/base $P/$n
@@ -57,16 +58,17 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
-          r=0
-          for order in "before after stable" "after before"; do r=$((r+1)); for a in $order; do
+          r=${{ matrix.round }}
+          case $r in 1) order="before after stable";; 2) order="stable after before";; 3) order="after stable before";; esac
+          for a in $order; do
             echo "== $a round $r $(date -u +%T)"; export PERF=
             timeout 1800 node probe706/start.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 || { rc=1; tail -8 $O/$a-$r.txt | cut -c1-600; }
             sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true; rm -rf ~/work/used-$a; df -h / | tail -1
-          done; done
+          done
           echo "=== READ"; python3 probe706/read.py $O; python3 probe706/marks.py $O/*.marks
           grep -hoE "marked as made here|[0-9]+ of [0-9]+ marked.*" $O/*.daemon.log | sort | uniq -c | head -20
           for f in $O/*.daemon.log; do echo "== $f"; grep -iE "walk|import list|marked" $f | tail -6 | cut -c1-300; done
           exit $rc
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: {name: start, path: "${{ runner.temp }}/out", retention-days: 5}
+        with: {name: "start-${{ matrix.round }}", path: "${{ runner.temp }}/out", retention-days: 5}

@@ -240,10 +240,21 @@ await kit.measure(async () => {
   await listed(first);
   await sleep(10_000);
   await stopAll();
-  await scene("1 a new daemon, one known worktree", trees, false);
+  for (const n of ["1", "2"]) {
+    await scene(`${n} a new daemon, one known worktree`, trees, false);
+    await stopAll();
+  }
+  const added = more(3);
+  await side.squeal(["start"], { cwd: first });
+  for (const cwd of added) {
+    await side.start(cwd);
+    await side.squeal(["start"], { cwd });
+  }
+  for (const cwd of trees) await listed(cwd);
+  await sleep(45_000);
   await stopAll();
-  for (const n of ["2", "3"]) {
-    await scene(`${n} the same again`, trees, false);
+  for (const n of ["4", "5"]) {
+    await scene(`${n} a new daemon, four known worktrees`, trees, false);
     await stopAll();
   }
 });
