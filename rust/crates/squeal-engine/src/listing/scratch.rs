@@ -373,6 +373,9 @@ impl Listing {
                     _ => part,
                 });
                 let input = input.or(lies_in.filter(|_| verified));
+                // What may stay was made in a folder that stood, and the next run needs that one.
+                let around = top.parent().filter(|dir| may_stay && !dir.as_os_str().is_empty());
+                let input = input.or_else(|| around.map(Path::to_owned));
                 let input = input.map(|part| part.to_string_lossy().into_owned());
                 let asked = missed && other[&file].contains(&fold(&top));
                 let own = Own {
