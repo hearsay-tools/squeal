@@ -1,6 +1,6 @@
 //! All calls after discovery name both the clone incarnation and the root's registration.
+mod waking;
 mod warmup;
-use super::wake;
 use crate::{remote::owner::unlocked, serving};
 use squeal_daemon::{
     launch,
@@ -13,12 +13,10 @@ use squeal_store::{StoreKind, layout::worktree_id_for, repos::TestFileRef};
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        mpsc::{self, RecvTimeoutError},
-    },
+    sync::Mutex,
     time::{Duration, Instant},
 };
+pub(super) use waking::Woken;
 
 pub(crate) struct Live {
     layout: Scratch,
@@ -100,10 +98,6 @@ const LOOK: Duration = Duration::from_millis(100);
 /// So long a wait looks for a daemon that nothing tells of, as the stable
 /// release does: the next one can begin only now (032-1388).
 const NONE: Duration = Duration::from_millis(1200);
-
-/// Between two looks for the note of a sleeping remote: the first, and the longest.
-const PAUSE: Duration = Duration::from_millis(50);
-const PAUSES: Duration = Duration::from_secs(1);
 
 fn told_wake(woken: io::Result<()>, io: &mut crate::Io<'_>) {
     if let Err(e) = woken {
@@ -347,39 +341,6 @@ impl Live {
         if Instant::now() < end {
             told_wake(self.explicit(Explicit::Wake(None), end), io);
         }
-    }
-    /// Runs `look`, which waits for the daemon's list. A daemon can note that its
-    /// remote sleeps after the last look for that, and then it lists nothing until
-    /// it is woken. So the note is read meanwhile, and the remote is woken once
-    /// (032-1439). True if this woke it.
-    pub(super) fn waking<T>(
-        &self,
-        store: &super::Store,
-        end: Instant,
-        io: &mut crate::Io<'_>,
-        look: impl FnOnce() -> T,
-    ) -> (T, bool) {
-        let (over, ended) = mpsc::channel::<()>();
-        std::thread::scope(|s| {
-            let woken = s.spawn(move || {
-                let mut pause = PAUSE;
-                while ended.recv_timeout(pause) == Err(RecvTimeoutError::Timeout) {
-                    if wake::remote(store, end) == Some(wake::Remote::Dormant) {
-                        // The caller asks again for what only a list can tell.
-                        return wake::relevant(&self.root, store, end)
-                            .then(|| self.explicit(Explicit::Wake(None), end));
-                    }
-                    pause = (pause * 2).min(PAUSES);
-                }
-                None
-            });
-            let seen = look();
-            drop(over);
-            let woken = woken.join().unwrap();
-            let woke = woken.is_some();
-            told_wake(woken.unwrap_or(Ok(())), io);
-            (seen, woke)
-        })
     }
     pub(super) fn explicit(&self, action: Explicit, end: Instant) -> io::Result<()> {
         self.call(end, |root, registration| Request::Explicit {

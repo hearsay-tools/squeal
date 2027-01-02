@@ -31,10 +31,10 @@ pub struct Evidence {
     pub ready: bool,
     pub quiet: bool,
     pub refining: bool,
-    /// `Control::unconfirmed`. Not compared: a message tells what it was told.
+    /// `Control::unconfirmed`. Compared by `same`, as a list can open again: a
+    /// message that says how many are open has to be of this moment.
     pub unconfirmed: usize,
-    /// Which of `files` are such, in order. Not compared either: a list that gets
-    /// confirmed changes no result.
+    /// Which of `files` are such, in order. Compared too.
     pub open: Vec<usize>,
     pub omitted: Option<usize>,
     /// `StatusView::filters_from`.

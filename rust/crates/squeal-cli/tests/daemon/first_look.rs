@@ -226,6 +226,48 @@ fn a_start_with_nothing_changed_says_all_current_without_a_run() {
     }
 }
 
+/// The first look took longer than an answer of the daemon may, and ended within
+/// the time of the command. The question after it has time of its own (032-1439).
+/// A look that does not end leaves the command its 2 s, and no more.
+#[test]
+fn a_start_gives_up_on_a_slow_first_look_only_at_the_end_of_its_time() {
+    let repo = project();
+    let gate = Gate::new(&repo);
+    assert_eq!(say(&mut gate.start(&repo, &repo.root), &[]).0, Some(0));
+    settle(&repo, 0);
+    answered(&repo);
+    for ends in [true, false] {
+        stop(&repo);
+        gate.arm(CUTS[1]);
+        let began = Instant::now();
+        let start = spawn(gate.start(&repo, &repo.root));
+        gate.held();
+        // The daemon has compared the files, and cannot store that yet.
+        let db = Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        gate.open();
+        let out = if ends {
+            thread::sleep(Duration::from_millis(1200));
+            db.execute_batch("COMMIT").unwrap();
+            start.wait_with_output().unwrap()
+        } else {
+            let out = start.wait_with_output().unwrap();
+            db.execute_batch("COMMIT").unwrap();
+            out
+        };
+        let took = began.elapsed();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let current = text.contains("all 1 test file current");
+        // On a slow computer the first look can need all of it, too.
+        let whole = took >= Duration::from_secs(2);
+        assert!(ends && current || whole, "{ends} {took:?}: {text}");
+        assert!(ends || text.contains("No verdict"), "{took:?}: {text}");
+        assert!(took < BOUND, "{took:?}");
+        println!("{ends} {took:?}");
+    }
+}
+
 /// What an install of version `n` leaves in a folder that worktrees share.
 fn install(at: &Path, n: u8) {
     let dep = at.join("dep");

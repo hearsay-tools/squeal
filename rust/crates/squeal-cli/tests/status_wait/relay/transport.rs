@@ -127,7 +127,7 @@ fn answered(reply: &[u8], answer: Instead) -> io::Result<Vec<u8>> {
     };
     fields.truncate(2);
     fields.extend(match answer {
-        Instead::Lose => return Err(io::Error::other("no answer to give")),
+        Instead::Lose | Instead::Hold(_) => return Err(io::Error::other("no answer to give")),
         Instead::Take => [Value::Bool(true), object! {}],
         Instead::Refuse(why) => [Value::Bool(false), Value::Int(why as i64)],
     });
@@ -202,7 +202,7 @@ pub(super) fn relay(
                 Some(Instead::Refuse(_) | Instead::Take) => {
                     only_read(&frame).and_then(|f| up.write_all(&f))
                 }
-                Some(Instead::Lose) | None => up.write_all(&frame),
+                Some(Instead::Lose | Instead::Hold(_)) | None => up.write_all(&frame),
             };
             // The daemon hangs up on a connection that brings no request for 2 s
             // (`socket/desk.rs`), and a rule may hold one longer.
@@ -254,6 +254,13 @@ fn respond(
     if let Some(Instead::Lose) = answer {
         return Ok(());
     }
+    let answer = match answer {
+        Some(Instead::Hold(time)) => {
+            std::thread::sleep(time);
+            None
+        }
+        answer => answer,
+    };
     let reply = match answer {
         Some(answer) => log.record("answer", answered(&reply, answer))?,
         None => told_queue(reply, told),

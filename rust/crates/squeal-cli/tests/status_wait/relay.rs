@@ -155,6 +155,8 @@ pub(super) enum Instead {
     Take,
     /// The daemon takes it, but its answer never arrives.
     Lose,
+    /// The daemon takes it, and its own answer arrives so much later.
+    Hold(Duration),
 }
 
 /// Runs on each request, with those that came before it.
