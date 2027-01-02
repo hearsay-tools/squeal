@@ -1,0 +1,31 @@
+name: Review 269 b mac
+on: {push: {branches: [probe/review-269-b-mac-2]}}
+permissions: {contents: read, actions: read}
+env: {GH_TOKEN: '${{ github.token }}', GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  scenes:
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy: {fail-fast: false, max-parallel: 1, matrix: {what: [vitest-5, jest]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: squeal--v0.1.812, path: stable812, sparse-checkout: plugins/claude-code}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: gh run download 53283220530 -R hearsay-tools/squeal -p 'mac-*' -D dl && ls dl/*
+      - run: |
+          set -euo pipefail
+          export PACKAGES=$RUNNER_TEMP/packages DEPS=$RUNNER_TEMP/deps
+          for a in repair base; do mkdir -p "$PACKAGES/$a"; tar xzf dl/mac-$a/*.tar.gz -C "$PACKAGES/$a"; done
+          mkdir -p "$PACKAGES/stable"; cp -R stable812/plugins/claude-code/. "$PACKAGES/stable/"
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/peer" node@22.19.0
+          export SQUEAL_PEER_NODE=$RUNNER_TEMP/peer/node_modules/node/bin/node
+          for one in vitest-5:vitest@5.0.3 jest:jest@30.2.0; do
+            mkdir -p "$DEPS/${one%%:*}"; echo '{"name":"p","private":true}' > "$DEPS/${one%%:*}/package.json"
+            (cd "$DEPS/${one%%:*}" && npm install --silent --no-audit --no-fund "${one#*:}")
+          done
+          cp -Rc "$DEPS" "$DEPS-hand"
+          for a in repair base stable; do "$PACKAGES/$a/bin/squeal" --version; done
+          python3 -u .github/observe.py '${{ matrix.what }}' 'leave;restarts;copy;uuid;count;links;latest link;whole tree;fixed parent;setup makes;setup makes, test counts;prune'
