@@ -58,3 +58,17 @@ So a repair that only ends `unshown` brings back the base. The source folder as 
 | seven more worktrees | 10.6, 10.0, 10.4 s | 10.0, 10.1, 12.95 s | 0.97 | |
 
 Nothing is more than 10 % worse. One of the three head rounds took 13 s for the worktrees; the other two did not. The memory is the sum of all processes, not the daemon alone: my match for the daemon found nothing.
+
+Ten daemon starts with 1,000 test files, 3 pairs by turns, EPYC 7763, 4 CPUs, steal 0 % ([53278597754](https://github.com/hearsay-tools/squeal/actions/runs/53278597754)). Medians of each pair.
+
+| | base | head | head / base | stable |
+| --- | --- | --- | --- | --- |
+| processor seconds of one start, nothing changed | 5.13, 5.12, 4.91 | 1.37, 1.39, 1.39 | 0.27 | 4.80, 4.55, 4.49 |
+| the same, one module changed while stopped | 5.80, 5.86, 5.55 | 2.01, 2.04, 2.04 | 0.35 | 4.74, 4.53, 4.46 |
+| peak of RssAnon, all processes, nothing changed | 193, 192, 191 MiB | 128, 132, 128 MiB | 0.67 | 370, 368, 370 MiB |
+| the same, one module changed | 191, 192, 191 MiB | 136, 135, 136 MiB | 0.71 | 357, 348, 350 MiB |
+| first answer for one test, nothing changed | 0.89, 0.94, 0.85 s | 0.84, 0.87, 0.90 s | 0.99 | 2.3 s |
+| all 1,000 current again, one module changed | 1.55, 1.61, 1.51 s | 1.51, 1.56, 1.57 s | 1.00 | 3.5 s |
+| the start command | 0.19, 0.23, 0.17 s | 0.17, 0.23, 0.23 s | 1.19 | 0.50 s |
+
+Only the start command has a ratio over 1.10. Both versions move between 0.17 and 0.23 s, and one pair makes the ratio, so this is no shown loss. Every first answer was right, 15 of 15 per version.
