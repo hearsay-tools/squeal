@@ -1,6 +1,6 @@
 # Combined review of beta.269, part a: daemon, waits, restarts
 
-**In progress.** No blocker so far. Part a of two, by Claude Opus 5.6 on Claude code.
+**Preliminary: no blocker on `1b24ba4f09`.** The difference to the repaired head is still to be reviewed. Part a of two, by Claude Opus 5.6 on Claude code.
 Source `1b24ba4f09f25216b9cbd382683503026ec7760a`, base `1d12f53e0c415cae38bbedbb648e54ade37375d2`
 (source of beta.268). Import lists that lead elsewhere after a restart (1413 A) and left folders
 with random names (1424) are in repair from other reviews and are left out here, as agreed.
@@ -51,8 +51,47 @@ source, folder, two names, the new source, no name), then `run --all`, status an
 - Time without the slow resolver: 1,036 waits in 180 pairs. Median difference 0 ms, head more than
   0.5 s later in 21 and earlier in 71; last answer of a pair: median -1 ms, at most +1,009 ms.
 
-## Open
+53286131947, the two doubts of the runs before.
 
-Being repeated in 53286131947: how often the Stop hook reaches its limit on each program, the same in a
-project of 600 test files right after an update, and the macOS waits without an answer in a moved
-worktree.
+| Question | Base | Head |
+| --- | --- | --- |
+| Stop hook at its 1.8 s limit, slow resolver, after stop and start (10 scenes) | 7 | 4 |
+| The same after an update (10 scenes) | 5 | 10, in 9 of them twice |
+| 600 files, normal resolver, after an update, lists taken over (4 scenes) | 713 to 988 ms | none taken over |
+| The same scenes, lists made anew | none made anew | 1,602 to 1,641 ms |
+| 600 files after an update and an edit of the setup file, both make the lists anew | 1,635 ms | 1,667 ms |
+| 600 files after stop or kill, both take the lists over (2 scenes) | 909, 1,046 ms | 950, 1,041 ms |
+| macOS, moved worktree, six waits at once: scenes without an answer, of 20 | 7 | 11 |
+| The same on Linux, of 16 | 1 | 0 |
+| Moved worktree, one wait alone for a source or a folder, both systems: no answer, of 8 | 8 | 8 |
+
+## Notes, none blocks
+
+1. **The first turn-end hook after this update is slower once.** Proven. This beta changes what a list
+   of imports is compared by (`src/runners/vitest/shared-walk.ts`), so no list of the version before is
+   taken over and all are made anew. The hook waits for them: 1.6 s at 600 files instead of 0.7 to
+   1.0 s. With more files it will reach its limit of 1.8 s. The base is as slow when it has to make
+   them anew. At the limit the hook ends without a word, and the failure is told by a later hook: no
+   scene lost one or told it twice. My older program is the base's source with another number, so
+   its lists fit the base; the real 267 or 268 may differ there.
+2. **A wait for a source or a folder in a moved worktree ends with exit 3.** Proven, on both programs,
+   every time when it is alone: the test has no result under this key and the baseline only looks up.
+   Beside a wait for the test file it gets an answer if that one asks for the run first. So the
+   difference on macOS (11 against 7 of 20) is the order of waits that start together, not a lost
+   answer. It names the file and the reason.
+3. **After an update the same happens with `route`**: exit 3 on the head where the base gives a wrong
+   verdict.
+4. **A wait for a folder alone never wakes a sleeping remote when nothing is listed yet.** Proven, on
+   both programs: no verdict after 40 s. `relevant()` in `status_wait/wake.rs` leaves folder names out.
+5. One of 12 waits for a folder beside a sleeping remote, right after a branch switch, ended with
+   exit 3 after 0.4 s on the head. Not seen again. Unverified.
+6. Vitest 3.2.4 runs on neither program.
+
+## Not tested
+
+- What 1413 A and 1424 repair, left out as agreed.
+- The way back to stable 0.1.812, the installer, and an update from the published 267 or 268 files.
+- A remote over real SSH; a real large project (the largest here has 600 small files).
+- Vitest 3 (see note 6), pytest, Jest, Codex and Pi hooks.
+- Lint, typecheck, build of the worktree, the Rust tests and the full CI of this head: not run by me.
+- The benchmark (`docs/process.md` step 6c).
