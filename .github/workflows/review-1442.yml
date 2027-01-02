@@ -1,0 +1,69 @@
+name: Review 1442
+on: {push: {branches: [probe/review-1442-391-a]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false, sparse-checkout: .github/probe}
+      - uses: actions/checkout@v4
+        with: {path: source, persist-credentials: false, ref: 567805364ccd1f45ffb7764754665e03b92628ea, fetch-depth: 2}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: source/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: source/.node-version}
+      - name: Environment
+        working-directory: source
+        run: |
+          git rev-parse HEAD; git cat-file -t e1b56858732e4823eefba8e5d677f53776ea4aa0
+          mkdir -m700 "$RUNNER_TEMP/r"
+          export TMPDIR="$RUNNER_TEMP/r"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          cd rust; rustup toolchain install
+      - name: Before
+        working-directory: source
+        run: |
+          git switch --detach e1b56858732e4823eefba8e5d677f53776ea4aa0
+          git rev-parse HEAD; git status --short; test -z "$(git status --porcelain)"
+          (cd rust && cargo build --locked -p squeal-cli --bin squeal)
+          python3 -u ../probe/.github/probe/1442.py base || echo INCOMPLETE-e1b56858732e4823eefba8e5d677f53776ea4aa0
+          git status --short; git diff --exit-code
+          cd rust
+          git restore --source 567805364ccd1f45ffb7764754665e03b92628ea -- crates/squeal-engine/tests/assembly/start_folders.rs crates/squeal-engine/tests/assembly/start_folders.rs
+          git diff --stat
+          cargo test --locked -p squeal-engine --test assembly -- each_look_before_the_first_listing_compares_the_ignored_files_that_tests_read --ignored --nocapture --test-threads=1 && echo unexpected-green || echo red=$?
+          python3 ../../probe/.github/probe/1442.py cost >> crates/squeal-engine/tests/assembly/start_folders.rs
+          cargo test --locked -p squeal-engine --test assembly -- review_cost --nocapture --test-threads=1 || echo INCOMPLETE-COST
+          git restore -- crates/squeal-engine/tests/assembly/start_folders.rs crates/squeal-engine/tests/assembly/start_folders.rs
+          git switch --detach 567805364ccd1f45ffb7764754665e03b92628ea
+      - name: After
+        if: always()
+        working-directory: source
+        run: |
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = 567805364ccd1f45ffb7764754665e03b92628ea
+          git status --short; test -z "$(git status --porcelain)"
+          (cd rust && cargo build --locked -p squeal-cli --bin squeal)
+          python3 -u ../probe/.github/probe/1442.py head || echo INCOMPLETE-HEAD
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly -- start_folders:: --ignored --nocapture --test-threads=1
+          cargo fmt --check
+          python3 ../../probe/.github/probe/1442.py cost >> crates/squeal-engine/tests/assembly/start_folders.rs
+          cargo test --locked -p squeal-engine --test assembly -- review_cost --nocapture --test-threads=1 || echo INCOMPLETE-COST
+          git restore -- crates/squeal-engine/tests/assembly/start_folders.rs
+      - name: Tree
+        if: always()
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = 567805364ccd1f45ffb7764754665e03b92628ea
+          pnpm run lint > "$TMPDIR/lint" 2>&1 || { tail -50 "$TMPDIR/lint"; exit 1; }; tail -4 "$TMPDIR/lint"
+          pnpm run typecheck
+          pnpm run build
+          git status --short; git diff --exit-code; test -z "$(git status --porcelain)"
