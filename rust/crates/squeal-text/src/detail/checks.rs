@@ -6,7 +6,7 @@ use squeal_json::{JsString, Value};
 
 use crate::check::CheckId;
 use crate::daemon::Daemon;
-use crate::decode::{Decoded, Fields, boolean, list, number, one_of, text};
+use crate::decode::{Decoded, Fields, boolean, list, number, one_of, only_true, text};
 use crate::detail::remote::{DORMANT_REASON, DORMANT_UNLISTED, lease_wait_unlisted};
 use crate::js;
 use crate::js::num;
@@ -253,6 +253,11 @@ pub struct NotCurrentHeader {
     pub runner_part_pending: Option<bool>,
     pub awaiting_install: Option<bool>,
     pub failed_runners: Option<JsString>,
+    /// So many files can have a result of other imports: a daemon that starts takes
+    /// each import list from the store, and its runner confirms it later (032-1425).
+    pub unconfirmed: f64,
+    /// The daemon did not say how many: so many can it be.
+    pub unconfirmed_untold: bool,
 }
 
 /// `remoteState?: "dormant"`: present is dormant, any other value fails.
@@ -290,13 +295,39 @@ impl NotCurrentHeader {
             runner_part_pending: f.opt("runnerPartPending", boolean)?,
             awaiting_install: f.opt("awaitingInstall", boolean)?,
             failed_runners: failed_runners(&f)?,
+            unconfirmed: f.opt("unconfirmedImports", number)?.unwrap_or_default(),
+            unconfirmed_untold: f.opt(UNCONFIRMED_UNTOLD, only_true)?.is_some(),
         })
     }
 }
 
+/// The mark of a status whose daemon did not say how many import lists are open.
+pub const UNCONFIRMED_UNTOLD: &str = "unconfirmedUntold";
+
+/// What any count of all test files says while import lists are open: that it is no pass
+/// yet, and what helps (032-1425). In the sentence of the count, also in a hook's.
+/// `untold`: the daemon did not say in time whether any is open.
+pub fn unconfirmed_text(files: f64, untold: bool, command: &JsString) -> JsString {
+    let (verb, what) = match files {
+        1.0 => ("is", "it imports"),
+        _ => ("are", "they import"),
+    };
+    let files = plural(files, "test file");
+    js![
+        if untold {
+            format!("the daemon did not say in time whether {files} {verb} confirmed, ")
+        } else {
+            format!("{files} {verb} not confirmed yet, as Squeal still reads what {what} here, ")
+        },
+        "so a failure may still come (`",
+        command,
+        " status --wait <test file>` waits for the confirmed result of one)"
+    ]
+}
+
 /// `notCurrentText(header)`: `; not current: 8 of 10 test files (2 queued, 6 stale), 80 tests
 /// (20 queued, 60 stale)`, or why the files are not listed; empty without `testFileCounts`.
-pub fn not_current_text(header: &NotCurrentHeader) -> JsString {
+pub fn not_current_text(header: &NotCurrentHeader, command: &JsString) -> JsString {
     let Some(files) = header.test_file_counts else {
         return JsString::new();
     };
@@ -314,6 +345,10 @@ pub fn not_current_text(header: &NotCurrentHeader) -> JsString {
     }
     let mut parts: Vec<JsString> = Vec::new();
     let unlisted = header.runner_part_pending == Some(true);
+    if header.unconfirmed > 0.0 {
+        let untold = header.unconfirmed_untold;
+        parts.push(unconfirmed_text(header.unconfirmed, untold, command));
+    }
     parts.push(files_text(header, files, unlisted).into());
     if unlisted {
         parts.push(
@@ -349,6 +384,9 @@ fn files_text(header: &NotCurrentHeader, files: ValidityCounts, unlisted: bool) 
     }
     if total == 0.0 {
         return "the daemon listed no test files".to_owned();
+    }
+    if header.unconfirmed > 0.0 {
+        return format!("{} with a result", plural(total, "test file"));
     }
     let live = matches!(&header.daemon, Some(Daemon::Alive(a)) if a.late.is_none());
     if unlisted || !live || header.awaiting_install == Some(true) || header.failed_runners.is_some()

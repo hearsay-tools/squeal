@@ -129,7 +129,10 @@ impl Registration {
         // A later heartbeat proves nothing about the original presence. Keep
         // that observation, and require equality of every other header fact.
         let live = seed::bounded(&i.status.raw);
-        let mut live = live.as_object().ok_or(Error::InvalidQuery)?.clone();
+        let live = live.as_object().ok_or(Error::InvalidQuery)?;
+        // The seed had no runner to ask for this. It does not change the evidence.
+        let rest = live.iter().filter(|(k, _)| **k != UNCONFIRMED);
+        let mut live: squeal_json::Object = rest.map(|(k, v)| (k.clone(), v.clone())).collect();
         live.insert("daemon", saved.header["daemon"].clone());
         // The seed could not know the queue. This proof does: no file has a
         // phase the seed lacks, so its lines may say so again (032-575).
@@ -137,6 +140,9 @@ impl Registration {
         queue_told(&mut header);
         if to_string(&Value::Object(live)) != to_string(&header) {
             return Ok(None);
+        }
+        if let (Some(n), Value::Object(header)) = (i.status.raw.get(UNCONFIRMED), &mut header) {
+            header.insert(UNCONFIRMED, n.clone());
         }
         let failures = producer::annotate(
             tx,

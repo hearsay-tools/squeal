@@ -2,7 +2,7 @@ use super::decision::Decision;
 use super::*;
 use squeal_text::{
     check::CheckId,
-    detail::checks::{NotCurrentHeader, failure_count_text, not_current_text},
+    detail::checks::{NotCurrentHeader, UNCONFIRMED_UNTOLD, failure_count_text, not_current_text},
     words::plural,
 };
 
@@ -51,14 +51,14 @@ pub(super) fn unavailable(status: Value, opts: &Options, io: &mut Io<'_>) -> u8 
 pub(super) fn check(f: &Value) -> Option<CheckId> {
     CheckId::decode(&f["check"], "check").ok()
 }
-pub(super) fn worktree(status: &Value) -> String {
+pub(super) fn worktree(status: &Value, command: &squeal_json::JsString) -> String {
     let all = list(&status["knownFailures"])
         .iter()
         .filter(|f| f["validity"] == "current")
         .filter_map(check)
         .collect::<Vec<_>>();
     let rest = NotCurrentHeader::decode(status, "status")
-        .map(|h| not_current_text(&h).to_string_lossy().into_owned())
+        .map(|h| not_current_text(&h, command).to_string_lossy().into_owned())
         .unwrap_or_default();
     format!(
         ". Worktree: known failures {}{rest}",
@@ -144,7 +144,7 @@ pub(super) fn print(
             insert(&mut payload, "takingResults", true);
             line += "; CI's results for this worktree are still being fetched, so wait again";
         }
-        line += &worktree(status);
+        line += &worktree(status, &command);
         if a.outcome == "quiet" && edit::nothing_runs(status) {
             insert(&mut payload, "nothingRunsByItself", true);
             line += ". Nothing left runs by itself; waiting again changes nothing.";
@@ -155,6 +155,14 @@ pub(super) fn print(
                         command = command.to_string_lossy()
                     );
                 }
+            }
+        }
+        let open = n(&status["unconfirmedImports"]);
+        if open > 0 {
+            insert(&mut payload, "complete", false);
+            insert(&mut payload, "unconfirmedImports", open);
+            if yes(&status[UNCONFIRMED_UNTOLD]) {
+                insert(&mut payload, UNCONFIRMED_UNTOLD, true);
             }
         }
         insert(&mut json, "wait", payload);

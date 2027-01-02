@@ -66,6 +66,14 @@ describe("binary gaps (spec 032 D6)", () => {
     );
   });
 
+  it("leaves out how busy the computer is now, not the load that a failure recorded", () => {
+    const now = (load: string) => ran(`{\n  "host": {\n    "loadAverage": ${load},\n  }\n}\n`);
+    expect(differences(now("2.61"), now("12"))).toEqual([]);
+    expect(differences(now("2.61"), now("null"))).toHaveLength(1);
+    const failure = (load: string) => ran(`{\n      "loadAverage": ${load}\n}\n`);
+    expect(differences(failure("2.61"), failure("2.75"))).toHaveLength(1);
+  });
+
   it("names the first lines when the first byte differs", () => {
     const [line] = differences(ran("Complexity: 1\nx\n"), ran("The store\n"));
     expect(line).toBe(

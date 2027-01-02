@@ -68,7 +68,7 @@ fn a_refused_question_is_asked_again_beside_the_next_list() {
     );
     assert!(told.is_some());
     assert_eq!((lists, asked), (3, 3));
-    // Each costs of the same half second, and no look does this for long.
+    // Each costs of the same time, and no look does this for long.
     let (mut ask, began) = (Ask::new(), Instant::now());
     let told = ask.proves(
         &s.look(),
@@ -83,13 +83,20 @@ fn a_refused_question_is_asked_again_beside_the_next_list() {
     assert!(began.elapsed() < MOST_LISTING);
 }
 
-/// All its comparisons together get half a second.
+/// All its comparisons together get half a second, and as much for those of others that
+/// they stand behind. Then the others have a pause from them. One that needs more than a whole round gets more in the next.
 #[test]
-fn a_slow_comparison_is_given_up_for_the_whole_wait() {
+fn a_slow_comparison_is_given_up_until_the_next_round() {
     let mut s = seen(false);
     let mut ask = Ask::new();
     let mut left = vec![];
-    for n in 0..4 {
+    for n in 0..8 {
+        if n == 4 || n == 6 {
+            assert_eq!(left.len(), n / 2, "{left:?}");
+            assert!(ask.next > Instant::now() + ROUND * 2);
+            ask.next = Instant::now();
+        }
+        let one = if n < 4 { 600 } else { 9000 };
         s.selected.rows = vec![format!("run {n}")];
         assert!(
             !ask.proves(
@@ -99,18 +106,17 @@ fn a_slow_comparison_is_given_up_for_the_whole_wait() {
                 |end| {
                     let time = end.saturating_duration_since(Instant::now());
                     left.push(time);
-                    std::thread::sleep(time.min(Duration::from_millis(300)));
+                    std::thread::sleep(time.min(Duration::from_millis(one)));
                     Err(io::ErrorKind::TimedOut.into())
                 }
             )
             .is_some()
         );
     }
-    assert_eq!(left.len(), 2, "{left:?}");
-    assert!(
-        left[0] <= MOST_TIME && left[1] <= Duration::from_millis(200),
-        "{left:?}"
-    );
+    assert_eq!(left.len(), 4, "{left:?}");
+    let most = [ROUND * 2, Duration::from_millis(400), ROUND * 2, ROUND * 4];
+    assert!(left.iter().zip(most).all(|(a, b)| *a <= b), "{left:?}");
+    assert!(left[2] > ROUND && left[3] > ROUND * 2, "{left:?}");
 }
 
 /// The question about the list and the one about the files have that half together.
@@ -148,7 +154,7 @@ fn the_time_until_there_is_a_list_is_not_the_time_to_compare() {
         let (mut asked, began) = (false, Instant::now());
         let no = |end: Instant| {
             assert!(end <= began + MOST_LISTING + Duration::from_millis(50));
-            std::thread::sleep(MOST_TIME / 2);
+            std::thread::sleep(ROUND / 2);
             false
         };
         let told = ask.proves(&s.look(), later(), no, |_| {
@@ -158,11 +164,11 @@ fn the_time_until_there_is_a_list_is_not_the_time_to_compare() {
         assert!(told.is_none() && !asked);
     }
     let slow = |_| {
-        std::thread::sleep(MOST_TIME);
+        std::thread::sleep(ROUND);
         true
     };
     let told = ask.proves(&s.look(), later(), slow, |end| {
-        assert!(end.saturating_duration_since(Instant::now()) > MOST_TIME / 2);
+        assert!(end.saturating_duration_since(Instant::now()) > ROUND / 2);
         Ok(s.now.clone())
     });
     assert!(told.is_some());

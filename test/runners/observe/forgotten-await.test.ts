@@ -29,16 +29,25 @@ const CALLS = {
   mkdtemp: "mkdtemp(here + '/gone/x-')",
   mkdir: "mkdir(here + '/gone/x')",
 };
-const ESM = 'import fs from "node:fs";\nconst here = import.meta.dirname;';
+const ESM =
+  'import fs from "node:fs";\nimport { inspect } from "node:util";\nconst here = import.meta.dirname;';
 type Call = keyof typeof CALLS;
+
+/**
+ * Until `made` has failed, and Node has told of it if nobody handles that. To look at a promise is
+ * not to handle it. A fixed time was too short on a busy machine.
+ */
+const FAILED = `const turn = () => new Promise((done) => setTimeout(done, 5));
+  while (inspect(made).includes("<pending>")) await turn();
+  await turn();`;
 
 /** One file per way to hold the promise, so an error of one file is that way's alone. */
 const bodies = (call: string) => ({
-  forgotten: `fs.promises.${call}; await new Promise((done) => setTimeout(done, 100));`,
+  forgotten: `const made = fs.promises.${call}; ${FAILED}`,
   awaited: `let code; try { await fs.promises.${call}; } catch (error) { code = error.code; }
   if (code !== "ENOENT") throw new Error("not caught: " + code);`,
   attached: `const made = fs.promises.${call}; let code; made.catch((error) => { code = error.code; });
-  await new Promise((done) => setTimeout(done, 100));
+  ${FAILED}
   if (code !== "ENOENT") throw new Error("not caught: " + code);`,
 });
 type Way = keyof ReturnType<typeof bodies>;
@@ -64,7 +73,8 @@ function verdicts(report: RunReport, extension: string): Record<Way, string> {
       ...report.results.filter((r) => r.check.testPath === path).flatMap((r) => r.errors),
       ...report.fileErrors.filter((f) => f.testFile.path === path).flatMap((f) => f.errors),
     ];
-    if (errors.length === 0) return "pass";
+    if (errors.length === 0)
+      return report.results.some((r) => r.check.testPath === path) ? "pass" : "no result";
     return errors.map((error) => /ENOENT/.exec(error.message)?.[0] ?? error.message).join(" and ");
   };
   return { forgotten: of("forgotten"), awaited: of("awaited"), attached: of("attached") };
@@ -105,7 +115,11 @@ describe("a test that forgets the await of a failing call (032-590)", SLOW, () =
           if (!resolved.ok) throw new Error(resolved.note);
           const root = tree({
             "jest.config.js": 'module.exports = { testEnvironment: "node" };\n',
-            ...files(call, 'const fs = require("node:fs");\nconst here = __dirname;', "js"),
+            ...files(
+              call,
+              'const fs = require("node:fs");\nconst { inspect } = require("node:util");\nconst here = __dirname;',
+              "js",
+            ),
           });
           symlinkSync(join(installed, "node_modules"), join(root, "node_modules"));
           const observe = { recorder: observeRecorder() as string, out: join(root, ".observed") };

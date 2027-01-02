@@ -65,7 +65,7 @@ use squeal_states::{
     model::{Outcome, Validity},
 };
 use squeal_status::Daemon;
-use std::{path::Path, time::Instant};
+use std::{path::Path, sync::Arc, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
 /// So long a wait asks again which tests a path selects.
@@ -148,12 +148,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let Some(store) = Store::new(&root, &io.cwd, opts) else {
         return report::unavailable(snapshot::read(io, opts, &Daemon::default()), opts, io);
     };
+    let store = Arc::new(store);
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
     // `unasked`: what the store alone tells beside a daemon that has not said
     // its queue.
     let (live, unasked) = match Live::discover(&root, end) {
-        Ok(live) => (Some(live), snapshot::daemon(None)),
+        Ok(live) => (Some(Arc::new(live)), snapshot::daemon(None)),
         Err(e) => (None, unanswered(&root, &e, io)),
     };
     // If the upgrade commits during the read, its mark cannot vouch for a
@@ -167,6 +168,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let mut confirmed = None;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
+    let mut wake_asked = false;
     let mut short_probe = false;
     let mut pace = match opts.wait {
         Some(wait) if named_wait => pace::Pace::named(wait),
@@ -227,10 +229,17 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .as_ref()
             .filter(|_| !opts.paths.is_empty() || window.is_some())
             .and_then(|l| {
-                heard(match opts.paths.is_empty() {
+                let look = || match opts.paths.is_empty() {
                     true => l.status(!refreshed, by),
                     false => l.look(!refreshed, (&names, named_wait), by),
-                })
+                };
+                if !wake_pending || refreshed || probing {
+                    return heard(look());
+                }
+                let (seen, woken) = l.waking(&store, by, io, look);
+                wake_pending = woken == live::Woken::No;
+                wake_asked = woken == live::Woken::Asked;
+                heard(seen)
             });
         let call = pass.elapsed();
         refreshed |= observation.is_some();
@@ -263,12 +272,18 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut phase_gap = false;
         let mut queue = false;
         let mut edits = None;
+        // Results found by import lists that the daemon still confirms (032-1425).
+        // The pages say of which files. Mostly there is none, and no page is read.
+        let unconfirmed = n(&obs["unconfirmed"]);
         if refreshed
             && yes(&obs["ready"])
             && !yes(&obs["quiet"])
             && !yes(&obs["conflict"])
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
-            && (window.is_some() || sel.needs_phases() || sel.files.iter().any(|f| f.told))
+            && (window.is_some()
+                || unconfirmed > 0
+                || sel.needs_phases()
+                || sel.files.iter().any(|f| f.told))
         {
             match l.phases(obs, confirmed, by) {
                 Ok(p) => {
@@ -278,9 +293,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         edits = Some(p);
                     } else {
                         sel.overlay(&p, named_wait);
+                        if named_wait {
+                            sel.hold_for_folders(&p);
+                        }
                     }
                 }
-                Err(_) => phase_gap = named_wait && sel.needs_phases() || window.is_some(),
+                Err(_) => {
+                    phase_gap =
+                        named_wait && sel.needs_phases() || window.is_some() || unconfirmed > 0;
+                }
             }
         }
         let before = live
@@ -318,6 +339,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         };
         selected.disk = disk;
         selected.ready = Some(refreshed && yes(&obs["ready"]));
+        selected.still_confirms(unconfirmed);
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
         if wake_pending
@@ -330,6 +352,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 refreshed = false;
                 continue;
             }
+        }
+        // The daemon has the wake, and may have answered before it took it.
+        if std::mem::take(&mut wake_asked) && status["remoteState"] == "dormant" {
+            refreshed = false;
+            continue;
         }
         // The probe was too short for this listing, which goes on in the
         // daemon. No remote is known to sleep: ask on, with the whole wait.
@@ -351,6 +378,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // This pass's own cut, unmoved from its status call to its proof.
         let still = proof.as_ref().zip(before.as_ref()).map(|(p, b)| {
             same_cut(b, p)
+                && same_lists(obs, p)
                 && p["revision"] == status["revision"]
                 && p["revision"] == obs["revision"]
         });
@@ -512,7 +540,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 // Keys move as long as tests run, and each move refuses the
                 // question for a moment: then only the deadline ends the wait.
                 let since = *unanswered.get_or_insert_with(Instant::now);
-                let over = since.elapsed() >= UNANSWERED && !yes(&obs["running"]);
+                let over =
+                    since.elapsed() >= UNANSWERED && !yes(&obs["running"]) && unconfirmed == 0;
                 if opts.wait.is_none() || over {
                     outcome = Some("timeout");
                 }
@@ -581,7 +610,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         still::Still::of_edits(revision, &selected, newest, start.elapsed())
                     });
                 }
-                pauses.take(pause, still, live.as_ref(), &store, end);
+                pauses.take(pause, still, live.as_deref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());
                 (!pace.may_start(left)).then_some(left)
             }
@@ -797,6 +826,14 @@ pub(crate) fn same_cut(a: &Value, b: &Value) -> bool {
     ]
     .iter()
     .all(|k| a[*k] == b[*k])
+}
+
+/// Whether no import list got unconfirmed from `a` to `b`. One that was confirmed
+/// can turn back: a list that is another one here puts all the others in doubt. So
+/// what the first answer says of each file holds for the second one only then
+/// (032-1425).
+pub(crate) fn same_lists(a: &Value, b: &Value) -> bool {
+    n(&b["unconfirmed"]) == 0 || a["walksTaken"] == b["walksTaken"]
 }
 
 #[cfg(test)]

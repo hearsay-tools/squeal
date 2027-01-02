@@ -43,6 +43,9 @@ pub struct Control<'a> {
     pub look_failed: bool,
     /// One of them is being tried again now.
     pub retrying: bool,
+    /// Test files whose walk was taken over, and not made here yet (032-1425).
+    pub unconfirmed: usize,
+    pub walks_taken: u64,
 }
 impl Control<'_> {
     /// For a hook that names its files. At most one of the two is not `No`.
@@ -240,6 +243,8 @@ impl WorktreeEngine {
             failed_runners,
             look_failed: self.look_failed,
             retrying,
+            unconfirmed: self.unconfirmed(),
+            walks_taken: self.walks_taken(),
             files: self.inventory.len(),
             hosts: self.hosts.len(),
             events: self.events,
@@ -335,6 +340,9 @@ pub struct FileView<'a> {
     /// Its new failure stands, and the file runs or waits to run once more to
     /// confirm it (032-904). `phase` does not say so.
     pub looks_again: bool,
+    /// It has no result while somebody writes in this folder, which its test lists
+    /// (032-1394). A request waits for it.
+    pub awaits_folder: Option<&'a str>,
     /// Its key is of a walk that another worktree made, and this one not yet.
     pub unconfirmed: bool,
 }
@@ -552,6 +560,12 @@ impl<'a> StatusView<'a> {
                     moment_pending: false,
                     rests: e.scheduler.rests(id),
                     looks_again,
+                    awaits_folder: (!current)
+                        .then(|| {
+                            e.listing
+                                .hidden_of(&e.ledger, Some(e.now), |dir| key.lists(dir))
+                        })
+                        .flatten(),
                     unconfirmed: !e.walks.unconfirmed.is_empty()
                         && e.has_unconfirmed(&TestFileRef::new(&name.0, path)),
                 },

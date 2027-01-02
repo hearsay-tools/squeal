@@ -14,18 +14,26 @@ pub(super) struct Listed {
     published: Option<Instant>,
     /// The runs that wait had their turn since that publication.
     offered: bool,
+    /// A listing began then, and none was published since.
+    waits: Option<Instant>,
 }
 
 impl Listed {
     pub fn begin(&mut self, whole: bool) {
         self.began = whole.then(Instant::now);
+        self.waits.get_or_insert_with(Instant::now);
     }
     pub fn publish(&mut self) {
         self.published = self.began;
+        self.waits = None;
         self.offered = false;
     }
     pub fn offer(&mut self) {
         self.offered = true;
+    }
+    /// How long a listing was under way without a publication.
+    pub fn waits_ms(&self) -> Option<u64> {
+        self.waits.map(|at| at.elapsed().as_millis() as u64)
     }
 }
 

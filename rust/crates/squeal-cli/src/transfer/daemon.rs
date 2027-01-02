@@ -1,13 +1,16 @@
 //! A fresh daemon gets first refusal. Once accepted, only it can report the outcome.
 use super::{ImportOptions, Path, Repo, Value};
-use crate::remote::ask;
+use crate::{remote::ask, run::live::Live};
 use squeal_ci::transfer::ImportCounts;
 use squeal_json::object;
 use squeal_store::{
     SCHEMA_VERSION, StoreKind, read,
     repos::{worktree, worktree_liveness},
 };
-use std::{thread, time::Duration};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 fn accepted(v: &Value) -> bool {
     v["ok"].as_bool() == Some(true) && v["type"] == "import"
@@ -91,6 +94,10 @@ fn decode(out: &Value) -> Result<(ImportCounts, bool), String> {
 
 /// Best effort after closing the store. A vanished daemon will read the keys on restart.
 pub(super) fn notify(repo: &Repo) {
+    // This daemon does not read the old message below. Without a question it shows the
+    // results only after the next edit or hook (032-1427).
+    let _ = Live::connect(&repo.root, Instant::now() + Duration::from_secs(2), false)
+        .and_then(|live| live.take_stored());
     let Ok(rows) = read(&repo.path, StoreKind::Main, |s| {
         s.select(
             "worktrees",

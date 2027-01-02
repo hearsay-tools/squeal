@@ -49,6 +49,8 @@ pub struct Header {
     pub short_id: Option<J>,
     pub listed: bool,
     pub counts: Option<ValidityCounts>,
+    /// So many files have a result by an import list that is not confirmed here (032-1425).
+    pub unconfirmed: f64,
     pub changed: Vec<J>,
     /// Changed paths after `changed`, counted only.
     pub changed_more: usize,
@@ -107,6 +109,7 @@ impl Header {
             fresh: false,
             tiers,
             counts,
+            unconfirmed: f.opt("unconfirmedImports", number)?.unwrap_or_default(),
             daemon: f.opt("daemon", Daemon::decode)?,
             short_id: v["daemon"]["short"]["of"].as_js_str().cloned(),
             listed: f.opt("testFilesListed", boolean)?.unwrap_or(true),

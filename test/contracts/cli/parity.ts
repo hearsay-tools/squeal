@@ -89,11 +89,21 @@ export function differences(expected: Ran, actual: Ran, compareStderr = false): 
   if (expected.code !== actual.code) {
     lines.push(`exit code: expected ${expected.code}, got ${actual.code}`);
   }
-  if (!expected.stdout.equals(actual.stdout))
-    lines.push(byteDifference("stdout", expected.stdout, actual.stdout));
+  const [ours, theirs] = [withoutLoad(expected.stdout), withoutLoad(actual.stdout)];
+  if (!ours.equals(theirs)) lines.push(byteDifference("stdout", ours, theirs));
   if (compareStderr && !expected.stderr.equals(actual.stderr))
     lines.push(byteDifference("stderr", expected.stderr, actual.stderr));
   return lines;
+}
+
+/**
+ * The load of this computer now, in a status as JSON: the two sides run one after
+ * the other, so it can move between them. A failure's own load, which is recorded
+ * and stands deeper, stays.
+ */
+function withoutLoad(stdout: Buffer): Buffer {
+  const text = stdout.toString("latin1");
+  return Buffer.from(text.replace(/^( {4}"loadAverage": )\d+(\.\d+)?/gm, "$1now"), "latin1");
 }
 
 /** Where the bytes first differ, with the line each side holds there. */

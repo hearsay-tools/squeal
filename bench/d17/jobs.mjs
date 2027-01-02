@@ -26,13 +26,18 @@ export const armsOf = ({ stable, base, beta }) => [
   { arm: "repair", tag: beta },
 ];
 
-/** `lanes` is `all` or names with commas; `files` and `pairs` of the run replace the ones of each job. */
-export function jobsOf({ lanes = "all", files, pairs = 3, scene }) {
+/**
+ * `lanes` is `all` or names with commas; `files` and `pairs` of the run replace the ones of each job. A lane that has
+ * one pair in the whole table gets as many as are asked for when it is named. `results` is for `used`: the commit.
+ */
+export function jobsOf({ lanes = "all", files, pairs = 3, scene, results }) {
   if (scene) return [{ lane: "scene", files: 0, pairs }];
   const asked = lanes === "all" ? JOBS.map((j) => j.lane) : lanes.split(",");
   return asked.map((lane) => {
     const job = JOBS.find((j) => j.lane === lane) ?? { lane, files: 100 };
-    return { lane, files: files ?? job.files, pairs: Math.min(pairs, job.pairs ?? pairs) };
+    const most = lanes === "all" ? (job.pairs ?? pairs) : pairs;
+    const more = lane === "used" && results ? { results } : {};
+    return { lane, files: files ?? job.files, pairs: Math.min(pairs, most), ...more };
   });
 }
 

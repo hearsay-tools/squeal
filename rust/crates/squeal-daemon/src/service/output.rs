@@ -55,6 +55,13 @@ pub(super) fn observation(o: Observation) -> Value {
             row.insert(key, true);
         }
     }
+    // Until it is 0, a result can be one of other imports (032-1425).
+    if o.unconfirmed > 0
+        && let Value::Object(row) = &mut row
+    {
+        row.insert("unconfirmed", o.unconfirmed as i64);
+        row.insert("walksTaken", o.walks_taken as i64);
+    }
     // As rare (032-1085).
     if o.missed
         && let Value::Object(row) = &mut row
@@ -86,6 +93,7 @@ fn file(f: File) -> Value {
         Phase::Settled => "settled",
         Phase::Unknown => "unknown",
     });
+    let folder = f.awaits_folder;
     let (awaits, rests, again) = (f.awaits_moment, f.rests, f.looks_again);
     let unconfirmed = f.unconfirmed;
     let mut row = object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)};
@@ -113,6 +121,9 @@ fn file(f: File) -> Value {
     }
     if again && let Value::Object(o) = &mut row {
         o.insert("looksAgain", true);
+    }
+    if let (Some(folder), Value::Object(o)) = (folder, &mut row) {
+        o.insert("awaitsFolder", folder);
     }
     if unconfirmed && let Value::Object(o) = &mut row {
         o.insert("unconfirmed", true);
@@ -253,6 +264,7 @@ mod tests {
             moment_pending: false,
             rests: true,
             looks_again: false,
+            awaits_folder: None,
             unconfirmed: false,
         };
         let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
@@ -271,12 +283,13 @@ mod tests {
             moment_pending: false,
             rests: false,
             looks_again: true,
+            awaits_folder: Some("dist".into()),
             unconfirmed: true,
             known: None,
         };
         assert_eq!(
             squeal_json::to_string(&file(waiting)),
-            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"unconfirmed":true}"#
+            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"awaitsFolder":"dist","unconfirmed":true}"#
         );
     }
 
@@ -310,6 +323,8 @@ mod tests {
             stuck: false,
             retrying: false,
             taking: false,
+            unconfirmed: 0,
+            walks_taken: 0,
             unsatisfiable: None,
             analysis: Default::default(),
             coverage: Default::default(),

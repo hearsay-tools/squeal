@@ -1,4 +1,5 @@
 use super::*;
+use crate::listing::inspect::verify;
 use crate::{
     listing::{
         inspect::{Entry, Walk},

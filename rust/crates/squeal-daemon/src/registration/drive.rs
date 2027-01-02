@@ -28,6 +28,7 @@ mod refresh;
 mod rest;
 mod retries;
 mod runner_notes;
+mod shared_look;
 mod watch_limit;
 use super::*;
 use crate::journal::Progress;
@@ -59,6 +60,11 @@ struct Driver {
     /// Questions that wait for that one. A listing that begins after them
     /// answers them all.
     askers: VecDeque<Call>,
+    /// Waits for named files that ask while one of them has its comparison. The next
+    /// one answers them all (`drive/shared_look.rs`, 032-1395).
+    lasts: VecDeque<Call>,
+    /// This turn brought one of them, so more can have come.
+    gathers: bool,
     settled: Option<Settled>,
     turns: turns::Turns,
     burst: u8,
@@ -95,6 +101,8 @@ struct Refresh {
     since: Option<Instant>,
     // The look for a commit, which nobody waits for. Any other goes first.
     own: bool,
+    // Of a `Last`: when its comparison began.
+    began: std::cell::Cell<Option<Instant>>,
 }
 
 impl Refresh {
@@ -151,6 +159,7 @@ impl Owner {
                 None => self.mail.next(delay),
             };
             let input = driver.next_asker(input);
+            driver.gathers = false;
             if self.mail.stopped() {
                 break;
             }
@@ -312,7 +321,7 @@ impl Driver {
         if input.is_some() || self.refresh.is_some() {
             return input;
         }
-        self.askers.pop_front()
+        self.askers.pop_front().or_else(|| self.lasts.pop_front())
     }
 
     fn throttle(&mut self, now: u64) -> bool {
@@ -325,7 +334,7 @@ impl Driver {
     }
 
     fn delay(&self, now: u64, wake: u64) -> Duration {
-        if self.refresh.is_none() && !self.askers.is_empty() {
+        if self.refresh.is_none() && !(self.askers.is_empty() && self.lasts.is_empty()) {
             return Duration::ZERO;
         }
         let ms = wake.saturating_sub(now).min(25);
@@ -333,7 +342,7 @@ impl Driver {
         self.refresh.as_ref().map_or(delay, |r| {
             delay
                 .min(Duration::from_millis(5))
-                .min(r.call.deadline.saturating_duration_since(Instant::now()))
+                .min(self.until(r).saturating_duration_since(Instant::now()))
         })
     }
 
@@ -360,7 +369,7 @@ impl Driver {
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
         let mut refused = false;
-        e.set_asked(self.refresh.is_some() || !self.askers.is_empty());
+        e.set_asked(self.refresh.is_some() || !self.askers.is_empty() || !self.lasts.is_empty());
         let revision = e.ledger().number();
         let stepped = e.step_collect(
             now,
@@ -419,6 +428,9 @@ impl Driver {
             return;
         }
         self.yield_look(e, &call.command, pool.now());
+        if call.command.commanded() {
+            e.somebody_asks();
+        }
         if call.waits {
             e.raise(&call.names);
         }
@@ -454,6 +466,11 @@ impl Driver {
                     && self.askers.len() < ASKERS =>
             {
                 self.askers.push_back(call);
+                return;
+            }
+            Command::Last if self.shares() => {
+                self.gathers = true;
+                self.lasts.push_back(call);
                 return;
             }
             Command::Checkpoint(_)
@@ -528,7 +545,9 @@ impl Driver {
                     call,
                     flight_withdrawals,
                     own: false,
+                    began: Default::default(),
                 };
+                self.gathers = matches!(refresh.call.command, Command::Last);
                 if !refresh.compares() {
                     // An install changes no watched file. Try again now.
                     e.retry_failed();
@@ -559,6 +578,7 @@ impl Driver {
                         failures_due: u64::MAX,
                         since: None,
                         own: false,
+                        began: Default::default(),
                     });
                     return;
                 }
