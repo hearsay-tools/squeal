@@ -1,6 +1,8 @@
 use super::*;
 use std::fs;
 
+/// For `rounds.rs`.
+#[cfg(target_os = "linux")]
 impl Listing {
     /// As one that never stands still.
     pub(in crate::listing) fn hide(&mut self, dir: Directory) {
