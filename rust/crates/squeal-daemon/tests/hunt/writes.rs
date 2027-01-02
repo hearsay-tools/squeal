@@ -1,4 +1,4 @@
-//! 032-1356. With `HUNT_FIRST=1` one more test writes two files that
+//! 032-1443. With `HUNT_FIRST=1` one more test writes two files that
 //! `squeal.config.json` declares as its own, and goes on after that. The engine
 //! sees the writes while it runs. The step `writes` edits what the test reads,
 //! and the test has to have its answer: a run that its own write ends begins
