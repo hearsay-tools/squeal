@@ -5,7 +5,8 @@ use squeal_watch::Batch;
 
 /// A moment that came while the folder may not be listed again yet.
 const AGAIN_MS: u64 = 250;
-/// Names in a hidden folder begin a look no sooner than this after the last one.
+/// Names in a hidden folder begin a look no sooner than this after the last one. So do
+/// moves of one that a test waits for, while somebody waits for that test.
 const LOOKS_MS: u64 = 1_000;
 /// Hints of names that came or went in a hidden folder. They go into the next
 /// look. If each began one there would be time for nothing else.
@@ -161,7 +162,8 @@ impl WorktreeEngine {
         // The last write can have come with the last of the runs that were refused, or
         // just after it, and nothing else tells of it or ends the rest.
         let tries = self.try_listers(&still, false);
-        if tries | self.try_listers(&stand, true) || !stand.is_empty() {
+        let news = self.now >= self.rustles.from && self.listing.has_news(self.now);
+        if tries | self.try_listers(&stand, true) || !stand.is_empty() || news {
             self.deferred = Some(Batch {
                 reconcile: false,
                 paths: vec![],
