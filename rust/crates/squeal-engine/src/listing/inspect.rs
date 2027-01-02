@@ -2,14 +2,15 @@
 use super::{Scope, again, path, split::Threads};
 use crate::{
     paths::PathId,
+    quick::{Map, Set},
     revision::{FileStat, Ledger, down},
 };
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 use squeal_watch::{Standing, Watch};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet, hash_map},
-    ffi::OsStr,
+    collections::{BTreeSet, HashSet, hash_map},
+    ffi::{OsStr, OsString},
     io,
     os::fd::OwnedFd,
     path::{Path, PathBuf},
@@ -283,11 +284,11 @@ pub(super) const MAX_PARENTS: usize = 15;
 #[derive(Default)]
 pub(super) struct Walk {
     nested: bool,
-    dirs: HashMap<PathBuf, (OwnedFd, Stat)>,
-    closed: HashMap<PathBuf, Stat>,
+    dirs: Map<OsString, (OwnedFd, Stat)>,
+    closed: Map<OsString, Stat>,
     // Folders that were not there, until the walk rests. A missing file is
     // no proof here: the ledger asks the disk again.
-    gone: HashSet<PathBuf>,
+    gone: Set<OsString>,
 }
 impl Walk {
     /// For exact inputs only. It names each file it is asked for, so nothing
@@ -408,22 +409,22 @@ impl Walk {
         if parent.as_os_str().is_empty() {
             return leaf(&root.fd, name, self.nested);
         }
-        if let Some((dir, _)) = self.dirs.get(parent) {
+        if let Some((dir, _)) = self.dirs.get(parent.as_os_str()) {
             return leaf(dir, name, self.nested);
         }
         if let Some(boundary) = self.guard(root, parent)? {
             return Ok(boundary);
         }
-        leaf(&self.dirs[parent].0, name, self.nested)
+        leaf(&self.dirs[parent.as_os_str()].0, name, self.nested)
     }
 
     // Keep ancestor swap detection across Git, without statting every leaf
     // before the wait. A boundary is not a directory to cache or walk into.
     fn guard(&mut self, root: &Root, parent: &Path) -> io::Result<Option<Entry>> {
-        if parent.as_os_str().is_empty() || self.dirs.contains_key(parent) {
+        if parent.as_os_str().is_empty() || self.dirs.contains_key(parent.as_os_str()) {
             return Ok(None);
         }
-        if self.gone.contains(parent) {
+        if self.gone.contains(parent.as_os_str()) {
             return Ok(Some(Entry::Missing));
         }
         let boundary = self.boundary(root, parent)?;
@@ -443,7 +444,7 @@ impl Walk {
         let mut prefix = PathBuf::new();
         for part in parent {
             prefix.push(part);
-            if self.dirs.contains_key(&prefix) {
+            if self.dirs.contains_key(prefix.as_os_str()) {
                 continue;
             }
             // Bound even a single deep descent. Only the next open needs
@@ -455,17 +456,17 @@ impl Walk {
             let dir = if from.as_os_str().is_empty() {
                 &root.fd
             } else {
-                &self.dirs[from].0
+                &self.dirs[from.as_os_str()].0
             };
             match descend(dir, part, self.nested)? {
                 Entry::Directory(fd) => {
                     let stat = fs::fstat(&fd)?;
-                    if let Some(before) = self.closed.remove(&prefix)
+                    if let Some(before) = self.closed.remove(prefix.as_os_str())
                         && !root.moving
                     {
                         root.same(&before, Ok(stat))?;
                     }
-                    self.dirs.insert(prefix.clone(), (fd, stat));
+                    self.dirs.insert(prefix.clone().into(), (fd, stat));
                 }
                 boundary => return Ok(Some((boundary, prefix))),
             }
@@ -482,7 +483,7 @@ impl Walk {
     }
 
     fn spill_except(&mut self, keep: impl Fn(&Path) -> bool) {
-        for (path, (_, stat)) in self.dirs.extract_if(|p, _| !keep(p)) {
+        for (path, (_, stat)) in self.dirs.extract_if(|p, _| !keep(Path::new(p))) {
             self.closed.insert(path, stat);
         }
     }
@@ -496,7 +497,7 @@ impl Walk {
     /// `verify` below reopens it from the root before any view can escape.
     pub(super) fn parent(&self, root: &Root, name: &Path) -> Option<&Stat> {
         self.closed
-            .get(name)
+            .get(name.as_os_str())
             .filter(|s| s.st_dev == root.before.st_dev)
     }
 
@@ -507,7 +508,8 @@ impl Walk {
             return Ok(());
         }
         self.spill();
-        let mut folders: Vec<_> = self.closed.into_iter().collect();
+        let closed = self.closed.into_iter();
+        let mut folders: Vec<_> = closed.map(|(p, s)| (PathBuf::from(p), s)).collect();
         folders.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let nested = self.nested;
         let parts = threads.each(&folders, |part| again::verify_all(root, nested, part));
