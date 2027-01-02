@@ -1,0 +1,135 @@
+name: Review 1395 edges
+on:
+  push:
+    branches: [probe/review-1395-d311-edges]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  SHA: c539dc3470512faeccb98d5293595f652f9e0852
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      matrix:
+        primary: [dev]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c539dc3470512faeccb98d5293595f652f9e0852
+          fetch-depth: 5
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$SHA"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short; git diff --exit-code --stat
+          primary=$(command -v node); peer=$FLOOR
+          if [ '${{ matrix.primary }}' = floor ]; then peer=$primary; primary=$FLOOR; fi
+          echo "SQUEAL_NODE=$primary" >> "$GITHUB_ENV"
+          echo "SQUEAL_PEER_NODE=$peer" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust; rustup toolchain install
+      - name: Waiting clients and unrelated deadlines
+        shell: bash
+        working-directory: rust
+        run: |
+          p=crates/squeal-daemon/src/registration/drive/shared_look.rs
+          sed -i 's/^    fn ask_for(/    pub(super) fn ask_for(/' crates/squeal-daemon/src/registration/handle.rs
+          cat >> crates/squeal-daemon/tests/registration/shared_look.rs <<'RS'
+          #[test]
+          fn review_dropped_clients() {
+              let repo = Repo::live(fixture::journal::PASS, true);
+              let (mut pool, _) = single_slot(&repo);
+              let (hold,release)=gate();
+              let (tx,rx)=mpsc::channel();
+              let count=Arc::new(AtomicUsize::new(0));
+              let arm=count.clone();
+              install(&mut pool, move |cut,_| {
+                  if matches!(cut, Cut::Fresh) && arm.load(Ordering::SeqCst)>0 {
+                      match arm.fetch_add(1,Ordering::SeqCst) {
+                          1=>{tx.send(()).unwrap();hold();},
+                          2=>thread::sleep(Duration::from_millis(250)),
+                          _=>(),
+                      }
+                  }
+              });
+              let h=pool.start(settings(&repo.root)).unwrap();
+              wait(|| h.last_look(vec![NAME.into()],end()).is_ok_and(|s| current(&s)));
+              count.store(1,Ordering::SeqCst);
+              let enqueue=|deadline| h.ask_for(handle::Command::Last,deadline,true,(vec![NAME.into()],false));
+              drop(enqueue(end()).unwrap());
+              rx.recv_timeout(Duration::from_secs(8)).unwrap();
+              let mut replies=vec![];
+              for i in 0..16 {
+                  let deadline = if i==0 {Instant::now()+Duration::from_millis(170)} else {end()};
+                  let reply=enqueue(deadline).unwrap();
+                  if i!=0 && i!=4 { replies.push(reply); }
+              }
+              assert!(matches!(enqueue(end()), Err(e) if e.kind()==io::ErrorKind::WouldBlock));
+              release.send(()).unwrap();
+              let mut told=0;
+              for reply in replies {
+                  let got=reply.recv_timeout(Duration::from_secs(5)).unwrap();
+                  if matches!(got, Ok(handle::Response::Projected(ref s)) if current(s)) {told+=1;}
+              }
+              eprintln!("DROPPED full=refused left=14 current={told} comparisons={}",count.load(Ordering::SeqCst)-1);
+              h.retire(end()).unwrap();
+              assert_eq!(told,14);
+          }
+          #[test]
+          fn review_stop() {
+              let repo=Repo::live(fixture::journal::PASS,true);
+              let (mut pool,_)=single_slot(&repo);
+              let (hold,release)=gate();let (tx,rx)=mpsc::channel();
+              let arm=Arc::new(AtomicUsize::new(0));let on=arm.clone();
+              install(&mut pool, move |cut,_| {
+                  if matches!(cut,Cut::Fresh) && on.swap(0,Ordering::SeqCst)==1 {tx.send(()).unwrap();hold();}
+              });
+              let h=pool.start(settings(&repo.root)).unwrap();
+              wait(|| h.last_look(vec![NAME.into()],end()).is_ok_and(|s| current(&s)));
+              arm.store(1,Ordering::SeqCst);
+              let ask=|| {let who=h.clone();thread::spawn(move || who.last_look(vec![NAME.into()],end()).err().map(|e| e.kind()))};
+              let first=ask();rx.recv_timeout(Duration::from_secs(8)).unwrap();
+              let more:Vec<_>=(0..6).map(|_|ask()).collect();
+              thread::sleep(Duration::from_millis(100));
+              h.stop();
+              let answers:Vec<_>=std::iter::once(first).chain(more).map(|r| r.join().unwrap()).collect();
+              eprintln!("STOP {answers:?}");
+              release.send(()).unwrap();h.retire(end()).unwrap();
+              assert!(answers.iter().all(|x|*x==Some(io::ErrorKind::BrokenPipe)));
+          }
+          RS
+          cat >> "$p" <<'RS'
+          #[test]
+          fn review_limits() {
+              let start=Instant::now();let at=|ms| start+Duration::from_millis(ms);
+              let call=|command,ms| Call {command,asked:start,deadline:at(ms),project:true,names:vec![],waits:false,reply:std::sync::mpsc::sync_channel(1).0};
+              let mut d=Driver{refresh:Some(Refresh{call:call(Command::Last,100),since:None,flight_withdrawals:None,try_confirm:false,joined:false,failures_due:u64::MAX,own:false,began:Default::default()}),..Default::default()};
+              for _ in 0..16 {assert!(d.shares()); d.lasts.push_back(call(Command::Last,2400));}
+              assert!(!d.shares());
+              d.refresh=None;
+              let first=d.next_asker(Some(call(Command::Fresh{compare:true,report:false},100))).unwrap();
+              assert!(matches!(first.command,Command::Fresh{..}));
+              d.refresh=Some(Refresh{call:first,since:None,flight_withdrawals:None,try_confirm:false,joined:false,failures_due:u64::MAX,own:false,began:Default::default()});
+              let f=d.refresh.as_ref().unwrap();
+              eprintln!("LIMIT pending={} unrelated={:?} effective={:?}", d.lasts.len(),f.call.deadline-start,d.until(f)-start);
+          }
+          RS
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- shared_look::review_ --test-threads=1 --nocapture
