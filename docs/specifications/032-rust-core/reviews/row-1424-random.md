@@ -10,7 +10,7 @@ A test makes a folder with `mkdtemp("out/t-")` in an ignored `out/` and leaves i
 
 ### What ran
 
-Everything ran on GitHub. A scene is a fresh repository: start, `status --json --wait`, a change, status again, then the same test by hand with its runner. Runs of the test are counted.
+All results below are from GitHub. About 50 small scripts against the recorder alone, and the search for why a CI scene did not work, ran here. A scene is a fresh repository: start, `status --json --wait`, a change, status again, then the same test by hand with its runner. Runs of the test are counted.
 
 | Check | Result |
 | --- | --- |
@@ -40,8 +40,7 @@ Each is a wrong pass on `9451f19266` and on stable, and refused on the base, unl
 2. **`node:sqlite`, a listing in `globalSetup` or in the Vitest config.** NOTES.md names `sqlite` and the runner's own process. A count in `sqlite` without a left folder is a wrong pass on the base too.
 3. **`vmThreads`:** a `stat` of `out` is not seen, on the base as well.
 4. **`out/` made read-only after the pass.** No key holds a mode. A test that cleans up has the same on the base.
-5. **Two test files, one leaves folders and the other counts them.** Each answer is right for the disk that it names, and the second runs again when a name comes. By hand, both together, the second can fail. The base never saves the first one.
-
+5. **Two test files, one leaves folders and the other counts them.** Each answer is right for the disk that it names, and the second has the listing as an input, so it should run again when a name comes (not tried). By hand, both together, the second can fail. The base never saves the first one.
 6. **CI results, the same on all three, so not of this change.** An imported pass of such a test is believed in a clone without `out/`, and still after `rm -rf out`. By hand: ENOENT. A test that cleans up has it too. The key of an export does not have the folder. Where `out/` stands, or the test makes it, the answer is right. For a row of its own. (An import before the first start is not used, and the test runs. My first CI scenes did that and showed nothing.)
 
 ### Not tested
