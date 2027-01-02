@@ -43,7 +43,8 @@ jobs:
       - name: Status wait
         if: always()
         working-directory: rust
-        run: cargo test --locked --no-fail-fast -p squeal-cli -- status_wait:: --include-ignored --test-threads=3
+        run: |
+          cargo test --locked --no-fail-fast -p squeal-cli -- status_wait:: --include-ignored --test-threads=3
       - name: Status, text, hooks and marks
         if: always()
         working-directory: rust
