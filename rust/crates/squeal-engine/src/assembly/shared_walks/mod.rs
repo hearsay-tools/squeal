@@ -152,6 +152,8 @@ struct Taken {
     walks: Vec<Closure>,
     /// Of these files it is one that this worktree has made itself.
     own: HashSet<TestFileRef>,
+    /// What each walk would be marked as here, where that can be told.
+    marks: HashMap<TestFileRef, WalkMark>,
     /// Test files with a stored walk, but none that stands here.
     refused: usize,
 }
@@ -185,11 +187,11 @@ fn take(
             if here.is_ok_and(|(here, _)| here == print) {
                 stands.insert(walk.test_file.clone());
                 let mark = |m: &mut Marks<'_>| m.mark(scope, &print, &walk);
-                if !known.is_empty()
-                    && let Some(mark) = marks.as_mut().and_then(mark)
-                    && known.contains(&mark)
-                {
-                    taken.own.insert(walk.test_file.clone());
+                if let Some(mark) = marks.as_mut().and_then(mark) {
+                    if known.contains(&mark) {
+                        taken.own.insert(walk.test_file.clone());
+                    }
+                    taken.marks.insert(walk.test_file.clone(), mark);
                 }
                 taken.walks.push(walk);
             }
@@ -380,6 +382,8 @@ pub(super) struct Walks {
     fresh: bool,
     /// Something changed since the daemon began, or a listing was published.
     pub edited: bool,
+    /// What was taken over here so far and not made here.
+    stood: HashMap<TestFileRef, WalkMark>,
     taken: usize,
     own: usize,
     refused: usize,
@@ -456,12 +460,17 @@ impl Walks {
         let files = taken.walks.iter().map(|walk| &walk.test_file);
         let files: Vec<_> = files.filter(|file| !taken.own.contains(file)).collect();
         files.iter().for_each(|file| self.unconfirmed.take(file));
-        // What an edit led to counts in what an agent is told of it.
+        // What an edit led to counts in what an agent is told of it. A listing
+        // can begin again without one, and then the same walks stand.
         if self.edited {
-            files.iter().for_each(|file| self.unconfirmed.want(file));
+            let marks = &taken.marks;
+            let stood = |file| marks.contains_key(file) && marks.get(file) == self.stood.get(file);
+            let led_to = files.iter().filter(|file| !stood(**file));
+            led_to.for_each(|file| self.unconfirmed.want(file));
         } else {
             self.unconfirmed.sample(&files);
         }
+        self.stood.extend(taken.marks);
         Some(taken.walks)
     }
 
@@ -478,6 +487,7 @@ impl Walks {
     }
     /// The walk that was asked for then is the one that was taken over.
     fn made_again(&mut self, file: TestFileRef, at: i128) {
+        self.stood.remove(&file);
         if self.can_keep() {
             self.again.insert(file, at);
         }

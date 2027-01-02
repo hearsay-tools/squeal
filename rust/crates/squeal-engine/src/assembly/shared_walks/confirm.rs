@@ -11,8 +11,8 @@
 //! worktree 70 s of processor time, and none was ever found to be another. So
 //! only some are asked for, and the others stand as they were taken over:
 //! - the files of each run here, and those that somebody waits for;
-//! - each one that is taken over after the first listing: an edit led to it, and
-//!   a message counts it;
+//! - each one that is taken over after the first listing and did not stand here
+//!   before: an edit led to it, and a message counts it;
 //! - a random sample of the others. One that is not the same: then all of them.
 use super::*;
 use squeal_wire::runner::Pending;

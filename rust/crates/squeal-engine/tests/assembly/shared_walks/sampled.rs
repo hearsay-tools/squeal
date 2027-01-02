@@ -133,3 +133,26 @@ fn what_an_edit_takes_over_is_confirmed() {
     assert_eq!(taken.count(), 2, "{all:?}");
     e.shutdown().unwrap();
 }
+
+/// An install elsewhere, or a new file, has every walk taken over again. Those
+/// that are what they were do not count as led to by an edit.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_walk_that_is_taken_over_again_is_not_confirmed_for_that() {
+    let (a, b) = (worktree("sample-again-a"), worktree("sample-again-b"));
+    let (store, keys) = first(&a);
+    let (mut e, said) = sampled(&b, &store, 1);
+    assert_eq!(rests(&mut e), keys);
+    assert_eq!(e.unconfirmed(), TESTS - 1);
+    b.write("src/nobody-reads-this.mjs", "export default 1;");
+    e.reconcile();
+    until_in(30, || {
+        pump(&mut e, 0);
+        let all = said.all();
+        let taken = all.iter().filter(|line| line.contains("6 taken over from"));
+        taken.count() == 2 && e.status().ready && !e.status().running
+    });
+    assert_eq!(rests(&mut e), keys);
+    assert_eq!(e.unconfirmed(), TESTS - 1);
+    e.shutdown().unwrap();
+}
