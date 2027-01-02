@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { observe } from "./helpers.js";
+
+/*
+ * 032-1424. `cp` of a folder brings each name and each byte in it, and Node asks for them below
+ * `fs`. The row has to have them, or a pass stays when one of them changes.
+ */
+const FILES = {
+  "data/value": "1",
+  "data/sub/deep": "1",
+  "data/node_modules/p/index.js": "",
+  "other/o": "1",
+  "src/a": "1",
+};
+const LINKS = {
+  "data/file": "../src/a",
+  "data/folder": "../other",
+  "data/none": "gone",
+  to: "data",
+};
+const run = (body: string, files: Record<string, string> = FILES) => {
+  const { inputs } = observe(
+    {
+      "main.mjs": `import fs from "node:fs"; import { rmSync } from "node:fs"; ${body}`,
+      ...files,
+    },
+    "main.mjs",
+    { links: LINKS },
+  );
+  const { paths = [], directories = [], absent = [], rewritten = [] } = inputs[0] ?? {};
+  return { paths, directories, absent, rewritten };
+};
+const IN = ["data/file", "data/none", "data/sub/deep", "data/value", "main.mjs", "src/a"];
+
+describe("observedInputs: a folder that the test copies", { timeout: 60_000 }, () => {
+  it.each([
+    'fs.cpSync("data", "out", { recursive: true });',
+    'await fs.promises.cp("data", "out", { recursive: true });',
+    'await new Promise((r) => fs.cp("data", "out", { recursive: true }, r));',
+    'fs.cpSync(Buffer.from("data"), "out", { recursive: true });',
+    'fs.cpSync("data", "out", { recursive: true }); fs.rmSync("out", { recursive: true });',
+  ])("has each name and each file in it: %s", (body) => {
+    const { paths, directories } = run(body);
+    expect(paths).toEqual(IN);
+    expect(directories).toEqual(expect.arrayContaining(["data", "data/sub"]));
+    expect(directories).not.toContain("other");
+  });
+
+  it("by the name of a link and by its own", () => {
+    const { paths, directories } = run('fs.cpSync("to/", "out", { recursive: true });');
+    expect(paths).toEqual(
+      expect.arrayContaining(["data/sub/deep", "data/value", "src/a", "to/file", "to/value"]),
+    );
+    expect(directories).toEqual(expect.arrayContaining(["data", "data/sub", "to", "to/sub"]));
+  });
+
+  it("and what a link in it leads to, if the copy follows that", () => {
+    const { paths, directories } = run(
+      'try { fs.cpSync("data", "out", { recursive: true, dereference: true }); } catch {}',
+    );
+    expect(paths).toEqual(expect.arrayContaining([...IN, "data/folder/o", "other/o"]));
+    expect(directories).toEqual(expect.arrayContaining(["data/folder", "other"]));
+  });
+
+  it("and ends in a circle of links", () => {
+    const { paths } = run(
+      'fs.symlinkSync("..", "data/sub/up"); try { fs.cpSync("data", "out", { recursive: true, dereference: true }); } catch {}',
+    );
+    expect(paths).toEqual(expect.arrayContaining(["data/value", "data/sub/deep"]));
+  });
+
+  it("not what the run made itself", () => {
+    const { paths, rewritten } = run(
+      'fs.mkdirSync("made"); fs.writeFileSync("made/f", "1"); fs.cpSync("made", "out", { recursive: true }); fs.rmSync("made", { recursive: true }); fs.rmSync("out", { recursive: true });',
+    );
+    expect(paths).toEqual(["main.mjs"]);
+    expect(rewritten).not.toContain("made/f");
+  });
+
+  it("has a file that the test opens as a blob", () => {
+    expect(run('await fs.openAsBlob("src/a");').paths).toContain("src/a");
+  });
+});
