@@ -38,6 +38,9 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   rest before they are asked to end. **Without it no hunt says anything of such a list.** Use it, with `shadow`,
   for a change to what a worktree takes over, or to what a new daemon believes. It compares nothing while an engine
   still confirms the lists that it took over. It adds the step `rest`: both engines come to rest, and go on later.
+  With 64b0ac0021, where a list of a runner that had not heard of `vx.mjs` was believed after a restart, 3 of 12
+  seeds found it (`only=edit,shadow,restart`, 40 steps), so take 12 or more. No step changes an ignored tsconfig,
+  and an engine that leaves lists unconfirmed for good cannot be tested with it.
 - `parallel`: how many seeds run at the same time.
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
