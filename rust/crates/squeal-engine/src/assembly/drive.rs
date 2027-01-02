@@ -43,7 +43,11 @@ impl WorktreeEngine {
         }
         let compare = self.compare_installs();
         let kept = self.end_kept();
-        let wake = match self.drive(at, grant, &mut event, sample) {
+        let before = std::time::Instant::now();
+        let was = self.trace_line();
+        let driven = self.drive(at, grant, &mut event, sample);
+        self.trace(&was, before.elapsed().as_millis());
+        let wake = match driven {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
@@ -76,6 +80,33 @@ impl WorktreeEngine {
             .min(compare)
             .min(kept)
             .min(self.gate.next.max(now.saturating_add(5))))
+    }
+    fn trace_line(&self) -> String {
+        format!(
+            "{:?} active={} ended={} aside={} pending={} deferred={} restart={}",
+            self.state,
+            self.flights.iter().filter(|f| f.active()).count(),
+            self.flights.iter().filter(|f| !f.active()).count(),
+            self.flights.iter().filter(|f| f.aside).count(),
+            self.pending().is_some(),
+            self.deferred.is_some(),
+            self.restart
+        )
+    }
+    fn trace(&self, was: &str, took: u128) {
+        use std::io::Write;
+        let is = self.trace_line();
+        if was == is && took < 10 {
+            return;
+        }
+        let Some(dir) = self.reg.env.root().parent() else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(dir.join("trace")) {
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis();
+            let _ = writeln!(f, "{at} {took} {was} -> {is}");
+        }
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail
     /// for that alone, so no reply counts from here and nothing starts. The

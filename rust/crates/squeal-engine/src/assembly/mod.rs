@@ -222,7 +222,7 @@ pub enum Write<'a> {
     Results(&'a ResultBatch),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 enum State {
     Dirty,
     Discover,
