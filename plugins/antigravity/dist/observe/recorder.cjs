@@ -43,7 +43,8 @@
 // `config` for a look at it, `e` what the ref file of the branch said. `u` names the first
 // looks at anything else in the folder `.git`, which no key can hold. `n` holds
 // what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
-// this process got from `randomUUID` (032-784). `b` holds, after the time and a space, a
+// this process got from `randomUUID` (032-784), and each in `b` that a test named from the
+// time (032-1424, `isTimed`). `b` holds, after the time and a space, a
 // folder that a `mkdir` of the test's own process made and that was not there before
 // (032-1308, `making`). `a` holds a name that was not there when
 // Node looked for it, and is in `f` only if another read asked for it too. Not only at
@@ -211,6 +212,8 @@ function install(settings) {
    */
   const seen = new Map();
   const pending = new Map();
+  /** A process or thread is of one run, or begins each by a reset: what earlier runs named is older. */
+  let began = now();
   let scheduled = false;
   /** The call that `proof` follows now. */
   let proving = null;
@@ -436,9 +439,34 @@ function install(settings) {
       return null;
     }
   };
+  /**
+   * 032-1424. Does this name hold a millisecond of this run? Other digits can stand before it or
+   * after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
+   * process can have one by now: so it counts only for a folder that a `mkdir` of the test made new.
+   */
+  const isTimed = (abs) => {
+    for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
+      for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
+        if (time >= began && time <= now()) return true;
+    return false;
+  };
+  /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
+  const timedPart = (abs) => {
+    if (!calls.name?.startsWith("mkdir") || !/\d{13}/.test(abs)) return null;
+    let first = null;
+    try {
+      for (const up of folders(abs)) {
+        if (lstatSync(up, { throwIfNoEntry: false })) break;
+        first = up;
+      }
+    } catch {
+      return null;
+    }
+    return first !== null && isTimed(first) ? first : null;
+  };
   /** Does `abs` lie in a folder with a made-up name, and no link there leads out of it? */
   const isMine = (file, known, abs) => {
-    const random = randomPart(file, abs, root.length);
+    const random = randomPart(file, abs, root.length) ?? timedPart(abs);
     if (random !== null) known.mine.add(random.toLowerCase());
     if (!isIn(known.mine, abs)) return false;
     if (!known.linked) return true;
@@ -609,6 +637,7 @@ function install(settings) {
    */
   globalThis[Symbol.for("squeal.observeReset")] = (nextOut, nextSkip) => {
     flush();
+    began = now();
     seen.clear();
     branched.clear();
     if (typeof nextOut !== "string" || nextOut === "") return;
@@ -873,7 +902,9 @@ function install(settings) {
       for (const at of clean) {
         if (at === first || at.startsWith(withSep(first))) add(file, "b", `${now()} ${at}`);
       }
-      if (clean.includes(first)) knownOf(file).anew.add(first);
+      if (!clean.includes(first)) return;
+      knownOf(file).anew.add(first);
+      if (isTimed(first)) add(file, "n", first);
     };
   };
 
