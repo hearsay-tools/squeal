@@ -26,6 +26,8 @@ pub struct ParsedModule {
     pub incomplete: Vec<String>,
     /// A load no specifier names: use the whole package fingerprint.
     pub unnamed: bool,
+    /// The parser gave it up, so what it names is a guess.
+    pub broken: bool,
 }
 
 fn position(source: &str, at: usize) -> String {
@@ -71,7 +73,10 @@ fn esm(source: &str, name: &str) -> ParsedModule {
     let arena = Allocator::default();
     let parsed = Parser::new(&arena, source, ty).parse();
     if parsed.diagnostics.errors().next().is_some() {
-        return recover::parse(source, name, ty);
+        return ParsedModule {
+            broken: true,
+            ..recover::parse(source, name, ty)
+        };
     }
     let mut result = ParsedModule::default();
     let mut imports = Vec::new();

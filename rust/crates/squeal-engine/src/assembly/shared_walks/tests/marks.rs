@@ -200,9 +200,8 @@ fn a_list_that_was_changed_in_the_store_is_confirmed() {
     fn packages(c: &mut Closure) -> &mut RunnerPackages {
         c.packages.as_mut().unwrap()
     }
-    let changes: [(&str, Change); 8] = [
+    let changes: [(&str, Change); 7] = [
         ("a path twice", |c| c.paths.push(c.paths[0].clone())),
-        ("a module less", |c| drop(c.imports.as_mut().unwrap().pop())),
         ("the bytes of a module", |c| {
             module(c).sha1 = "0".repeat(40);
         }),
@@ -224,7 +223,11 @@ fn a_list_that_was_changed_in_the_store_is_confirmed() {
         assert_eq!(next(&r, &memory), Confirms, "{what}");
     }
     // These have another print too.
-    let others: [Change; 2] = [|c| drop(c.paths.pop()), |c| packages(c).imports.clear()];
+    let others: [Change; 3] = [
+        |c| drop(c.paths.pop()),
+        |c| packages(c).imports.clear(),
+        |c| drop(c.imports.as_mut().unwrap().pop()),
+    ];
     for change in others {
         let (r, memory) = (worktree("marks-list"), Memory::default());
         made(&r, &memory);

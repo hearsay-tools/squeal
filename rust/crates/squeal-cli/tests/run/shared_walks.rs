@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "shared_walks/named.rs"]
+mod named;
 #[path = "../../../squeal-engine/tests/assembly/pnpm.rs"]
 mod pnpm;
 #[path = "shared_walks/status.rs"]

@@ -18,6 +18,8 @@ squeal-keys = { path = "../squeal-keys" }
 squeal-store = { path = "../squeal-store" }
 # Per-worktree project, group and declared input rules.
 squeal-policy = { path = "../squeal-policy" }
+# What a module names in its text, for the walks that worktrees share.
+squeal-graph = { path = "../squeal-graph" }
 # Preserve ordered fields and UTF-16 at the host and key boundaries.
 squeal-json = { path = "../squeal-json" }
 # Git membership and the verified Node runner session (032 D14).

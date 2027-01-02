@@ -20,12 +20,15 @@ pub(in crate::assembly::shared_walks) const PATHS: [&str; 5] = [
 ];
 
 impl Repo {
-    pub fn new(name: &str) -> Self {
+    pub fn empty(name: &str) -> Self {
         let name = format!("squeal-walks-{}-{name}", std::process::id());
         let root = std::env::temp_dir().canonicalize().unwrap().join(name);
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();
-        let repo = Self(root);
+        Self(root)
+    }
+    pub fn new(name: &str) -> Self {
+        let repo = Self::empty(name);
         for (path, text) in [
             ("a.test.ts", "import './src/a';"),
             ("src/a.ts", "import 'p';"),
@@ -69,6 +72,7 @@ impl Repo {
     }
     pub fn link(&self, path: &str, to: &str) {
         let path = self.0.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         let _ = fs::remove_file(&path);
         symlink(to, path).unwrap();
     }
@@ -87,8 +91,8 @@ impl Repo {
             ("served".into(), tree.served("public")?),
             ("files".into(), tree.files(&[".env".into()])?),
         ]);
-        let (all, _) = tree.print(PATHS, [], &["alias".into()])?;
-        parts.insert("print".into(), all);
+        let all = print(&mut tree, PATHS)?;
+        parts.insert("print".into(), all.print);
         for (at, ask) in tree.asks.iter().enumerate() {
             if let Some(Ok(answer)) = &tree.answers[at] {
                 parts.insert(format!("{ask:?}"), answer.digest);
@@ -96,6 +100,18 @@ impl Repo {
         }
         Ok(parts)
     }
+}
+
+/// With an alias, and each path as a module that was read.
+fn print<'a, const N: usize>(tree: &mut Tree, paths: [&'a str; N]) -> Decided<Printed> {
+    let aliases = Aliases::of(r#"[{"alias":[["@","alias"]]}]"#);
+    let rules = Rules {
+        project: "app",
+        folder: "",
+        aliases: &aliases,
+        targets: &["alias".into()],
+    };
+    tree.print(paths, [], paths, &rules)
 }
 
 type Change = (&'static str, fn(&Repo), &'static [&'static str]);
@@ -110,7 +126,7 @@ const CHANGES: &[Change] = &[
     (
         "another ending for the same name",
         |r| r.write("src/a.js", ""),
-        &["Near(\"src/a.ts\")", "print"],
+        &["Near(\"src/a\")", "Near(\"src/a.ts\")", "print"],
     ),
     (
         "the source of a script that another ending had answered for",
@@ -120,12 +136,12 @@ const CHANGES: &[Change] = &[
     (
         "a folder with the name of a file",
         |r| r.write("src/a/x.ts", ""),
-        &["Near(\"src/a.ts\")", "print"],
+        &["Near(\"src/a\")", "Near(\"src/a.ts\")", "print"],
     ),
     (
         "the same name in other letters",
         |r| r.write("src/A.ts", ""),
-        &["Near(\"src/a.ts\")", "print"],
+        &["Near(\"src/a\")", "Near(\"src/a.ts\")", "print"],
     ),
     (
         "another index of a folder that an alias names",
@@ -255,7 +271,7 @@ fn each_change_is_newer_than_the_print_before_it() {
     let print = |r: &Repo| {
         let mut tree = Tree::new(&r.0).unwrap();
         tree.whole().unwrap();
-        tree.print(PATHS, [], &["alias".into()]).unwrap().1
+        super::tests::print(&mut tree, PATHS).unwrap().changed
     };
     for (n, (what, change, seen)) in CHANGES.iter().enumerate() {
         if !seen.contains(&"print") {

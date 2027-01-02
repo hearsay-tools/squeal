@@ -10,12 +10,15 @@
 //! - the bytes of `package.json`, `tsconfig.json` and `jsconfig.json`, and
 //!   whatever a target of the manifest names;
 //! - the names in `node_modules`, and where its links lead;
+//! - near names of each path that a module of the walk names in its text, and not
+//!   only of the one that it led to (`print/named.rs`);
 //! - for each package that it imports, whether it is there. A name that led
 //!   nowhere, and is a package here, makes the walk another one.
 //!
 //! For the whole worktree: its links, its tsconfigs with what they extend and
 //! refer to, and the files of the public folder. Random projects with one random
 //! change each gave 958,418 comparisons without a wrong one (run 52245756022).
+use super::aliases::Aliases;
 use squeal_json::Value;
 use squeal_keys::digest::sha256;
 use std::{
@@ -23,12 +26,18 @@ use std::{
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    rc::Rc,
 };
+
+mod named;
 
 pub(super) type Digest = [u8; 32];
 
 /// Beyond this many names a worktree is not compared: every file is walked.
 const MOST_NAMES: usize = 300_000;
+
+/// Where a manifest says which file stands for its folder, as Vite reads them.
+pub(super) const MAIN_FIELDS: [&str; 5] = ["browser", "module", "jsnext:main", "jsnext", "main"];
 
 /// Why a walk cannot be compared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +177,36 @@ enum Ask {
     Bytes(String),
     /// Whether this folder finds a package of this name.
     Package(String, String),
+    /// Of a project: whatever the text of this module can mean (`named.rs`).
+    Named(String, String),
+}
+
+/// What is the same for all walks of a project.
+pub(super) struct Rules<'a> {
+    pub project: &'a str,
+    /// Its root.
+    pub folder: &'a str,
+    pub aliases: &'a Aliases,
+    /// What these name.
+    pub targets: &'a [String],
+}
+
+pub(super) struct Printed {
+    pub print: Digest,
+    /// When the newest of what it was made from last changed.
+    pub changed: i128,
+    /// It has every path that an import of the walk names. Otherwise a file can
+    /// come that takes one over, and the print stays.
+    pub sure: bool,
+}
+
+/// Of the answers so far.
+#[derive(Default)]
+struct Total {
+    sum: Sum,
+    count: u64,
+    changed: i128,
+    unsure: bool,
 }
 
 struct Answer {
@@ -193,6 +232,13 @@ pub(super) struct Tree {
     pub newest: i128,
     /// By path, of what `Ask::Bytes` read.
     sha1s: HashMap<String, String>,
+    /// From the same bytes: what each module names. None: this cannot tell.
+    named: HashMap<String, Option<Vec<String>>>,
+    manifests: HashMap<String, Option<Rc<Value>>>,
+    /// From this folder, the folder of the package of this name.
+    members: HashMap<(String, String), Option<String>>,
+    /// The links of the worktree outside of `node_modules`.
+    links: Vec<String>,
 }
 
 /// The sum of the parts, whatever order they were found in.
@@ -266,6 +312,10 @@ impl Tree {
             common: Vec::new(),
             newest: 0,
             sha1s: HashMap::new(),
+            named: HashMap::new(),
+            manifests: HashMap::new(),
+            members: HashMap::new(),
+            links: Vec::new(),
         })
     }
 
@@ -314,8 +364,9 @@ impl Tree {
                 return Err(Undecided); // The packages are another worktree's.
             }
             said.insert(format!("link {link} {}", self.link(&link)?));
-            let id = self.id(Ask::Near(link));
+            let id = self.id(Ask::Near(link.clone()));
             self.common.push(id);
+            self.links.push(link);
         }
         self.tsconfigs(configs, &mut said)?;
         Ok(texts(said.iter().map(String::as_str)))
@@ -515,6 +566,8 @@ impl Tree {
             Ask::Near(path) => self.near(path),
             Ask::Folder(dir) => self.folder(dir),
             Ask::Package(dir, name) => self.found(dir, name),
+            // `print` answers it, with the rules of the project.
+            Ask::Named(..) => Err(Undecided),
         }
     }
 
@@ -527,6 +580,7 @@ impl Tree {
                 let bytes = fs::read(self.at(path)).map_err(|_| Undecided)?;
                 let sha1 = squeal_keys::digest::sha1_hex(&[&bytes]);
                 self.sha1s.insert(path.to_owned(), sha1.clone());
+                self.named.insert(path.to_owned(), named::of(path, bytes));
                 sha1
             }
             Some(_) => "no file".to_owned(),
@@ -601,7 +655,12 @@ impl Tree {
             said.push(squeal_keys::digest::hex(&sha256(&[&bytes])));
             if name == "package.json" {
                 for target in targets(&String::from_utf8_lossy(&bytes))? {
-                    next.extend(joined(dir, &target).map(|to| self.id(Ask::Near(to))));
+                    if let Some(to) = joined(dir, &target) {
+                        if let Ok(Some(real)) = self.real(&to) {
+                            next.push(self.id(Ask::Near(real)));
+                        }
+                        next.push(self.id(Ask::Near(to)));
+                    }
                 }
             }
         }
@@ -653,16 +712,17 @@ impl Tree {
     }
 
     /// The fingerprint of a walk over these paths that imports these packages
-    /// (`from`, name), where the aliases name these targets, and when the newest of what it was made from last changed.
+    /// (`from`, name). The `modules` are those of the paths that it read.
     pub fn print<'a>(
         &mut self,
         paths: impl IntoIterator<Item = &'a str>,
         packages: impl IntoIterator<Item = (&'a str, &'a str)>,
-        targets: &[String],
-    ) -> Decided<(Digest, i128)> {
+        modules: impl IntoIterator<Item = &'a str>,
+        rules: &Rules<'_>,
+    ) -> Decided<Printed> {
         self.round += 1;
         let mut open = self.common.clone();
-        for target in targets {
+        for target in rules.targets {
             open.push(self.id(Ask::Near(target.clone())));
         }
         for path in paths {
@@ -672,29 +732,49 @@ impl Tree {
         for (from, name) in packages {
             open.push(self.id(Ask::Package(from.to_owned(), name.to_owned())));
         }
-        let (mut sum, mut count, mut newest) = (Sum::default(), 0, 0);
+        let mut total = Total::default();
         while let Some(id) = open.pop() {
-            let at = id as usize;
-            if self.seen[at] == self.round {
-                continue;
-            }
-            self.seen[at] = self.round;
-            if self.answers[at].is_none() {
-                let ask = self.asks[at].clone();
-                let answer = self.answer(&ask);
-                self.answers[at] = Some(answer);
-            }
-            let answer = self.answers[at]
-                .as_ref()
-                .unwrap()
-                .as_ref()
-                .map_err(|e| *e)?;
-            sum.add(&answer.digest);
-            count += 1;
-            newest = newest.max(answer.changed);
-            open.extend(&answer.next);
+            self.add(id, &mut total, &mut open)?;
         }
-        Ok((sum.close(count), newest))
+        // What these lead to is no part of the walk. Where it cannot be compared,
+        // the walk can still be taken over, as it is made here again afterwards.
+        for module in modules {
+            open.push(self.named(rules, module));
+        }
+        while let Some(id) = open.pop() {
+            if self.add(id, &mut total, &mut open).is_err() {
+                let ask = format!("{:?}", self.asks[id as usize]);
+                total.sum.add(&texts(["not sure", &ask]));
+                total.count += 1;
+                total.unsure = true;
+            }
+        }
+        Ok(Printed {
+            print: total.sum.close(total.count),
+            changed: total.changed,
+            sure: !total.unsure,
+        })
+    }
+
+    /// Once for each print.
+    fn add(&mut self, id: u32, total: &mut Total, open: &mut Vec<u32>) -> Decided<()> {
+        let at = id as usize;
+        if self.seen[at] == self.round {
+            return Ok(());
+        }
+        self.seen[at] = self.round;
+        if self.answers[at].is_none() {
+            let ask = self.asks[at].clone();
+            let answer = self.answer(&ask);
+            self.answers[at] = Some(answer);
+        }
+        let answer = self.answers[at].as_ref().unwrap().as_ref();
+        let answer = answer.map_err(|e| *e)?;
+        total.sum.add(&answer.digest);
+        total.count += 1;
+        total.changed = total.changed.max(answer.changed);
+        open.extend(&answer.next);
+        Ok(())
     }
 }
 
@@ -749,10 +829,13 @@ fn targets(text: &str) -> Decided<Vec<String>> {
         return Ok(vec![]);
     };
     let mut out = vec![];
-    for field in ["main", "module", "exports", "imports", "browser", "source"] {
+    for field in MAIN_FIELDS
+        .into_iter()
+        .chain(["exports", "imports", "source"])
+    {
         let mut found = vec![];
         leaves(&json[field], false, &mut found)?;
-        let any = matches!(field, "main" | "module");
+        let any = MAIN_FIELDS.contains(&field) && field != "browser";
         out.extend(found.into_iter().filter(|t| any || t.starts_with('.')));
     }
     Ok(out)
