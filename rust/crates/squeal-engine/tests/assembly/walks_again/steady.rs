@@ -13,9 +13,6 @@ const FAR: u64 = 60_000;
 /// `t05.test.mjs` is the source's own test, three more import the source
 /// themselves, and four others through `via.mjs`. A first part has room for four.
 fn near_and_far(name: &str, takes: fn(usize) -> u64) -> Day {
-    near_ones(name, 3, takes)
-}
-fn near_ones(name: &str, near: usize, takes: fn(usize) -> u64) -> Day {
     let (t, seed) = stopped(&format!("steady-{name}"), 0);
     let config = t.0.join("repo/squeal.config.json");
     let text = fs::read_to_string(&config).unwrap();
@@ -23,7 +20,7 @@ fn near_ones(name: &str, near: usize, takes: fn(usize) -> u64) -> Day {
     assert_ne!(text, four);
     fs::write(&config, four).unwrap();
     t.write("via.mjs", "export {default} from './t05.mjs';");
-    for n in (0..near).chain([5]) {
+    for n in [0, 1, 2, 5] {
         t.write(&test(n), &held(n, "t05"));
     }
     for n in 6..10 {
@@ -99,34 +96,7 @@ fn near_tests_that_wait_for_the_own_test_keep_their_turn() {
     day.e.reconcile();
     day.until_or(limit, |day| (0..3).all(|n| day.of(n).len() == 1));
     assert!(day.lists.iter().all(|l| l.0), "{:?}", day.lists);
-    // The own test ended and holds no place, so there is one for a far test.
-    let far: usize = (6..10).map(|n| day.runs(n)).sum();
-    assert!(far <= 1, "{:?}", day.lists);
-    day.end();
-}
-
-/// One edit, and more near tests than a first part has room for. Those that ran
-/// stay in the next part until they are judged, or their results are lost. But
-/// the next ones have the places. Else they wait until the own test, a slow one,
-/// has run alone.
-#[test]
-#[ignore = "requires SQUEAL_NODE"]
-fn near_tests_that_ran_are_judged_and_give_their_places_to_the_next_ones() {
-    let mut day = near_ones("next", 5, |n| if n > 4 { FAR } else { 10_000 });
-    day.source(2);
-    let limit = day.now + 3 * FAR;
-    let began = |day: &Day| (0..5).filter(|&n| day.runs(n) == 1).count();
-    day.until_or(limit, |day| began(day) == 3);
-    let (first, next): (Vec<_>, Vec<_>) = (0..5).partition(|&n| day.runs(n) == 1);
-    day.t.write("unread.mjs", "");
-    day.e.reconcile();
-    day.until_or(limit, |day| day.runs(5) == 1);
-    let (part, files) = day.lists.last().unwrap();
-    assert!(*part, "{:?}", day.lists);
-    let all = |of: &[usize]| of.iter().all(|&n| files.contains(&test(n)));
-    assert!(all(&first) && all(&next), "{:?}", day.lists);
-    day.until_or(limit, |day| (0..6).all(|n| day.of(n).len() == 1));
-    assert!((0..6).all(|n| day.runs(n) == 1), "{:?}", day.told);
+    assert_eq!([6, 7, 8, 9].map(|n| day.runs(n)), [0; 4], "{:?}", day.lists);
     day.end();
 }
 

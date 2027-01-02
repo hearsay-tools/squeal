@@ -57,9 +57,6 @@ pub(super) struct Pick {
     paths: Arc<HashSet<String>>,
     /// The tests that named an edited file before, the likeliest first.
     read: Arc<[TestFileRef]>,
-    /// The tests of runs that ended and are not judged yet. Only a listing that
-    /// has them can judge them, so they come on top of `most`.
-    ended: Arc<[TestFileRef]>,
     /// A part with no more tests than this is listed whole.
     over: usize,
     /// More tests than this are no first part.
@@ -74,7 +71,6 @@ impl Pick {
         named(&c.test_file.path)
             || c.paths.iter().any(|p| named(p))
             || self.read.contains(&c.test_file)
-            || self.ended.contains(&c.test_file)
     }
     /// The listed files that the edits name. Of a name that several tests have
     /// and none near the source, `covers` finds out which ones load it. They
@@ -105,19 +101,14 @@ impl Pick {
         let Some(mut picked) = picks.into_iter().find(|p| p.len() <= self.most) else {
             return vec![];
         };
-        let ended = self.ended.iter().filter(|f| files.contains(f));
-        let ended: Vec<_> = ended.cloned().collect();
-        picked.retain(|f| !ended.contains(f));
         // With the source's name first, as in `enqueue_edits` (032-761).
         let (named, others): (Vec<_>, Vec<_>) =
             (self.read.iter()).partition(|f| maybe.contains(f.path.as_str()));
         for file in named.into_iter().chain(others) {
-            let had = picked.contains(file) || ended.contains(file);
-            if picked.len() < self.most && !had && files.contains(file) {
+            if picked.len() < self.most && !picked.contains(file) && files.contains(file) {
                 picked.push(file.clone());
             }
         }
-        picked.extend(ended);
         picked
     }
 }
@@ -284,7 +275,6 @@ impl WorktreeEngine {
             Pick {
                 paths: Arc::new(paths),
                 read: self.read_before(&late).into(),
-                ended: self.ended_before().into(),
                 over: self.reg.whole_listing,
                 most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
             }
@@ -375,18 +365,6 @@ impl WorktreeEngine {
         read.into_iter().map(|(_, file)| file).collect()
     }
 
-    /// What ran since an earlier first part and ended well, if no edit since then
-    /// is one of its files (032-1356).
-    fn ended_before(&self) -> Vec<TestFileRef> {
-        let ended = self.ended().filter(|f| f.ended_well());
-        let files = ended.flat_map(|f| f.tier.files.iter().zip(&f.files));
-        let still = files.filter(|(id, _)| {
-            let inputs = self.first.had.get(id);
-            inputs.is_some_and(|i| !i.iter().any(|p| self.changed.contains(p)))
-        });
-        still.map(|(_, file)| file.clone()).collect()
-    }
-
     /// All parts have answered. False: no first part, so list everything.
     pub(super) fn scanned_first(&mut self) -> bool {
         if !self.scan.left_out {
@@ -395,8 +373,7 @@ impl WorktreeEngine {
         }
         let pick = self.scan.pick.as_ref().unwrap();
         self.scan.closures.retain(|c| pick.covers(c));
-        if self.scan.closures.is_empty() || self.scan.closures.len() > pick.most + pick.ended.len()
-        {
+        if self.scan.closures.is_empty() || self.scan.closures.len() > pick.most {
             self.close_first();
             return false;
         }
@@ -460,18 +437,16 @@ mod tests {
         let names = (0..5).map(|n| format!("t{n}.test.ts"));
         let names = names.chain(["a/t5.test.ts".into(), "b/t5.test.ts".into()]);
         let files: Vec<_> = names.map(|p| TestFileRef::new("app", p)).collect();
-        let part = |paths: &[&str], read: &[TestFileRef], ended: &[TestFileRef]| {
+        let pick = |paths: &[&str], read: &[TestFileRef]| {
             let paths = paths.iter().map(|p| p.to_string()).collect();
             Pick {
                 paths: Arc::new(paths),
                 read: read.into(),
-                ended: ended.into(),
                 over: 3,
                 most: 2,
             }
             .of(&files)
         };
-        let pick = |paths: &[&str], read: &[TestFileRef]| part(paths, read, &[]);
         let of = |paths: &[&str]| pick(paths, &[]).len();
         assert_eq!(of(&["t1.ts", "t1.test.ts", "t4.test.ts"]), 2);
         assert_eq!(of(&["t1.ts", "t2.ts", "t4.test.ts"]), 0);
@@ -482,8 +457,5 @@ mod tests {
         let read = [files[2].clone(), files[6].clone()];
         let both = pick(&["src/t5.ts", "t1.ts"], &read);
         assert_eq!(both, [files[1].clone(), files[6].clone()]);
-        // What ended stays in the part, and takes no place of the next ones.
-        let next = part(&["t1.ts"], &files[2..5], &files[1..3]);
-        assert_eq!(next, [3, 4, 1, 2].map(|n| files[n].clone()));
     }
 }
