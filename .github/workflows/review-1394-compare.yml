@@ -1,0 +1,90 @@
+name: Review 1394 compare
+on:
+  push:
+    branches: ['probe/review-1394-305246cd-compare']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  focus:
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        trial: [base, trace, mutations]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41f54cce8a1b18d56ac4d3caa26d7baed326b1b1
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - if: matrix.trial != 'mutations'
+        working-directory: rust
+        env:
+          HUNT_STEPS: 32
+          HUNT_DISTURB: 1
+          HUNT_BESIDE: 1
+          CASE: ${{ matrix.trial }}
+        run: |
+          export SQUEAL_NODE=$(command -v node) TMPDIR=$RUNNER_TEMP
+          if [ "$CASE" = base ]; then
+            git checkout --detach 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
+            git restore --source 41f54cce8a1b18d56ac4d3caa26d7baed326b1b1 -- crates/squeal-daemon/tests/hunt
+            seeds='1 3'
+          else
+            sed -i '/self.hidden = true;/i\            eprintln!("HIDDEN after {}", now);' crates/squeal-engine/src/listing/restless.rs
+            seeds='1 3 2'
+          fi
+          sed -i '/if waits == 3 {/a\                    eprintln!("NO ANSWER {} of {}, files not current: {:?}",all.len(),files,all.iter().filter(|f|!f.current).collect::<Vec<_>>());' crates/squeal-daemon/tests/hunt/life.rs
+          git diff --stat
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run
+          fail=0
+          for seed in $seeds; do
+            echo "CASE $CASE $seed"
+            HUNT_SEED=$seed cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::random_steps -- --exact --ignored --nocapture || fail=1
+          done
+          exit $fail
+      - if: matrix.trial == 'mutations'
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) TMPDIR=$RUNNER_TEMP
+          rustup toolchain install
+          cargo test --locked -p squeal-engine --lib subscription::rounds::
+          cargo test --locked -p squeal-scheduler --test runs a_first_rest_can_end_with_one_run
+          fail=0
+          run(){
+            tag=$1; shift
+            git diff
+            cargo test --locked "$@" -- --ignored --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/$tag" || true
+            if grep 'test result: FAILED' "$RUNNER_TEMP/$tag"; then echo "MUTATION KILLED $tag"; else echo "NOT KILLED $tag"; fail=1; fi
+          }
+          p=crates/squeal-engine/src/listing/restless.rs
+          sed -i '/still.push(dir);/i\                if folder.hidden { folder.free(now); continue; }' "$p"
+          run release -p squeal-engine --test assembly busy_folder::the_runners_close_while_a_folder_is_hidden
+          git restore -- "$p"
+          sed -i 's/let shown = read.clone().filter(|_| free);/let shown = if free { read.clone() } else { self.0[\&dir].seen.clone() };/' "$p"
+          run readers -p squeal-engine --test assembly busy_folder::what_comes_in_a_folder_that_moves_is_seen
+          git restore -- "$p"
+          sed -i 's/if f.awaits_folder.is_some()/if false/;s/\&\& f.awaits_folder.is_some()/\&\& false/;s/|| f.awaits_folder.is_some()/|| false/' crates/squeal-daemon/src/registration/drive/checkpoint.rs
+          run immediate -p squeal-cli --test cli run::rests::folder::who_asks_while_a_program_writes_waits_to_the_limit
+          exit $fail
