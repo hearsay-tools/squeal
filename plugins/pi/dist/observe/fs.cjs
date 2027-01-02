@@ -150,7 +150,7 @@ const replace = (target, name, make) => {
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
-  const { lstatSync } = fs;
+  const { lstatSync, statSync } = fs;
   const { calls = {} } = api;
   const promises = fs.promises;
   /** Descriptors and FileHandles opened on a recordable path. */
@@ -168,6 +168,14 @@ function wrapFs(api) {
       return false;
     }
   };
+  /** Also where a link leads to: `link/` names the folder itself. */
+  const leadsToFolder = (abs) => {
+    try {
+      return statSync(abs).isDirectory();
+    } catch {
+      return false;
+    }
+  };
   /** 032-1424: only what is surely harmless is not told to `meets`. */
   const meet =
     api.meets &&
@@ -180,6 +188,11 @@ function wrapFs(api) {
         return api.meets(abs, /^(cp|rename)/.test(name) ? "links" : true);
       }
       if (kind === "n" || PLAIN_LOOKS.has(name)) return;
+      if (name.startsWith("cp") && leadsToFolder(abs)) {
+        // It gives the test all names and bytes in the folder, and the row has only the folder. Of a
+        // folder of its own the run knows them, if no link in it is followed.
+        return keepsLinks(args[2]) ? api.meets(abs) : api.meets();
+      }
       const isNodes = /stat(Sync)?$/.test(name) ? () => isInner(called) : undefined;
       api.meets(abs, name.startsWith("cp") && !keepsLinks(args[2]), isNodes);
     });

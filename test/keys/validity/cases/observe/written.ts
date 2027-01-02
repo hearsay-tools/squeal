@@ -350,9 +350,11 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         `  execFileSync(process.execPath, ["-e", 'const fs = require("node:fs"); fs.mkdirSync("e"); fs.rmdirSync("e");']);`,
         '  fs.mkdirSync("e");',
         '  fill("e");',
-        // By a promise: two at once, and one whose options are not surely good.
+        // By a promise: one that finds the folder there, and one whose options are not surely good.
+        // Not at once: then either of them can have made `g`, and the record is not always the same.
         "  const o = { recursive: true };",
-        '  await Promise.all([fs.promises.mkdir("g/h", o), fs.promises.mkdir("g/h", o)]);',
+        '  await fs.promises.mkdir("g/h", o);',
+        '  await fs.promises.mkdir("g/h", o);',
         '  fill("g/h");',
         '  await fs.promises.mkdir("i", { mode: "0700" });',
         '  fill("i");',
