@@ -2,6 +2,13 @@ use super::*;
 use squeal_hooks::Action;
 use std::thread;
 
+/// A wait says at least this often that it is still there.
+const HELD: Duration = Duration::from_secs(60);
+/// Between two looks at the caller's own cancellation.
+const LOOK: Duration = Duration::from_secs(1);
+/// Left for the last poll of a wait, which ends it in the daemon.
+const LAST: Duration = Duration::from_secs(3);
+
 impl Exchange {
     /// Inspect before deciding whether to poll, hand off output or finish.
     /// Miss is not silence. The report, if any, is not yet a receipt.
@@ -42,6 +49,15 @@ impl Exchange {
             }
             let remaining = due.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
+                // Still open: until it closes there is no news to ask for.
+                let until = (due + HELD).min(by.checked_sub(LAST).unwrap_or(due));
+                let now = Instant::now();
+                if let Some(line) = &self.line
+                    && now < until
+                    && !line.closed(until.min(now + LOOK))
+                {
+                    continue;
+                }
                 break self.control(Action::Poll(wait.clone()), STEP);
             }
             thread::sleep(remaining.min(Duration::from_millis(25)));
@@ -148,8 +164,9 @@ impl Exchange {
                     registration: registration.clone(),
                     hook,
                 };
-                let value =
-                    socket::call(&c.scratch, owner, &request, end)?.map_err(Error::Refused)?;
+                let (value, line) = socket::call_on_line(&c.scratch, owner, &request, end)?;
+                let value = value.map_err(Error::Refused)?;
+                self.line = line;
                 let reply = H::decode(&value).map_err(|_| Error::Invalid)?;
                 timely(end)?;
                 Ok(Reply::Hook {

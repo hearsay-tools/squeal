@@ -41,15 +41,29 @@ pub struct Observation {
     pub analysis: [crate::registration::AnalysisProgress; 2],
     pub coverage: crate::registration::CoverageStats,
     pub notifications: u64,
+    /// Every write of this engine that was committed, also one without news.
+    pub writes: u64,
     /// Last committed (transition id, revision), under this handle's incarnation only.
     pub latest: Option<(i64, i64)>,
 }
+
+/// Two equal ones: this engine did nothing in between that could be news.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moves(i64, u64, u64, bool);
+
+impl Observation {
+    pub fn moves(&self) -> Moves {
+        Moves(self.revision, self.events, self.writes, self.ready)
+    }
+}
+
 #[derive(Default)]
 pub(in crate::registration) struct Counters {
     pub unsatisfiable: Option<Ask>,
     pub analysis: [crate::registration::AnalysisProgress; 2],
     pub coverage: crate::registration::CoverageStats,
     pub notifications: u64,
+    pub writes: u64,
     pub latest: Option<(i64, i64)>,
     pub taking: bool,
 }
@@ -87,6 +101,7 @@ impl Counters {
             analysis: self.analysis,
             coverage: self.coverage,
             notifications: self.notifications,
+            writes: self.writes,
             latest: self.latest,
         }
     }

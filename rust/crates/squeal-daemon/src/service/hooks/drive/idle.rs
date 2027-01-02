@@ -7,7 +7,7 @@ use crate::{
     context, delivery,
     hook_read::Owner,
     hook_read::{self, Mode, News, Plan},
-    registration::evidence::Evidence,
+    registration::{Moves, evidence::Evidence},
     service::unavailable,
     stop_facts::Facts,
     writer,
@@ -49,6 +49,15 @@ fn busy(owner: &Owner<'_>, by: Instant) -> io::Result<bool> {
 fn runs(status: &Evidence) -> bool {
     let mut files = status.files.iter();
     files.any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
+}
+
+/// Where the engine stands, if it has nothing under way that can bring news.
+fn still(owner: &Owner<'_>, by: Instant) -> Result<Option<Moves>> {
+    let Ok(seen) = owner.handle().last() else {
+        return Ok(None);
+    };
+    let rests = seen.quiet || !busy(owner, by).map_err(unavailable)?;
+    Ok(rests.then(|| seen.moves()))
 }
 
 fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
@@ -344,6 +353,7 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
     }
     let retry_ms = if scope {
         let owner = ctx.bind_owner(unavailable)?;
+        let before = still(&owner, ctx.deadline)?;
         // A pending inspection cannot authorize a wake. It can trim when
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
@@ -358,6 +368,8 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
                     let prior = observed.prior.ok_or(Refusal::Conflict)?;
                     step.win(ctx)?;
                     trim(ctx, None, prior, next, observed.guard)?;
+                } else if let Some(moves) = before {
+                    step.still_idle(moves);
                 }
                 wait.retry_ms
             }

@@ -232,6 +232,7 @@ impl Owner {
                 }
                 Progress::Committed(news) => {
                     changed = true;
+                    driver.counters.writes += 1;
                     driver.checkpoint.recheck();
                     if inventory
                         && !j.engine().tentative_inventory()

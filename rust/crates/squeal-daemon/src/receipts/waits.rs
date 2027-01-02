@@ -1,5 +1,7 @@
 use super::{Authority, Error, Pin, Reservation, Slot, bounded, timely, token};
+use crate::registration::Moves;
 use squeal_hooks::{ReportId, WaitId};
+use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 /// The two Stop entries may need one another before either prepares news.
@@ -21,6 +23,11 @@ pub(super) struct Wait<P> {
     // Provisional during checkout. Any intervening write vetoes the
     // observation, even if it finishes before the poll returns.
     may_yield: bool,
+    // The last look found nothing, with the engine of the worktree as it was
+    // then. News needs a write to the consumer or a move of that engine.
+    still: Option<Moves>,
+    // The open connection of the last poll. Dropped, it ends the client's sleep.
+    line: Option<UnixStream>,
 }
 
 #[cfg(feature = "daemon-allocator")]
@@ -38,6 +45,7 @@ pub struct Poll<P> {
     deadline: Instant,
     pub state: P,
     pub(crate) empty_idle: bool,
+    pub(crate) still: Option<Moves>,
 }
 
 impl<P> Poll<P> {
@@ -131,6 +139,8 @@ impl<E, P> Authority<E, P> {
                 deadline,
                 state: Some(state),
                 may_yield: false,
+                still: None,
+                line: None,
             });
             Ok(id)
         })
@@ -142,12 +152,14 @@ impl<E, P> Authority<E, P> {
             let wait = &mut slot.waits[index];
             let state = wait.state.take().ok_or(Error::Stale)?;
             wait.may_yield = wait.idle_news_by.is_some();
+            wait.line = None;
             Ok(Poll {
                 pin: pin.clone(),
                 id: id.clone(),
                 deadline: wait.deadline,
                 state,
                 empty_idle: false,
+                still: None,
             })
         })
     }
@@ -200,6 +212,32 @@ impl<E, P> Authority<E, P> {
         Ok(())
     }
 
+    /// Keeps the connection of the poll that returned `id` while there can be no
+    /// news for it. Dropped here, it tells the client to ask again.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn hold(&self, id: &WaitId, line: UnixStream, moves: Option<Moves>) {
+        let mut slots = self.slots.lock().unwrap();
+        let waits = slots.iter_mut().flatten().flat_map(|slot| &mut slot.waits);
+        if let Some(wait) = waits.into_iter().find(|w| w.id == *id)
+            && wait.state.is_some()
+            && (wait.may_yield || wait.still.is_some() && wait.still == moves)
+        {
+            wait.line = Some(line);
+        }
+    }
+
+    /// The engine is at `moves` now. Lets go of each line that it can have news for.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn moved(&self, moves: Moves) {
+        let mut slots = self.slots.lock().unwrap();
+        for wait in slots.iter_mut().flatten().flat_map(|slot| &mut slot.waits) {
+            if wait.still.is_some_and(|then| then != moves) {
+                wait.still = None;
+                wait.line = None;
+            }
+        }
+    }
+
     /// Return Pending with the new token. Never sleep on the server.
     pub fn defer(&self, poll: Poll<P>) -> Result<WaitId, Error> {
         let next = WaitId(token('w')?);
@@ -213,6 +251,7 @@ impl<E, P> Authority<E, P> {
             }
             wait.id = next.clone();
             wait.state = Some(poll.state);
+            wait.still = poll.still.filter(|_| wait.may_yield);
             wait.may_yield &= poll.empty_idle;
             Ok(next)
         })
@@ -253,6 +292,8 @@ impl<E, P> Slot<E, P> {
         // A later End can leave new scope on the same turn.
         for wait in &mut self.waits {
             wait.may_yield = false;
+            wait.line = None;
+            wait.still = None;
         }
     }
 

@@ -17,9 +17,9 @@ mod transport;
 pub use crate::primitives::lower_hex;
 use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
 pub use client::{Intended, OtherVersion, call, intend, listens, ping, ping_any, shutdown_deleted};
-pub(crate) use client::{Ungreeted, ping_or};
+pub(crate) use client::{Line, Ungreeted, call_on_line, ping_or};
 pub use intake::{Intent, LIFETIME as INTENT_LIFETIME, MAX_BYTES as MAX_INTENT_BYTES, MAX_INTENTS};
-use squeal_hooks::LifecycleReply;
+use squeal_hooks::{LifecycleReply, WaitId};
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -339,6 +339,22 @@ impl BindPhase {
 }
 
 impl Request {
+    /// A poll of Claude's waiting hook, the only one that looks at its line.
+    fn waits(&self) -> Option<(PathBuf, String)> {
+        match self {
+            Self::Hook {
+                root,
+                registration,
+                hook,
+            } if hook.harness == squeal_hooks::Harness::ClaudeCode
+                && matches!(hook.action, squeal_hooks::Action::Poll(_)) =>
+            {
+                Some((root.clone(), registration.clone()))
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn hook_root(&self) -> Option<&std::path::Path> {
         match self {
             Self::Hook { root, .. }
@@ -373,6 +389,10 @@ pub type Reply = Result<Value, Refusal>;
 pub trait Handler: Send + Sync + 'static {
     /// Check the deadline again before mutation. No waiting on another root's start.
     fn handle(&self, request: Request, deadline: Instant) -> Reply;
+    /// The connection of an answered poll, which left `wait` behind. Who keeps
+    /// it says that there can be no news yet, and drops it when there can.
+    fn hold(&self, _root: &std::path::Path, _registration: &str, _wait: &WaitId, _line: UnixStream) {
+    }
 }
 
 fn invalid() -> io::Error {

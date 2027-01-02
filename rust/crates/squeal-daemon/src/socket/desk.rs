@@ -230,6 +230,7 @@ impl Desk {
         )?;
         drop(peer.data);
         let expected = message::Expected::for_request(&request);
+        let waits = request.waits();
         if let Some(root) = request.hook_root() {
             self.scratch.validate_root(root)?;
         }
@@ -264,6 +265,7 @@ impl Desk {
             self.state.store(Lifecycle::Stopping as u8, SeqCst);
         }
         check(end)?;
+        let left = waits.zip(reply.as_ref().ok().and_then(left_behind));
         let max = if tag == message::STATUS {
             32768
         } else {
@@ -271,7 +273,19 @@ impl Desk {
         };
         let data = frame(&message::response(&self.token, reply), max)
             .or_else(|_| frame(&message::response(&self.token, Err(Refusal::TooLarge)), 512))?;
-        transport::write(&mut peer.stream, &data, end.min(Instant::now() + WRITE))
+        transport::write(&mut peer.stream, &data, end.min(Instant::now() + WRITE))?;
+        if let Some(((root, registration), wait)) = left {
+            self.handler.hold(&root, &registration, &wait, peer.stream);
+        }
+        Ok(())
+    }
+}
+
+/// The wait that a hook's answer leaves behind.
+fn left_behind(reply: &squeal_json::Value) -> Option<squeal_hooks::WaitId> {
+    match squeal_hooks::Reply::decode(reply) {
+        Ok(squeal_hooks::Reply::Pending { wait, .. }) => Some(wait),
+        _ => None,
     }
 }
 
