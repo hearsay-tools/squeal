@@ -1,0 +1,55 @@
+name: Probe 268 linux two reds paired
+on: {push: {branches: ['probe/268-linux-two']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.part }} ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [m1, m2, m3]
+        part: ['daemon::saturation', 'status_wait::taken_over']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        shell: bash
+        run: |
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE CARGO_PROFILE_DEV_DEBUG=0
+          L=1d12f53e0c415cae38bbedbb648e54ade37375d2; O=8e530fd8385270c4a2a0f78a3236a0935d1b761c
+          nproc; grep -m1 'model name' /proc/cpuinfo
+          for v in line old; do
+            [ $v = line ] && c=$L || c=$O
+            git worktree add -q --detach ../w-$v $c; ln -s $PWD/node_modules ../w-$v/node_modules
+            (cd ../w-$v && git rev-parse HEAD && cd rust && CARGO_TARGET_DIR=$PWD/target cargo build --locked -p squeal-cli && CARGO_TARGET_DIR=$PWD/target cargo test --locked -p squeal-cli --test cli --no-run) 2>&1 | tail -n 3
+          done
+          red_line=0; red_old=0; n=0; end=$((SECONDS+2700))
+          while [ $SECONDS -lt $end ] && [ $n -lt 60 ]; do n=$((n+1))
+            [ $((n%2)) = 0 ] && order="line old" || order="old line"
+            for v in $order; do
+              (cd ../w-$v/rust && export CARGO_TARGET_DIR=$PWD/target SQUEAL_BIN=$PWD/target/debug/squeal && cargo test --locked -p squeal-cli --test cli -- ${{ matrix.part }} --test-threads=8) > "$RUNNER_TEMP/said" 2>&1 || { eval "red_$v=\$((red_$v+1))"; echo "RED $v"; grep -aE "panicked" -A2 "$RUNNER_TEMP/said" | cut -c1-600 | head -12; }
+              echo "$v $(grep "test result" "$RUNNER_TEMP/said")"
+            done
+          done; echo "MANY ${{ matrix.part }} ${{ matrix.what }} line red $red_line, old red $red_old of $n"
