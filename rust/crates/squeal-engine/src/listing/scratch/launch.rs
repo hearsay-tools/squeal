@@ -65,10 +65,12 @@ pub(crate) struct Launch {
     folded: OnceLock<Folded>,
 }
 
-/// Bounds of one launch: entries of one directory, entries in all, and depth.
-/// What is beyond them stays unread, so nothing in it is scratch.
-pub(super) const ENTRIES: usize = 4096;
+/// Bounds of one launch: entries in all, and depth. What is beyond them stays unread, so
+/// nothing in it is scratch.
 pub(super) const TOTAL: usize = 200_000;
+/// So many one directory may have. If git does not ignore it, it may have half of what
+/// is left, so a huge one leaves enough to the others (032-1423).
+pub(super) const ENTRIES: usize = 4096;
 const DEPTH: usize = 64;
 /// So many names `Launch::stand` looks at.
 const FOLDERS: usize = 1024;
@@ -100,7 +102,8 @@ impl Walk<'_> {
         let mut dir = Dir::new(dir)?;
         let mut names = vec![];
         let mut below = vec![];
-        let mut count = 0;
+        let most = if opaque { 0 } else { self.left / 2 };
+        let least = self.left.saturating_sub(most.max(ENTRIES));
         for item in dir.by_ref() {
             let item = item?;
             let name = item.file_name().to_bytes();
@@ -111,8 +114,7 @@ impl Walk<'_> {
                 b".git" => return Ok(()),
                 _ => (),
             }
-            count += 1;
-            if count > ENTRIES || self.left == 0 {
+            if self.left == least {
                 return Ok(());
             }
             self.left -= 1;
