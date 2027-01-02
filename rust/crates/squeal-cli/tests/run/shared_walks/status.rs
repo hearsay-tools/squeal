@@ -2,10 +2,12 @@
 //! runner says later what the tests import now. Until then no status may call a
 //! result current that it found by such a walk.
 use super::*;
-use squeal_json::{Value, parse};
+use squeal_json::{Value, object, parse};
 use std::time::{Duration, Instant};
 
 const WAIT: &str = "--wait=60000";
+const OPEN: &str = "so a failure may still come";
+const HELP: &str = " status --wait <test file>` waits for the confirmed result of one";
 
 /// What leads the import reads `.pick`. With `slow` it leads where it did, two
 /// seconds later. With `broken` no runner starts, with `ends` it is gone as soon as
@@ -43,6 +45,8 @@ fn started_with(pick: &str, more: usize, asks: &[&str]) -> Repo {
     let r = Repo::new();
     r.only_vitest("globals:false", "");
     r.put("vitest.config.mjs", &config());
+    let deny = r#"{"testCommand":{"denyWhenCurrent":true}}"#;
+    r.put("squeal.config.json", deny);
     r.put("one.mjs", "export default 1;");
     r.put("two.mjs", "export default 0;");
     for n in 0..4 {
@@ -120,11 +124,20 @@ fn one_without_a_name_says_what_is_not_confirmed() {
     let r = led_elsewhere();
     let (code, text) = cli(&r, &r.root, &["status", WAIT]);
     assert_eq!(code, Some(0), "{text}");
-    let last = text.lines().last().unwrap();
-    assert!(
-        last.contains(" test files current; not confirmed yet: "),
-        "{text}"
-    );
+    // No pass: in the sentence of the count, both times, with what can come and helps.
+    for start in ["Known failures: 0; ", "Returned on quiet: "] {
+        let line = text.lines().find(|l| l.starts_with(start)).unwrap();
+        for part in [" not confirmed yet, as ", OPEN, HELP] {
+            assert!(line.contains(part), "{line}");
+        }
+        assert!(!line.contains("current"), "{line}");
+    }
+    let (_, told) = status(&r, &[WAIT]);
+    let wait = &told["wait"];
+    assert_eq!(wait["complete"].as_bool(), Some(false), "{wait}");
+    assert_eq!(wait["unconfirmedImports"], told["unconfirmedImports"]);
+    let note = told["unconfirmedNote"].as_str().unwrap();
+    assert!(note.contains(OPEN) && note.contains(HELP), "{note}");
     fails(&r, &["t0.test.mjs"]);
     let (_, text) = cli(&r, &r.root, &["status", WAIT]);
     assert!(!text.contains("not confirmed yet"), "{text}");
@@ -140,7 +153,7 @@ fn open(r: &Repo) {
 fn a_status_answers_at_once_and_says_what_is_not_confirmed() {
     let r = led_elsewhere();
     // From the first moment on, also before the daemon has listed the tests.
-    let line = "Not confirmed yet: the results of ";
+    let line = " not confirmed yet, as Squeal still reads what ";
     while !logs(&r.root.join(".git/squeal")).contains("4 taken over from other worktrees") {
         let (_, text) = cli(&r, &r.root, &["status"]);
         assert!(text.contains(line), "{text}");
@@ -367,5 +380,73 @@ fn without_a_plugin_the_next_runner_can_find_another_list_too() {
         }
         let (code, told) = status(&r, &[WAIT, "a.test.ts"]);
         assert_eq!(code, Some(1), "{} {}", told["selection"], logs(&squeal));
+    });
+}
+
+/// What a hook of `session` says. The tool is a run of `t0` by hand.
+fn hook(r: &Repo, session: &str, name: &str, event: &str) -> String {
+    use std::{io::Write, process::Stdio};
+    let root = r.root.to_str().unwrap();
+    let input = object! {"session_id"=>session,"cwd"=>root,"hook_event_name"=>event,
+    "transcript_path"=>format!("{root}/../t.jsonl"),"source"=>"startup","tool_name"=>"Bash",
+    "tool_use_id"=>"u1","tool_input"=>object!{"command"=>"npx vitest run t0.test.mjs"}};
+    let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    cmd.args(["hook", "claude-code", name]);
+    cmd.env("CLAUDE_PROJECT_DIR", root);
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.to_string().as_bytes()).unwrap();
+    drop(stdin);
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+/// A project can have it keep an agent from running a test that has a current result. By an open list
+/// it has none yet.
+#[test]
+#[ignore = "requires pnpm install"]
+fn no_hook_stops_a_run_by_hand_for_a_result_that_is_not_confirmed() {
+    let denied = |r: &Repo| {
+        hook(r, "s1", "session-start", "SessionStart");
+        hook(r, "s1", "pre-tool-use", "PreToolUse")
+    };
+    let r = started("hangs");
+    open(&r);
+    for _ in 0..8 {
+        let said = denied(&r);
+        assert!(!said.contains("holds current results"), "{said}");
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let r = started("slow");
+    let (code, told) = status(&r, &[WAIT, "t0.test.mjs"]);
+    assert_eq!(code, Some(0), "{}", told["selection"]);
+    until(|| denied(&r).contains("holds current results"));
+}
+
+/// What a session's first message counts, while the list of `t0` is open.
+#[test]
+#[ignore = "requires pnpm install"]
+fn no_hook_calls_all_tests_current_while_lists_are_open() {
+    let first = |r: &Repo, session: &str| hook(r, session, "session-start", "SessionStart");
+    let current = "all 4 test files are current";
+    let r = started("hangs");
+    open(&r);
+    until(|| {
+        let said = first(&r, &format!("{:?}", Instant::now()));
+        assert!(!said.contains(current), "{said}");
+        // `t0`, and others for which the hooks left no time yet.
+        let count = said.split("Known failures: 0; ").nth(1).unwrap_or_default();
+        count.contains(" not confirmed yet, as Squeal still reads what ")
+            && said.contains(OPEN)
+            && said.contains(HELP)
+            && said.contains("; 4 test files have a result.")
+    });
+    let r = started("slow");
+    let (code, told) = status(&r, &[WAIT, "t0.test.mjs"]);
+    assert_eq!(code, Some(0), "{}", told["selection"]);
+    until(|| {
+        let said = first(&r, &format!("{:?}", Instant::now()));
+        assert!(!said.contains(OPEN), "{said}");
+        said.contains(current)
     });
 }

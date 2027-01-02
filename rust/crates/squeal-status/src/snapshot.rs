@@ -23,6 +23,7 @@ use squeal_states::{
 use squeal_store::layout::{StorePaths, worktree_id_for};
 use squeal_store::repos::{ShellSession, latest_revision, worktree};
 use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
+use squeal_text::detail::checks::unconfirmed_text;
 
 mod shared;
 use crate::policy::Policies;
@@ -201,6 +202,10 @@ pub(super) fn snapshot(
     }
     if let n @ 1.. = unconfirmed(source, &o) {
         o.insert("unconfirmedImports", n);
+        o.insert(
+            "unconfirmedNote",
+            unconfirmed_text(n as f64, &"squeal".into()),
+        );
     }
     for (key, value) in identity.fields() {
         o.insert(key, value);
