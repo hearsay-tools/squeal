@@ -57,6 +57,8 @@ pub(crate) struct Launch {
     pub(super) never: HashSet<String>,
     /// Flat listings from the selected revision still held through every pass.
     views: HashMap<PathId, String>,
+    /// Before the first look at the disk.
+    began: Duration,
     /// When it began, for a run on a remote machine (`Listing::launch_there`).
     pub(in crate::listing) there: Option<Duration>,
 }
@@ -72,6 +74,10 @@ const FOLDERS: usize = 1024;
 /// Two spellings of one file on a caseless disk must not look like two files.
 pub(super) fn fold(path: &Path) -> PathBuf {
     path.to_string_lossy().to_lowercase().into()
+}
+
+fn clock() -> Option<Duration> {
+    SystemTime::now().duration_since(UNIX_EPOCH).ok()
 }
 
 struct Walk<'a> {
@@ -218,6 +224,7 @@ impl Launch {
 pub(super) struct Stood<'a> {
     shared: &'a BTreeSet<PathBuf>,
     stood: &'a HashSet<PathBuf>,
+    began: Duration,
     read: HashMap<PathBuf, HashSet<PathBuf>>,
     members: HashSet<PathBuf>,
     above: HashSet<PathBuf>,
@@ -259,6 +266,7 @@ impl<'a> Stood<'a> {
         Ok(Self {
             shared: &launch.shared,
             stood: &launch.stood,
+            began: launch.began,
             read,
             members,
             above,
@@ -280,6 +288,27 @@ impl<'a> Stood<'a> {
         self.above.contains(rel)
             || above.any(|p| self.members.contains(p) || self.shared.contains(p))
             || shared.is_some_and(|p| p.starts_with(rel))
+    }
+
+    /// Was each part of this folder there at launch? Only the names that the launch read
+    /// say so, or a folder whose names have not changed since (032-1424).
+    pub(super) fn proved(&self, root: &Root, folder: &Path) -> bool {
+        let mut dir = PathBuf::new();
+        for part in folder {
+            let known = self.read.get(&fold(&dir));
+            let stood = match (known, root.inspect(&dir)) {
+                (Some(names), _) => names.contains(&fold(Path::new(part))),
+                (None, Ok(Entry::Directory(fd))) => {
+                    Stamp::of(&fd).is_ok_and(|stamp| stamp.proof(self.began).is_some())
+                }
+                _ => false,
+            };
+            dir.push(part);
+            if !stood || !matches!(root.inspect(&dir), Ok(Entry::Directory(_))) {
+                return false;
+            }
+        }
+        true
     }
 
     /// The topmost part of this name that nothing has now, for a run elsewhere
@@ -345,6 +374,7 @@ impl Listing {
     /// reader the same local view a keyed reader had (032-1106), never a look
     /// from a later revision, even if a writer delayed the send.
     pub(crate) fn launch_there(&self, ledger: &Ledger, epoch: u64) -> Option<Launch> {
+        let now = clock()?;
         Some(Launch {
             root: self.repo.root.clone(),
             names: self.names.clone()?,
@@ -360,7 +390,8 @@ impl Listing {
             } else {
                 HashMap::new()
             },
-            there: Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?),
+            began: now,
+            there: Some(now),
         })
     }
 
@@ -398,6 +429,9 @@ impl Listing {
         let Some(names) = self.names.clone() else {
             return Ok(None);
         };
+        let Some(began) = clock() else {
+            return Ok(None);
+        };
         let root = Root::open(&self.repo.root)?;
         let git = Git::settled(&self.repo.root);
         let mut walk = Walk {
@@ -419,6 +453,7 @@ impl Listing {
             git,
             never: HashSet::new(),
             views: HashMap::new(),
+            began,
             there: None,
         }))
     }

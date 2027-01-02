@@ -8,7 +8,7 @@ export interface RecordedFile {
   readonly paths: Set<AbsolutePath>;
   /** Listed. */
   readonly listed: Set<AbsolutePath>;
-  /** What a copy, a move, a process or a thread can have shown, with all below it (032-1424). */
+  /** The worktree, if the test can know what an earlier run left beside a made-up name (032-1424). */
   readonly shown: Set<AbsolutePath>;
   /** Listed with `recursive: true`, each in `listed` too (task 001-139). */
   readonly recursive: Set<AbsolutePath>;

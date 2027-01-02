@@ -556,9 +556,10 @@ export interface ObservedInputs {
    */
   readonly temporary?: readonly RelativePath[];
   /**
-   * Row 032-1424: with `temporary`, that nothing which this row leaves out can have shown a name
-   * beside one of them: no listing of a folder above it that the run also wrote, no copy or move
-   * of one, no process or thread that the run started. Absent, nobody knows.
+   * Row 032-1424: with `temporary`, that the next run can learn nothing of such a folder that this
+   * one leaves. Each call of this run was one that says nothing of the names beside it, and the run
+   * wrote, moved or linked nothing elsewhere that can hold its name. It started no process and no
+   * thread. Absent, nobody knows.
    */
   readonly unshown?: true;
   /**

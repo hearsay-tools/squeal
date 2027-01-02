@@ -179,7 +179,7 @@ impl Listing {
             // does not say so.
             let unshown = row.get("unshown").and_then(Value::as_bool) == Some(true);
             if local && !loads && unshown && !random.is_empty() {
-                chance.insert(file.clone(), (random.clone(), anew.clone()));
+                chance.insert(file.clone(), random.clone());
             }
             let its = |p: &str, fixed: Option<&Path>| {
                 let name = Path::new(p);
@@ -295,13 +295,13 @@ impl Listing {
             if writers > 1 || matches!(entry, Entry::Outside) {
                 continue;
             }
-            let (random, anew) = chance.get(&claim.0).map(|(r, a)| (r, a)).unzip();
-            // This name is new in each run, so nothing had it at launch. If the run made
-            // the folder that it is in, only a look at the launch can prove that one.
+            let random = chance.get(&claim.0);
+            // This name is new in each run, so nothing had it at launch. But the next run
+            // finds the folder that it is in: that one must have stood.
             let named = random.and_then(|random| by_chance(p, random));
             let named = named.filter(|part| {
-                let above = |dir| anew.is_some_and(|anew| anew.contains(dir));
-                !part.ancestors().skip(1).any(above) && !stood.claimed(&fold(rel))
+                let above = part.parent().unwrap_or(Path::new(""));
+                !stood.claimed(&fold(rel)) && stood.proved(&root, above)
             });
             let top = match launch.there {
                 Some(at) => stood.missing_there(&root, rel, at),

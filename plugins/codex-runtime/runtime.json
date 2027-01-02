@@ -120,7 +120,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "0e9c4802d491d6c2cd8176c269b48285b0c6f6b8145019613ad2f4851d30c60e",
+      "sha256": "f89560a8f99208e980f74d0c13884fdc0325a3e77b158906e65671c651d66c1f",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -164,7 +164,7 @@
       "mode": 420
     },
     "dist/observe/fs.cjs": {
-      "sha256": "84bf8852d9033c68697554bfef0064ea69dbc4d142e1013e40eaa400efbc2242",
+      "sha256": "631ce28880599e4917650daf255f91c84f2f6384dd3b34267844f0532ff59d05",
       "mode": 420
     },
     "dist/observe/preloads.cjs": {
@@ -172,7 +172,7 @@
       "mode": 420
     },
     "dist/observe/recorder.cjs": {
-      "sha256": "4dc5f58979b30c7a0ac764882ae2f8141dbaaaf21c061dc5f7f219f1fe1008fc",
+      "sha256": "3a285f9d42283ffe9b810405c855729ab02f29fa4586a9f8c072c626e0523995",
       "mode": 420
     },
     "dist/observe/spawn.cjs": {

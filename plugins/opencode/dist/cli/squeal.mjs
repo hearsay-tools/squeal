@@ -35349,7 +35349,7 @@ function observedInputs(recorded2, completed2, paths) {
         ])
       ].sort(compare);
       const temporary = among2(entry4.temporary);
-      const unshown = temporary.length > 0 && isUnshown(temporary, entry4, paths);
+      const unshown = temporary.length > 0 && entry4.shown.size === 0;
       const made = among2(madeAlone(testFile));
       const proven2 = (abs) => entry4.verified?.has(abs) === true && !entry4.missed.has(abs) && !entry4.modules.has(abs) && [...entry4.temporary].every((top3) => !abs.startsWith(`${top3}${sep10}`) || proven2(top3));
       const verifiedScratch = entry4.recursive.size > 0 ? [] : rewritten.filter((path) => proven2(paths.toAbsolute(path)));
@@ -35423,19 +35423,6 @@ function rewrittenOf(read8, written2, paths) {
     if (path !== null) out2.add(path);
   }
   return [...out2].sort(compare);
-}
-function isUnshown(temporary, entry4, paths) {
-  const hidden = /* @__PURE__ */ new Set();
-  for (const dir2 of entry4.listed) if (entry4.written.has(dir2)) hidden.add(dir2.toLowerCase());
-  for (const dir2 of entry4.shown) hidden.add(dir2.toLowerCase());
-  if (hidden.size === 0) return true;
-  const own2 = new Set(temporary.map((path) => paths.toAbsolute(path).toLowerCase()));
-  for (const path of own2) {
-    const above = [];
-    for (let dir2 = dirname28(path); dir2 !== dirname28(dir2); dir2 = dirname28(dir2)) above.push(dir2);
-    if (!above.some((dir2) => own2.has(dir2)) && above.some((dir2) => hidden.has(dir2))) return false;
-  }
-  return true;
 }
 function writtenAbove(kept6, written2, paths) {
   if (written2.size === 0) return [];

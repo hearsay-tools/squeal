@@ -235,24 +235,39 @@ Except for a verified rewrite (032-1136), a path needs all three:
 **A name by chance (032-1424).** `temporary` says more than that. `mkdtemp` makes a
 folder that was not there, or it fails, and no later run gets the same name; nor does
 one that holds the value of a `randomUUID` of this run. So such a folder needs neither
-1 nor 3 for itself: it may lie where no launch looked, and it may stay. Each folder
-above it that the run made needs both, since the next run finds that one. What the test
-lists beside it is an input like any other. Only of a local run that reports more than
-its loads.
+1 nor 3 for itself: it may lie where no launch looked, and it may stay. Two things have
+to be proven for that. Only of a local run that reports more than its loads.
 
-But the row leaves out a listing of a folder that the run also wrote: `mkdir -p out`, a
-folder from `mkdtemp` in it, and then the number of names in `out`, which the next run
-finds larger. So the row has to say `unshown`: nothing that it leaves out can have shown
-the test a name beside such a folder. Without it there is no exception, so what the
-recorder cannot know is refused. Of a folder above a name by chance:
+*Each folder above it stood when the run was sent* (`Stood::proved`). Else the next run
+finds one that this run made, and a plain `mkdir` fails there. The names that the launch
+read say so, or the folder that it is in, if that one has not changed since. That the
+row reports no `mkdir` says nothing.
 
-| The test | `unshown` |
+*The run did nothing that lets the next one meet the folder.* That run does the same as
+this one until a call tells it of the folder. So each call of this run counts, and it
+gives `unshown` only if all of them are in this table. Every other call leaves it out,
+as does what the recorder does not know.
+
+| The test | `unshown` stays |
 | --- | --- |
-| lists it with `readdir`, `opendir` or `glob`, of `fs` or `fs.promises`, by any name or through a link | yes if the row has the listing, which is an input then; missing if the run also wrote that folder |
-| copies it (`cp`), moves it, watches it, or gives it to a function of `fs` that the recorder does not know | missing |
-| starts a process or a thread, whatever that does, also a Node with the recorder in it: one that is killed says nothing | missing |
-| asks whether it is there, or for its `stat` | yes. Its times and its number of links change with each name in it, and no row tells that of any folder |
-| gets at the disk past `fs`: an addon, `process.binding` | yes, as with every other input |
+| does anything in the folder itself or below, as long as no link there leads out of it | yes |
+| `mkdir` of a folder that stands, `mkdtemp` anywhere | yes |
+| reads or copies a file, asks with `exists`, `access` or `realpath`, loads a module | yes, anywhere |
+| `stat`, `lstat`, `fstat`, `readdir`, `opendir`, `cp` of a folder that is not above it | yes |
+| any of these of a folder above it, the worktree too, by any name or through a link, before or after | no: the names, the number of links or the times show it |
+| makes, writes, moves, links or removes anything elsewhere in the worktree (`latest`, `latest.txt`) | no: that can hold the name |
+| `glob`, `watch`, and a function of `fs` that the recorder does not know | no |
+| starts a process or a thread, whatever that does | no |
+
+What Node itself asks of `stat` for a `realpath` or a `cp` counts for nothing. With these
+a test keeps its result: `fs.rm`, `fs.cp` into the folder, `mkdirp`, `make-dir`, `rimraf`,
+`fs-jetpack`, and of `fs-extra` all but `copy` and `move` into the folder, which ask for
+the `stat` of each folder above it. `del` asks for that of the worktree, and `tmp` makes
+names that nobody here can tell from fixed ones.
+
+No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
+`process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
+what the runner's own process lists (`globalSetup`, `import.meta.glob`).
 
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for
