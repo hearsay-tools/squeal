@@ -1,4 +1,4 @@
-name: Review 1425 focus
+name: Review 1425 startup traces
 on:
   push:
     branches: [probe/review-1425-focus]
@@ -10,53 +10,49 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
 jobs:
-  focus:
+  trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c, f55fffc6a4c902ba06f6fd4c99f21a4a2f1586ed]
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: e1d97bc5c4f60a2ae7a3ecf05a865286a641e73c
+          ref: ${{ matrix.sha }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with: {node-version: '22.19.0'}
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
-      - run: |
+      - name: Trace registration with the same deadlines
+        run: |
           git rev-parse HEAD
-          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
-          mkdir -m700 "$RUNNER_TEMP/r"
+          export TMPDIR="$RUNNER_TEMP/r" SQUEAL_NODE=$(command -v node)
+          mkdir -m700 "$TMPDIR"
           pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
           pnpm run build
-          git status --short
-          git diff --exit-code
-      - name: First look, node move, saturation, own proof and shared walks
-        working-directory: rust
-        run: |
+          cd rust
           rustup toolchain install
-          cargo test --locked --no-fail-fast -p squeal-cli -- shared_walks:: own_proof:: first_look:: moved_node:: saturation:: --include-ignored --test-threads=3
-      - name: Status wait
-        if: always()
-        working-directory: rust
-        run: |
-          cargo test --locked --no-fail-fast -p squeal-cli -- status_wait:: --include-ignored --test-threads=3
-      - name: Status, text, hooks and marks
-        if: always()
-        working-directory: rust
-        run: |
-          cargo test --locked --no-fail-fast -p squeal-status -p squeal-text -p squeal-hooks -- --test-threads=3
-          cargo test --locked -p squeal-engine -- a_confirmed_list_that_turns_back_is_told --include-ignored --test-threads=3
-      - name: Ignore an open list
-        if: always()
-        working-directory: rust
-        run: |
-          sed -i 's/\&\& phases.confirms(\&f.row)/\&\& false \&\& phases.confirms(\&f.row)/' crates/squeal-cli/src/status_wait/selection.rs
+          cd crates/squeal-cli
+          python3 - <<'PY'
+          from pathlib import Path
+          def sub(path, changes):
+              f = Path(path)
+              s = f.read_text()
+              for a,b in changes:
+                  assert a in s,a
+                  s = s.replace(a,b,1)
+              f.write_text(s)
+          sub('tests/daemon/remote/moved_node.rs', [('String::from_utf8(out.stdout).unwrap()', 'String::from_utf8([out.stdout, out.stderr].concat()).unwrap()'), ('String::from_utf8(out.stdout).unwrap()', 'eprintln!("HOOK: {} {}",String::from_utf8_lossy(&out.stdout),String::from_utf8_lossy(&out.stderr)); String::from_utf8(out.stdout).unwrap()')])
+          sub('src/status_wait/look.rs', [('let mut live = None;', 'let mut live = None; eprintln!("TRACE first start");'), ('return Some(Edits::Unseen);','eprintln!("TRACE first not looked {:?}", (end-LOOK).elapsed()); return Some(Edits::Unseen);'), ('return Some(match seen {','eprintln!("TRACE first told {:?} {:?}", (end-LOOK).elapsed(), seen); return Some(match seen {'),('let answer = Live::connect(&root, false, end)', 'eprintln!("TRACE limited"); let answer = Live::connect(&root, false, end)')])
+          sub('src/status_wait/mod.rs',[('match wake::remote(&store, end) {','let remote = wake::remote(&store, end); eprintln!("TRACE remote {:?} {:?}",start.elapsed(),remote.map(|x|x as u8)); match remote {'), ('wake_pending = false;', 'eprintln!("TRACE late wake {:?}",start.elapsed()); wake_pending = false;'),('if named_wait && let Some(l) = &live {','eprintln!("TRACE live {:?} {}", start.elapsed(),live.is_some()); if named_wait && let Some(l) = &live {'), ('let obs = observation.as_ref()', 'if !refreshed || refreshing {eprintln!("TRACE obs {:?} {:?} {:?}", start.elapsed(), observation, lost);} let obs = observation.as_ref()')])
+          sub('src/status_wait/live.rs',[('if Instant::now() < end\n            && let Err(e) = self.explicit(Explicit::Wake(None), end)', 'eprintln!("TRACE wake left {:?}",end.saturating_duration_since(Instant::now())); if Instant::now() < end\n            && let Err(e) = self.explicit(Explicit::Wake(None), end)')])
+          PY
           git diff
-          ! cargo test --locked -p squeal-cli --test cli -- a_wait_for_a_test_waits_for_the_walk_of_this_daemon --ignored --test-threads=3 2>&1 | tee "$TMPDIR/red"
-          grep 'left: Some(0)' "$TMPDIR/red"
-          grep 'right: Some(1)' "$TMPDIR/red"
+          cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run
+          t=$(find ../../target/debug/deps -name 'cli-*' -executable -type f | head -1)
+          for i in $(seq 1 36); do
+            echo "ROUND $i"
+            "$t" --test-threads=3 first_look::a_start_with_nothing_changed moved_node::the_first_question moved_node::the_same_program || echo "problem $i"
+          done
