@@ -84,7 +84,7 @@ fn the_next_daemon_confirms_no_walk_again() {
     let said = |text: &str| logs(&squeal).matches(text).count();
     for (n, at) in [(1, &r.root), (2, &at)] {
         let _ = fs::remove_dir_all(at.join("node_modules"));
-        pnpm::install(at);
+        packages(at);
         let (code, text) = cli(&r, at, &["run", "--all", "--wait", "60000"]);
         assert_eq!(code, Some(0), "{text}");
         until(|| said("4 of 4 marked as made here") == n);
@@ -185,7 +185,7 @@ fn a_daemon_that_starts_again_asks_what_its_runner_did_not_hear_of() {
         let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
         git(&[&user[..], &["commit", "-qm", "tests"]].concat());
         let _ = fs::remove_dir_all(r.root.join("node_modules"));
-        pnpm::install(&r.root);
+        packages(&r.root);
         let run = ["run", "--all", "--wait", "60000"];
         let (code, said) = cli(&r, &r.root, &run);
         assert_eq!(code, Some(0), "{said}");
@@ -219,8 +219,14 @@ fn a_daemon_that_starts_again_asks_what_its_runner_did_not_hear_of() {
 
 fn install(at: &Path, pick: &str) {
     let _ = fs::remove_dir_all(at.join("node_modules"));
-    pnpm::install(at);
+    packages(at);
     fs::write(at.join("node_modules/.pick"), pick).unwrap();
+}
+/// Installs them. A runner that starts within 50 ms after the last change of a
+/// folder marks nothing, and a daemon that is there already starts one at once.
+fn packages(at: &Path) {
+    pnpm::install(at);
+    std::thread::sleep(Duration::from_millis(200));
 }
 /// Four tests, and the first one fails with `two`.
 fn picking(config: &str) -> Repo {
