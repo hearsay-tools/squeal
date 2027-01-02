@@ -1,0 +1,30 @@
+name: Six Vitest readers
+on: {push: {branches: [probe/review-1420-real]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy: {fail-fast: false, matrix: {coverage: ['yes','no']}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = e18041f2b49308df3cceed4faba2710f84b220db
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53244467048
+          name: merged
+          path: ${{ runner.temp }}/bin
+      - run: |
+          chmod +x "$TMPDIR/bin/merged"
+          python3 -u .github/probe.py ${{ matrix.coverage }}
