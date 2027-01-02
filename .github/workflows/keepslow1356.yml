@@ -9,14 +9,14 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   T: x86_64-unknown-linux-musl
   LINE: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
-  LOOK: 7476a7a291f82018562f967ac43ebf3f2c302cd2
+  LOOK: 2bfa29b3482cb4286c6da4fe6d28e0aea9462a74
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "7476a7a291f82018562f967ac43ebf3f2c302cd2", fetch-depth: 0 }
+        with: { ref: "2bfa29b3482cb4286c6da4fe6d28e0aea9462a74", fetch-depth: 0 }
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: { node-version-file: .node-version, cache: pnpm }
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: newlook, path: out, retention-days: 3 }
       - uses: actions/upload-artifact@v4
-        with: { name: "built-7476a7a291f82018562f967ac43ebf3f2c302cd2", path: "${{ runner.temp }}/b/look", retention-days: 3 }
+        with: { name: "built-2bfa29b3482cb4286c6da4fe6d28e0aea9462a74", path: "${{ runner.temp }}/b/look", retention-days: 3 }
   measure:
     needs: build
     runs-on: ubuntu-24.04
