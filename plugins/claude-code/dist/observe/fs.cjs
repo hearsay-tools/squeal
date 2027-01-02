@@ -112,6 +112,8 @@ const PLAIN_LOOKS = new Set(
     "realpath",
   ].flatMap((name) => [name, `${name}Sync`]),
 );
+/** With a `filter` Node walks the folder by `fs` itself, and only what that lets pass is an input. */
+const isFiltered = (options) => typeof options?.filter === "function";
 /** Does this `cp` leave links as they are? With `dereference` it shows what they lead to. */
 const keepsLinks = (options) =>
   options === undefined ||
@@ -196,7 +198,7 @@ function wrapFs(api) {
         return api.meets(abs, /^(cp|rename)/.test(name) ? "links" : true);
       }
       if (kind === "n" || PLAIN_LOOKS.has(name)) return;
-      // `copies` tells it, folder by folder.
+      // `copies` tells it, folder by folder, or Node does, by `fs`.
       if (name.startsWith("cp") && api.plain(abs) !== null && leadsToFolder(abs)) return;
       const isNodes = /stat(Sync)?$/.test(name) ? () => isInner(called) : undefined;
       api.meets(abs, name.startsWith("cp") && !keepsLinks(args[2]), isNodes);
@@ -216,7 +218,12 @@ function wrapFs(api) {
       }
       if (kind === "w" && p === args?.[0] && calls.name?.startsWith("rename")) api.moves?.(abs);
       api.record(kind, abs);
-      if (kind === "f" && calls.name?.startsWith("cp") && leadsToFolder(abs))
+      if (
+        kind === "f" &&
+        calls.name?.startsWith("cp") &&
+        !isFiltered(args[2]) &&
+        leadsToFolder(abs)
+      )
         api.copies?.(abs, !keepsLinks(args[2]));
     } catch {
       // never the test's failure
