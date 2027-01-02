@@ -1,11 +1,13 @@
 //! What stood in the worktree when a run was sent, read from the disk.
 use super::super::{git, views::bare};
 use super::*;
+use crate::quick::{Map, Set};
 use rustix::fs::{self, Dir, FileType, Mode};
 use squeal_watch::Watch;
 use std::{
     collections::BTreeSet,
-    sync::Arc,
+    ffi::OsString,
+    sync::{Arc, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -59,6 +61,8 @@ pub(crate) struct Launch {
     views: HashMap<PathId, String>,
     /// When it began, for a run on a remote machine (`Listing::launch_there`).
     pub(in crate::listing) there: Option<Duration>,
+    /// Both questions after a run ask it. Kept only between them (`judged`).
+    folded: OnceLock<Folded>,
 }
 
 /// Bounds of one launch: entries of one directory, entries in all, and depth.
@@ -182,6 +186,11 @@ impl Launch {
         }
     }
 
+    /// What the run made is known. The names are most of what this holds.
+    pub(crate) fn judged(&mut self) {
+        self.folded.take();
+    }
+
     pub(crate) fn held(&self, dir: PathId, digest: &str) -> bool {
         self.views.get(&dir).is_some_and(|h| h == digest)
     }
@@ -214,62 +223,83 @@ impl Launch {
     }
 }
 
-/// `Launch` with folded names, built only for a run with scratch.
-pub(super) struct Stood<'a> {
-    shared: &'a BTreeSet<PathBuf>,
-    stood: &'a HashSet<PathBuf>,
-    read: HashMap<PathBuf, HashSet<PathBuf>>,
-    members: HashSet<PathBuf>,
-    above: HashSet<PathBuf>,
+/// The names of `Launch` that stay as they are after the run was sent, folded.
+struct Folded {
+    read: Map<OsString, Set<OsString>>,
+    members: Set<OsString>,
+    above: Set<OsString>,
     opaque: BTreeSet<PathBuf>,
 }
 
-impl<'a> Stood<'a> {
-    pub fn new(ledger: &Ledger, launch: &'a Launch) -> io::Result<Self> {
-        let mut read = HashMap::new();
+impl Folded {
+    fn new(ledger: &Ledger, launch: &Launch) -> io::Result<Self> {
+        let mut read = Map::default();
         let mut twice = vec![];
         for folder in &launch.read {
             let dir = fold(&folder.rel);
-            let mut names = HashSet::new();
+            let mut names = Set::default();
             for name in folder.names.split_inclusive(|&b| b == 0) {
-                let name = fold(path(&name[..name.len() - 1]));
+                let name = fold(path(&name[..name.len() - 1])).into_os_string();
                 // Two directories under one folded name: neither speaks for both.
                 if names.contains(&name) {
                     twice.push(dir.join(&name));
                 }
                 names.insert(name);
             }
-            read.insert(dir, names);
+            read.insert(dir.into_os_string(), names);
         }
         for dir in twice {
-            read.remove(&dir);
+            read.remove(dir.as_os_str());
         }
-        let mut members = HashSet::new();
-        let mut above = HashSet::new();
+        let mut members = Set::default();
+        let mut above = Set::default();
         for &id in &launch.names.members.ids {
             let name = fold(path(ledger.paths().require(id)?));
             for dir in name.ancestors().skip(1) {
                 // A known directory was added with every directory above it.
-                if !above.insert(dir.to_owned()) {
+                if !above.insert(dir.as_os_str().to_owned()) {
                     break;
                 }
             }
-            members.insert(name);
+            members.insert(name.into_os_string());
         }
         Ok(Self {
-            shared: &launch.shared,
-            stood: &launch.stood,
             read,
             members,
             above,
             opaque: launch.names.opaque.iter().map(|p| fold(p)).collect(),
         })
     }
+}
+
+/// `Launch` with folded names, built only for a run with scratch.
+pub(super) struct Stood<'a> {
+    shared: &'a BTreeSet<PathBuf>,
+    stood: &'a HashSet<PathBuf>,
+    names: &'a Folded,
+}
+
+impl<'a> Stood<'a> {
+    pub fn new(ledger: &Ledger, launch: &'a Launch) -> io::Result<Self> {
+        let names = match launch.folded.get() {
+            Some(names) => names,
+            None => {
+                let names = Folded::new(ledger, launch)?;
+                launch.folded.get_or_init(|| names)
+            }
+        };
+        Ok(Self {
+            shared: &launch.shared,
+            stood: &launch.stood,
+            names,
+        })
+    }
 
     /// Did a folder stand here that is no part of git's own names?
     pub fn folder(&self, name: &Path) -> bool {
         let rel = fold(name);
-        (self.read.contains_key(&rel) || self.stood.contains(&rel)) && !self.members.contains(&rel)
+        (self.names.read.contains_key(rel.as_os_str()) || self.stood.contains(&rel))
+            && !self.names.members.contains(rel.as_os_str())
     }
 
     /// Git's own, or another run's. A deleted tracked file is absent, but git
@@ -277,8 +307,8 @@ impl<'a> Stood<'a> {
     pub(super) fn claimed(&self, rel: &PathBuf) -> bool {
         let shared = self.shared.range(rel.clone()..).next();
         let mut above = rel.ancestors();
-        self.above.contains(rel)
-            || above.any(|p| self.members.contains(p) || self.shared.contains(p))
+        self.names.above.contains(rel.as_os_str())
+            || above.any(|p| self.names.members.contains(p.as_os_str()) || self.shared.contains(p))
             || shared.is_some_and(|p| p.starts_with(rel))
     }
 
@@ -297,9 +327,15 @@ impl<'a> Stood<'a> {
             let rel = fold(&next);
             match root.inspect(&next).ok()? {
                 // What git ignored there has gone meanwhile.
-                Entry::Missing if self.opaque.iter().any(|p| p.starts_with(&rel)) => return None,
-                Entry::Missing => return (!self.above.contains(&rel)).then_some(next),
-                Entry::Directory(_) if self.above.contains(&rel) || self.opaque.contains(&rel) => {}
+                Entry::Missing if self.names.opaque.iter().any(|p| p.starts_with(&rel)) => {
+                    return None;
+                }
+                Entry::Missing => {
+                    return (!self.names.above.contains(rel.as_os_str())).then_some(next);
+                }
+                Entry::Directory(_)
+                    if self.names.above.contains(rel.as_os_str())
+                        || self.names.opaque.contains(&rel) => {}
                 Entry::Directory(_) => {
                     let Entry::Directory(beside) = root.inspect(&dir).ok()? else {
                         return None;
@@ -326,7 +362,7 @@ impl<'a> Stood<'a> {
         }
         let mut dir = PathBuf::new();
         for (depth, part) in rel.iter().enumerate() {
-            if !self.read.get(&dir)?.contains(Path::new(part)) {
+            if !self.names.read.get(dir.as_os_str())?.contains(part) {
                 return Some(name.iter().take(depth + 1).collect());
             }
             dir.push(part);
@@ -361,6 +397,7 @@ impl Listing {
                 HashMap::new()
             },
             there: Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?),
+            folded: OnceLock::new(),
         })
     }
 
@@ -420,6 +457,7 @@ impl Listing {
             never: HashSet::new(),
             views: HashMap::new(),
             there: None,
+            folded: OnceLock::new(),
         }))
     }
 }
