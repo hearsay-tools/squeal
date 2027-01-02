@@ -37,15 +37,18 @@ jobs:
           try:
               p.seed()
               print('seeded')
-              p.switch(False, 'stuck')
-              print('runner in resolve')
+              p.ok('stop')
+              (p.home/'route').write_text('stuck')
+              print('start',p.ok('start'))
+              print('resolver queried:',bool(select.select([p.fd], [], [], 1)[0]))
               print(p.run('status'))
-              for ms in [2500, 0, 1, 5, 10, 12, 14, 16, 18, 20, 22, 25, 30, 250]:
+              for ms in [1, 10, 2500]:
                   r, elapsed = p.run('status','--wait',str(ms),'--json')
                   d = json.loads(r.stdout)
                   print(ms, r.returncode, elapsed, d.get('unconfirmedImports'), d.get('wait'), r.stderr.strip()[:400])
               print(p.run('status','--wait','1'))
-              print(p.run('status','--wait','250',TEST))
+              print(p.run('status','--wait','1000',TEST))
+              print('resolver queried by end:',bool(select.select([p.fd], [], [], 1)[0]))
           finally:
               print(p.run('stop'))
           PY
@@ -55,9 +58,3 @@ jobs:
           CLI="$GITHUB_WORKSPACE/stable/plugins/claude-code/dist/cli/squeal.mjs"
           "$CLI" --version
           python3 -u "$TMPDIR/test.py" "$CLI" stable
-      - name: Merge
-        if: always()
-        working-directory: checked
-        run: |
-          (cd rust && git rev-parse HEAD && rustup toolchain install && cargo build --locked -p squeal-cli && git status --short)
-          python3 -u "$TMPDIR/test.py" "$PWD/rust/target/debug/squeal" merge
