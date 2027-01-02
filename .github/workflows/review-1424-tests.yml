@@ -1,0 +1,37 @@
+name: Review 1424 tests
+on:
+  push:
+    branches: [probe/review3-1424-r2mut]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [keys, 'lower second mark two', 'former reset told proof']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile && git fetch -q origin tag squeal--v0.1.812
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: 0.12.2}
+      - run: uv python install 3.10 3.13
+      - run: pnpm run build && git status --short && git diff --exit-code
+      - if: matrix.part == 'keys'
+        run: for i in 1 2 3; do NO_COLOR=1 node_modules/.bin/vitest run test/keys/validity/compare.test.ts 2>&1 | grep -aE "×|Tests  |AssertionError|^[+-] " ; done
+      - if: matrix.part != 'keys'
+        run: |
+          export NO_COLOR=1; R=src/runners/observe/recorder.cjs; J=src/runners/jest/runtime/observe-runtime.cjs
+          for m in none ${{ matrix.part }}; do
+            git checkout -q -- src plugins; [ $m = none ] || python3 probe/mut.py $m $R $J || continue
+            pnpm run build > /dev/null 2>&1 || echo "$m: build failed"
+            echo "MUTANT $m"; node_modules/.bin/vitest run test/runners/observe test/runners/jest/time-names.test.ts test/runners/vitest/time-names.test.ts 2>&1 | grep -aE "×|Tests  " | sort -u | head -40
+          done; true
