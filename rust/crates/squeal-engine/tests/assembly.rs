@@ -42,7 +42,9 @@ impl Scratch {
         t
     }
     fn write(&self, path: &str, data: &str) {
-        fs::write(self.0.join("repo").join(path), data).unwrap();
+        let path = self.0.join("repo").join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
     }
     fn reg(&self) -> Registration {
         // Beside the repository, for a test that disturbs git (`git_fails.rs`).

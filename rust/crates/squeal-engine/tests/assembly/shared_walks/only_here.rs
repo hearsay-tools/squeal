@@ -206,8 +206,13 @@ type Keys = BTreeMap<String, String>;
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn what_only_this_worktree_has_is_seen_or_asked_for() {
+    let mut wrong = vec![];
     for (n, case) in CASES.iter().enumerate() {
-        let what = case.what;
+        let mut is = |good: bool, what: String| {
+            if !good {
+                wrong.push(format!("{}: {what}", case.what));
+            }
+        };
         let of = |name: &str| {
             let t = worktree(&format!("only-{n}-{name}"));
             t.write(
@@ -223,21 +228,21 @@ fn what_only_this_worktree_has_is_seen_or_asked_for() {
         let (there, ..) = listed(&a, Some(&store), case.walks);
         let (own, ..) = listed(&b, None, case.walks);
         // Or the case shows nothing.
-        assert_eq!(
-            there != own,
-            case.walks != Taken,
-            "{what}: the lists differ"
-        );
+        let differ = there != own;
+        is(differ == (case.walks != Taken), format!("differ {differ}"));
 
         let (here, left, said) = listed(&b, Some(&store), case.walks);
-        assert_eq!(here, own, "{what}: the lists are those of this worktree");
+        is(here == own, "the lists are not those of this worktree".into());
         let all = said.all();
         let taken = all.iter().any(|l| l.contains("6 taken over from"));
         let whole = matches!(case.walks, Taken | AskedFor);
-        assert_eq!(taken, whole, "{what}: {all:?}");
-        assert_eq!(left == TESTS, case.walks == Taken, "{what}: {left}");
-        if case.walks == AskedFor {
-            assert_eq!(left, 0, "{what}");
-        }
+        is(taken == whole, format!("{all:?}"));
+        let right = match case.walks {
+            Taken => left == TESTS,
+            AskedFor => left == 0,
+            _ => left < TESTS,
+        };
+        is(right, format!("{left} are still of another one"));
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
