@@ -1,11 +1,11 @@
-//! 032-1443. `runtimeFiles` names a file that a test itself writes. A run in the
-//! background gives way to an edit that reaches one of its tests. New bytes in
-//! such a file are none for the test that is declared to write it.
+//! 032-1443. `runtimeFiles` names a file that a test itself writes. What its run
+//! does when the file changes meanwhile, whoever changes it. No edit cuts a run
+//! of node:test, so the cut itself is tested in `discovery/early_cut.rs`.
 use super::*;
 use squeal_scheduler::Kind;
 
 const SOURCE: &str = "made.mjs";
-/// With fewer files the start's own run is one of an edit, and nothing ends it.
+/// So many that the run is surely one in the background.
 const OTHERS: usize = 12;
 
 struct Scene {
