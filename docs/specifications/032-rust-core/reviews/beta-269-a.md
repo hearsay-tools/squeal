@@ -44,7 +44,7 @@ source, folder, two names, the new source, no name), then `run --all`, status an
 - CI results that arrive while lists are open (1427 with 1425): right on the head in all 24 scenes. The
   base gave a wrong pass in all 6 of those where the import had moved to a failing file.
 - The sleeping remote: 32 of 32 right on both programs, so the one scene without an answer in the
-  first run did not come back in 12 repeats of its kind.
+  first run did not come back in the repeats of its kind.
 - Of the 10 scenes without an answer on Vitest 4 and Node 22.19, 6 are the same on the base (a
   changed setup file with two names) and 4 are `route` after an update, where the base gives a
   wrong verdict instead.
@@ -83,7 +83,7 @@ source, folder, two names, the new source, no name), then `run --all`, status an
    verdict.
 4. **A wait for a folder alone never wakes a sleeping remote when nothing is listed yet.** Proven, on
    both programs: no verdict after 40 s. `relevant()` in `status_wait/wake.rs` leaves folder names out.
-5. One of 12 waits for a folder beside a sleeping remote, right after a branch switch, ended with
+5. One of 14 waits for a folder beside a sleeping remote, right after a branch switch, ended with
    exit 3 after 0.4 s on the head. Not seen again. Unverified.
 6. Vitest 3.2.4 runs on neither program.
 
