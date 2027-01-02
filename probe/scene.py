@@ -122,7 +122,7 @@ scene('ci-tree', later='ci'); scene('ci-treeout', later='ciout'); scene('ci-clea
 scene('ci-mk', before=KEEPMK, later='ci'); scene('ci-rm', later='cirm'); scene('ci-nlink', after=LEFT('fs.statSync("out").nlink>3'), later='ciout')
 # The rest of the repair.
 scene('clean-stay', after=CLEAN, later='stay'); scene('clean-sibling', after=CLEAN, later='sibling')
-scene('mode', later='mode'); scene('linkparent', later='linkparent')
+scene('mode', later='mode'); scene('mode-clean', after=CLEAN, later='mode'); scene('linkparent', later='linkparent')
 scene('fixtracked', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/.keep', ignore='fix/t-*/\n', later='stay')
 scene('fixtracked-rm', make='const d=fs.mkdtempSync("fix/t-");', setup='fix', keep='fix/.keep', ignore='fix/t-*/\n', later='rm:fix')
 scene('two', make=MAKE + 'const q=fs.mkdtempSync("out/a/b/q-");fs.writeFileSync(q+"/f","1");fs.readFileSync(q+"/f");', setup='out/a/b', later='rm:out/a')
@@ -192,7 +192,7 @@ def one(which, runner, case):
         if s.get('machine') == 'all': machine()
         if later.startswith('ci'):
             put('.gitignore', (r / '.gitignore').read_text() + 'squeal-parts\n*.json.gz\n'); run(['git', 'add', '.']); run(['git', '-c', 'user.email=t@example.com', '-c', 'user.name=p', 'commit', '-qm', 'ci'])
-            env['CI'] = 'true'; c = run(sq + ['ci', 'record', '--', *hand]); e = run(sq + ['ci', 'export', '--out', str(folder / 'x.json.gz')]); env.pop('CI')
+            env['CI'] = 'true'; c = run(sq + ['ci', 'record', '--', *hand]); e = run(sq + ['ci', 'export', '--parts', 'squeal-parts', '--out', str(folder / 'x.json.gz')]); env.pop('CI')
             code, res = c.returncode, 'ci'; out.append(f'record={c.returncode} export={e.returncode}' + ('' if e.returncode == 0 else ' ' + (e.stdout + e.stderr)[-200:]))
         else:
             run(sq + ['start']); code, res, dirs = status(); out.append(f'status={code}/{res} folders={dirs} runs={ran()}')

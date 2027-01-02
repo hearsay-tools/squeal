@@ -16,7 +16,7 @@ jobs:
       max-parallel: 5
       matrix:
         which: [repair, base, stable]
-        part: ['vitest', 'vitest4 jest']
+        part: ['vitest']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -47,4 +47,4 @@ jobs:
           if [ $W != stable ]; then
             git checkout -q "$C" -- rust plugins && (cd rust && rustup toolchain install && cargo build --locked -p squeal-cli) && cp rust/target/debug/squeal "$T/$W"
           fi
-      - run: for r in ${{ matrix.part }}; do python3 "$TMPDIR/scene.py" ${{ matrix.which }} $r repair; done
+      - run: for r in ${{ matrix.part }}; do python3 "$TMPDIR/scene.py" ${{ matrix.which }} $r ci-tree ci-treeout ci-clean ci-mk ci-rm ci-nlink mode mode-clean pairboth; done
