@@ -639,6 +639,11 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   A mark only proves what is compared. So a project whose own plugin runs after
   the settings were read (`Project::doubted`) has none and uses none, and once a
   walk differs, the marks of all others fall too.
+  A running Vitest keeps where an import led it, and nothing tells it of a file
+  that Git ignores. So its walk can be older than the print that is made of it.
+  A mark needs a print with nothing newer than the start of that session
+  (`Client::began`), and the scope that the first reading after it had
+  (`Walks::first`). A session without such a reading gives no marks.
   What cannot be read gives no mark. A mark is written only if nothing of this
   changed between the question to the runner and the write. The files of the
   marks are in the folder of the walks, one for each worktree. Without them every
