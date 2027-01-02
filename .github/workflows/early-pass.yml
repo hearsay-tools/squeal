@@ -1,0 +1,64 @@
+name: Early pass 1425
+on:
+  push:
+    branches: ["probe/early-pass-1425"]
+permissions:
+  contents: read
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    name: Build ${{ matrix.arm.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arm:
+          - { name: b267, sha: 42c5c4bf2f }
+          - { name: line, sha: 1d12f53e0c }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -q --detach ${{ matrix.arm.sha }} && git log --oneline -1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          cd rust && rustup toolchain install && cargo build --locked -p squeal-cli --bin squeal && cd ..
+          a=$RUNNER_TEMP/out; mkdir -p $a/plugins/claude-code && cp rust/target/debug/squeal $a/ && cp -r plugins/claude-code/dist $a/plugins/claude-code/
+      - uses: actions/upload-artifact@v4
+        with: { name: "arm-${{ matrix.arm.name }}", path: "${{ runner.temp }}/out", retention-days: 3 }
+  scene:
+    name: ${{ matrix.arm }} ${{ matrix.scene }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [stable, b267, line]
+        scene: [plugin, plugin-fast, source, added, ignored, test, live, live-restart, plugin-hook, source-hook]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.13.0 }
+      - if: matrix.arm != 'stable'
+        uses: actions/download-artifact@v4
+        with: { name: "arm-${{ matrix.arm }}", path: "${{ runner.temp }}/p/${{ matrix.arm }}" }
+      - env: { ARM: "${{ matrix.arm }}", SCENE: "${{ matrix.scene }}" }
+        run: |
+          export TMPDIR=$RUNNER_TEMP/p; mkdir -p $TMPDIR/v5 $TMPDIR/stable
+          git archive squeal--v0.1.812 plugins/claude-code | tar -x --strip-components=2 -C $TMPDIR/stable
+          [ $ARM = stable ] || chmod +x $TMPDIR/$ARM/squeal
+          npm i -g pnpm@10.32.0 >/dev/null
+          (cd $TMPDIR/v5 && echo '{"name":"x","private":true}' > package.json && pnpm add -D --config.node-linker=hoisted vitest@5.0.3 >/dev/null)
+          cp .github/probe/early.mjs .github/probe/sum.mjs $TMPDIR/; cd $TMPDIR
+          for r in $(seq 1 10); do for a in test all source hook; do echo "$a $r"; done; done | xargs -P 3 -L 1 sh -c 'node early.mjs $ARM $SCENE $0 $1' > lines.txt 2>&1
+          cat lines.txt; echo; node sum.mjs lines.txt
