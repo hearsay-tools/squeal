@@ -78,6 +78,20 @@ impl ImportsDetail {
     }
 }
 
+/// The test files whose import list the daemon has not confirmed since its start. A
+/// runner that cannot list says so itself, and then nothing reads the lists.
+fn unconfirmed(source: Source<'_>, header: &Object) -> i64 {
+    let Source::Live(daemon) = source else {
+        return 0;
+    };
+    let fails = ["awaitingInstall", "failedRunners"];
+    if !daemon.unlisted || fails.iter().any(|k| header.get(k).is_some()) {
+        return daemon.unconfirmed;
+    }
+    let counts = header.get("testFileCounts");
+    counts.and_then(|c| c["current"].as_i64()).unwrap_or(0)
+}
+
 /// The snapshot of the worktree at `reads.root`, or what TypeScript throws while building it.
 pub(super) fn snapshot(
     s: &Snapshot<'_>,
@@ -185,11 +199,7 @@ pub(super) fn snapshot(
     if !queue_known {
         o.insert(QUEUE_UNKNOWN, true);
     }
-    if let Source::Live(&Daemon {
-        unconfirmed: n @ 1..,
-        ..
-    }) = source
-    {
+    if let n @ 1.. = unconfirmed(source, &o) {
         o.insert("unconfirmedImports", n);
     }
     for (key, value) in identity.fields() {

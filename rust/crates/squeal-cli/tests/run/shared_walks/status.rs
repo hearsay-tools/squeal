@@ -8,16 +8,25 @@ use std::time::{Duration, Instant};
 const WAIT: &str = "--wait=60000";
 
 /// What leads the import reads `.pick`. With `slow` it leads where it did, two
-/// seconds later. With `broken` no runner starts.
+/// seconds later. With `broken` no runner starts, with `ends` it is gone as soon as
+/// somebody asks for the list of `t0`, and with `hangs` it never answers. `leaves`
+/// starts a process that outlives the runner and holds its output open.
 fn config() -> String {
     let to = "if(to==='two')await new Promise(done=>setTimeout(done,2000));";
-    let more = "if(to!=='one')await new Promise(done=>setTimeout(done,2000));
+    let more = "if(to==='ends')process.exit(3);
+     if(to==='hangs')await new Promise(()=>setInterval(()=>{},1000));
+     if(to!=='one')await new Promise(done=>setTimeout(done,2000));
      if(to==='slow')return at+'/one.mjs';";
     let at = "const at=import.meta.dirname;";
     let broken = "const at=import.meta.dirname;
-     if(readFileSync(at+'/node_modules/.pick','utf8')==='broken')throw Error('no such plugin');";
+     const now=readFileSync(at+'/node_modules/.pick','utf8');
+     if(now.startsWith('leaves'))spawn('sleep',['40'],{detached:true,stdio:'inherit'}).unref();
+     if(now==='broken'||now==='leaves, broken')throw Error('no such plugin');";
     assert!(CONFIG.contains(to) && CONFIG.contains(at));
-    CONFIG.replace(to, more).replace(at, broken)
+    CONFIG.replace(to, more).replace(at, broken).replace(
+        "import {readFileSync}",
+        "import {spawn} from 'node:child_process';import {readFileSync}",
+    )
 }
 
 /// Four tests pass, the daemon ends, and what leads the import of the first one
@@ -119,14 +128,19 @@ fn open(r: &Repo) {
 #[ignore = "requires pnpm install"]
 fn a_status_answers_at_once_and_says_what_is_not_confirmed() {
     let r = led_elsewhere();
-    open(&r);
+    // From the first moment on, also before the daemon has listed the tests.
+    let line = "Not confirmed yet: the results of ";
+    while !logs(&r.root.join(".git/squeal")).contains("4 taken over from other worktrees") {
+        let (_, text) = cli(&r, &r.root, &["status"]);
+        assert!(text.contains(line), "{text}");
+        assert!(!text.contains("all 4 test files current"), "{text}");
+    }
     let (code, told) = status(&r, &["t0.test.mjs"]);
     let named = &told["selection"];
     assert_eq!(code, Some(3), "{named}");
     assert_eq!(named["reason"], "pending", "{named}");
     assert_eq!(named["testFiles"][0]["state"], "pending", "{named}");
     let (_, text) = cli(&r, &r.root, &["status"]);
-    let line = "Not confirmed yet: the results of ";
     assert!(text.contains(line), "{text}");
     let (code, text) = cli(&r, &r.root, &["status", "--wait=300", "t0.test.mjs"]);
     assert_eq!(code, Some(3), "{text}");
@@ -167,7 +181,7 @@ fn a_wait_for_another_test_does_not_hold() {
     let r = led_elsewhere();
     let (code, told) = status(&r, &[WAIT, "t2.test.mjs"]);
     assert_eq!(code, Some(0), "{}", told["selection"]);
-    assert_eq!(told["unconfirmedImports"], 1i64, "{told}");
+    assert!(told["unconfirmedImports"].as_i64() > Some(0), "{told}");
     let (code, told) = status(&r, &[WAIT, "one.mjs"]);
     let named = &told["selection"];
     // `t0` still counts to its readers.
@@ -202,22 +216,60 @@ fn an_edit_while_lists_are_open() {
     }
 }
 
-/// The runner cannot start, so no list comes. The wait says why before its limit.
+/// The runner cannot start, so no list comes. The wait says why before its limit,
+/// also if the configuration leaves a process behind.
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_list_that_no_runner_can_confirm() {
-    let r = started("broken");
-    for args in [&["t0.test.mjs"][..], &["one.mjs"], &[]] {
-        let (code, told) = status(&r, &[&[WAIT][..], args].concat());
-        let named = &told["selection"];
-        let waited = named["waitedMs"]
-            .as_i64()
-            .or(told["wait"]["waitedMs"].as_i64());
-        assert!(waited < Some(20_000), "{told}");
-        assert_eq!(code, Some(3), "{named}");
-        let why = told["failedRunners"].to_string();
-        assert!(why.contains("no such plugin"), "{told}");
+    for pick in ["broken", "leaves, broken"] {
+        let r = started(pick);
+        for args in [&["t0.test.mjs"][..], &["one.mjs"], &[]] {
+            let (code, told) = status(&r, &[&[WAIT][..], args].concat());
+            let at = |what: &str| told[what]["waitedMs"].as_i64();
+            let waited = at("selection").or(at("wait"));
+            assert!(waited < Some(20_000), "{pick}: {told}");
+            assert_eq!(code, Some(3), "{pick}: {told}");
+            let why = told["failedRunners"].to_string();
+            assert!(why.contains("no such plugin"), "{pick}: {told}");
+        }
     }
+}
+/// The runner is gone each time that it is asked, or never answers. Then the limit
+/// ends the wait, without a verdict, and the text says what it waited for.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_list_that_never_comes() {
+    for (pick, why) in [
+        (
+            "hangs",
+            "not confirmed yet: the results of 1 test file, as Squeal still reads",
+        ),
+        (
+            "ends",
+            "the daemon has not confirmed its list of test files yet",
+        ),
+    ] {
+        let r = started(pick);
+        for name in ["t0.test.mjs", "two.mjs"] {
+            let from = Instant::now();
+            let (code, text) = cli(&r, &r.root, &["status", "--wait=6000", name]);
+            println!("{pick} {name} {code:?} {:?}\n{text}", from.elapsed());
+            assert_eq!(code, Some(3), "{pick} {name}: {text}");
+            assert!(from.elapsed() < Duration::from_secs(9), "{pick} {name}");
+            assert!(
+                text.contains(why) || name == "two.mjs",
+                "{pick} {name}: {text}"
+            );
+        }
+    }
+}
+/// A process that the configuration leaves behind holds nothing up by itself.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_process_that_is_left_behind_holds_no_wait() {
+    let r = started("leaves");
+    let (code, told) = status(&r, &["--wait=30000", "t2.test.mjs"]);
+    assert_eq!(code, Some(0), "{}", told["selection"]);
 }
 
 /// While the daemon runs, a tool writes the tsconfig that ours extends, and Git

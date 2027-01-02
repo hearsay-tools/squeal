@@ -10,11 +10,6 @@ use squeal_store::{
 use std::collections::{BTreeSet, HashMap, HashSet};
 mod news;
 
-/// Whether a wait without a name holds until the imports of every test file are
-/// confirmed since the start, and until what turned out different has run
-/// (032-1425). Without it the wait says how many are not, and ends.
-const HOLDS_FOR_LISTS: bool = false;
-
 pub(super) struct Window {
     seq: i64,
     heard: i64,
@@ -23,8 +18,6 @@ pub(super) struct Window {
     // If a later edit opens a fresh move after the last result, the earlier
     // one is still this wait's for news but the later one cannot hold it.
     seen: HashMap<TestFileRef, i64>,
-    /// They had their result by an import list that was not confirmed.
-    lists: HashSet<(String, String)>,
 }
 
 fn heard(db: &Snapshot<'_>, id: &str, io: &Io<'_>) -> Result<i64, StoreError> {
@@ -56,11 +49,6 @@ pub(super) struct Report {
     pub transitions: i64,
     pub other: i64,
     pub groups: Vec<String>,
-    /// Results that the wait holds for as their import list is open, or was
-    /// another one and the test runs again.
-    pub lists: i64,
-    /// Transitions in test files whose import list was another one.
-    pub corrected: i64,
 }
 
 impl Window {
@@ -76,7 +64,6 @@ impl Window {
             through: None,
             start,
             seen: HashMap::new(),
-            lists: HashSet::new(),
         })
     }
 
@@ -149,22 +136,12 @@ impl Window {
         }
         let changes = self.start.changes(store, selection)?;
         let own = changes.iter().filter(|f| files.contains(*f)).count();
-        let (mut lists, mut corrected) = (0, 0);
-        if HOLDS_FOR_LISTS {
-            lists = phases.lists(&mut self.lists);
-            let corrects = |f: &&TestFileRef| {
-                !files.contains(*f) && self.lists.contains(&(f.project.clone(), f.path.clone()))
-            };
-            corrected = changes.iter().filter(corrects).count();
-        }
         Some(Report {
             since: if files.is_empty() { self.heard } else { since },
             files: files.len() as i64,
             pending,
             transitions: own as i64,
-            other: (changes.len() - own - corrected) as i64,
-            lists,
-            corrected: corrected as i64,
+            other: (changes.len() - own) as i64,
             groups: groups.into_iter().collect(),
         })
     }
@@ -204,10 +181,6 @@ impl Report {
         let edits = format!("the edits since revision {} affect", self.since);
         let files = format!("{} {edits}", plural(self.files as f64, "test file"));
         let mut line = match outcome {
-            "news" if self.transitions == 0 => format!(
-                "Returned on news: {} in test files that import something else than Squeal had saved, at revision {rev} {after}",
-                plural(self.corrected as f64, "transition")
-            ),
             "news" => format!(
                 "Returned on news: {} in the {files}, at revision {rev} {after}",
                 plural(self.transitions as f64, "transition")

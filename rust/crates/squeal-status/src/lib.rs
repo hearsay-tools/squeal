@@ -81,6 +81,8 @@ pub struct Daemon {
     /// Test files whose imports it has not read anew since it took them from the
     /// store. Their results can be of other imports until then (032-1425).
     pub unconfirmed: i64,
+    /// It has listed no test file since its start, so that is each of them.
+    pub unlisted: bool,
 }
 
 /// A pinned clone checkpoint can supply presence even without a legacy daemon row.
