@@ -86,10 +86,10 @@ fn a_status_right_after_the_writing_has_the_verdict() {
     has_the_verdict_after_the_writing(&["status", "a.test.mjs"]);
 }
 
-/// The writing has no end that one could wait for.
+/// The request ends at its own limit, and not before: the writing can end sooner.
 #[test]
 #[ignore = "requires pnpm install"]
-fn who_asks_while_a_program_writes_hears_so_soon() {
+fn who_asks_while_a_program_writes_waits_to_the_limit() {
     let (r, writer) = moving(1);
     for args in [
         &["run", "--all"][..],
@@ -97,9 +97,9 @@ fn who_asks_while_a_program_writes_hears_so_soon() {
         &["status", "a.test.mjs"],
     ] {
         let began = Instant::now();
-        let text = r.cli(&[args, &["--wait", "60000"]].concat(), 3);
+        let text = r.cli(&[args, &["--wait", "6000"]].concat(), 3);
         println!("{args:?}: {:?} {text}", began.elapsed());
-        assert!(began.elapsed() < Duration::from_secs(20), "{text}");
+        assert!((5..10).contains(&began.elapsed().as_secs()), "{text}");
         assert!(text.contains("a.test.mjs"), "{text}");
     }
     writer.end();

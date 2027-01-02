@@ -163,7 +163,7 @@ impl Bed {
 fn edits_count_while_a_folder_moves(slow_git: bool, first_part: bool) {
     let mut bed = Bed::new(slow_git, first_part);
     let writer = Writer::new(&bed.t);
-    bed.edits(3, 15);
+    bed.edits(3, 25);
     drop(writer);
     bed.e.shutdown().unwrap();
 }
@@ -189,7 +189,7 @@ fn a_folder_that_moves_holds_up_no_other_test_with_a_quick_git() {
 fn what_comes_in_a_folder_that_moves_is_seen() {
     let mut bed = Bed::new(false, false);
     let writer = Writer::new(&bed.t);
-    bed.edits(2, 15);
+    bed.edits(2, 25);
     // An edit that cut a run of others lets them wait for 20 s without one.
     bed.until("the folder is hidden", 40, Bed::hides);
     // A file that git has, and two that were not there.
@@ -270,8 +270,8 @@ fn a_test_rests_no_longer_than_the_folder_moves() {
     };
     bed.until("its rest", 15, |b| phase(b) == Some(Phase::Unknown));
     let writer = Writer::new(&bed.t);
-    bed.edits(2, 15);
-    bed.until("the folder is hidden", 15, Bed::hides);
+    bed.edits(2, 25);
+    bed.until("the folder is hidden", 30, Bed::hides);
     drop(writer);
     bed.until("its turn", 8, |b| {
         !b.hides() && !matches!(phase(b), None | Some(Phase::Unknown))
@@ -296,7 +296,7 @@ fn the_end_ends_a_rest(folder: &str) {
         let a = files.iter().find(|f| f.file.path == "a.test.mjs").unwrap();
         a.phase == Some(Phase::Unknown)
     });
-    bed.until("a request can wait for the folder", 8, Bed::hides);
+    bed.until("a request can wait for the folder", 15, Bed::hides);
     drop(writer);
     bed.until("its turn", 8, |b| b.now("a.test.mjs") == PASS);
     bed.e.shutdown().unwrap();
@@ -311,7 +311,7 @@ fn the_end_ends_a_rest(folder: &str) {
 fn the_runners_close_while_a_folder_is_hidden() {
     let mut bed = Bed::new(false, false);
     let writer = Writer::below(&bed.t, "own.tmp");
-    bed.until("the folder is hidden", 20, Bed::hides);
+    bed.until("the folder is hidden", 30, Bed::hides);
     bed.until("no run", 20, |b| {
         let s = b.e.status();
         s.ready && !s.running
@@ -377,7 +377,7 @@ fn what_comes_below(after: Option<u128>) {
     passes(&mut bed, before);
     // No edit, or the background would keep quiet for 20 s.
     let writer = Writer::new(&bed.t);
-    bed.until("the folder is hidden", 20, Bed::hides);
+    bed.until("the folder is hidden", 30, Bed::hides);
     drop(writer);
     if let Some(ms) = after {
         bed.until("it can be listed", 8, |b| !b.hides());
@@ -407,8 +407,12 @@ fn what_comes_below(after: Option<u128>) {
 fn edits_hide_a_folder_that_moves() {
     let mut bed = Bed::new(false, false);
     let writer = Writer::new(&bed.t);
-    bed.edits(3, 15);
-    bed.until("the folder is hidden", 2, Bed::hides);
+    // It has to hold them up for ten seconds.
+    let since = Instant::now();
+    while !bed.hides() {
+        bed.edits(1, 25);
+        assert!(since.elapsed().as_secs() < 40, "it is not hidden");
+    }
     drop(writer);
     bed.until("its turn", 30, |b| b.now("a.test.mjs") == PASS);
     bed.e.shutdown().unwrap();
