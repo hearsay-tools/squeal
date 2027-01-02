@@ -32,7 +32,8 @@ pub(crate) struct Own {
     /// Its topmost part that was missing at launch: the directory `tmp` of
     /// `tmp/f` must be gone too, or the next run differs.
     pub top: PathBuf,
-    /// A verified regular file may stay. A removed folder must stay gone.
+    /// A verified regular file may stay, and a folder that the run named by chance: no
+    /// later run asks for that name (032-1424). A removed folder must stay gone.
     pub may_stay: bool,
     /// What is an input for this name, if the next run can ask for it again and
     /// nothing says that this run made it (032-784): the folder that it would
@@ -71,11 +72,15 @@ enum Kind {
     Missed { again: Option<PathBuf> },
 }
 
+/// The topmost folder of `name` that has a random name, or `name` itself.
+fn by_chance<'a>(name: &'a str, random: &HashSet<&Path>) -> Option<&'a Path> {
+    let parts = Path::new(name).ancestors();
+    parts.filter(|dir| random.contains(dir)).last()
+}
+
 /// `name` up to its first random part.
 fn fixed<'a>(name: &'a str, random: &HashSet<&Path>) -> Option<&'a Path> {
-    let name = Path::new(name);
-    let made_up = name.ancestors().filter(|dir| random.contains(dir));
-    made_up.last().map_or(Some(name), Path::parent)
+    by_chance(name, random).map_or(Some(Path::new(name)), Path::parent)
 }
 
 /// True only for what is proved gone. An error is no proof.
@@ -150,6 +155,7 @@ impl Listing {
         let mut claims = vec![];
         let mut asked = vec![];
         let mut other = HashMap::<_, HashSet<_>>::new();
+        let mut chance = HashMap::new();
         for row in rows {
             let Some(file) = TestFileRef::from_json(&row["testFile"]) else {
                 continue;
@@ -169,6 +175,9 @@ impl Listing {
             let anew: HashSet<_> = strings(row, "made").map(Path::new).collect();
             let made = anew.iter().copied();
             let made: HashSet<_> = made.filter(|dir| !launch.used_there(dir)).collect();
+            if local && !loads && !random.is_empty() {
+                chance.insert(file.clone(), (random.clone(), anew.clone()));
+            }
             let its = |p: &str, fixed: Option<&Path>| {
                 let name = Path::new(p);
                 fixed != Some(name) || name.ancestors().any(|dir| made.contains(dir))
@@ -283,9 +292,17 @@ impl Listing {
             if writers > 1 || matches!(entry, Entry::Outside) {
                 continue;
             }
+            let (random, anew) = chance.get(&claim.0).unzip();
+            // This name is new in each run, so nothing had it at launch. If the run made
+            // the folder that it is in, only a look at the launch can prove that one.
+            let named = random.and_then(|random| by_chance(p, random));
+            let named = named.filter(|part| {
+                let above = |dir| anew.is_some_and(|anew| anew.contains(dir));
+                !part.ancestors().skip(1).any(above) && !stood.claimed(&fold(rel))
+            });
             let top = match launch.there {
                 Some(at) => stood.missing_there(&root, rel, at),
-                None => stood.missing(rel),
+                None => (stood.missing(rel)).or_else(|| named.map(Path::to_owned)),
             };
             // The verification covers only this name. A new parent must
             // still disappear. Neither a link nor a tracked file qualifies.
@@ -306,7 +323,9 @@ impl Listing {
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
             }
-            let may_stay = verified && matches!(entry, Entry::File(..));
+            // All that is left of it lies in that folder, so a later run finds none of it.
+            let new = (random.zip(top.as_deref())).is_some_and(|(all, top)| all.contains(top));
+            let may_stay = new || verified && matches!(entry, Entry::File(..));
             own.push((claim, top, verified, may_stay));
         }
         let mut absent = vec![];

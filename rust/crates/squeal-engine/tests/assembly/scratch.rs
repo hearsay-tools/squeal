@@ -549,6 +549,8 @@ fn a_name_two_files_of_one_run_write_is_neither_ones_own() {
 mod nested;
 #[path = "scratch/removed.rs"]
 mod removed;
+#[path = "scratch/stays.rs"]
+mod stays;
 #[path = "scratch/stood.rs"]
 mod stood;
 #[path = "scratch/written.rs"]
