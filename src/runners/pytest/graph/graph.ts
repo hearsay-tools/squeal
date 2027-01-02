@@ -95,7 +95,8 @@ export class Graph {
         this.abs(path) === this.settings.configFile,
     );
     if (structural) {
-      const dropped = paths.filter((p) => p.kind !== "add").map((p) => this.abs(p.path));
+      // An added one too: the table can hold what it read before the add was told.
+      const dropped = paths.map((p) => this.abs(p.path));
       this.build(
         this.testFiles.map((f) => this.rel(f)),
         dropped,

@@ -153,6 +153,14 @@ async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutpu
         );
         await step();
       }
+      for (const { path, text } of run.edits ?? []) {
+        const there = existsSync(join(root, path));
+        if (text === null) rmSync(join(root, path));
+        else writeTree(root, { [path]: text });
+        const kind = text === null ? "delete" : there ? "change" : "add";
+        await adapter.invalidate([{ path, kind }]);
+        await step();
+      }
       const ran = (stop?: AbortSignal) =>
         adapter.run(run.files.map(ref), {
           runId: `validity-${at}`,

@@ -9,6 +9,7 @@ import { SLOW_INHERIT } from "./accept/slow.js";
 import { UNKNOWN_AFTER } from "./accept/unknown.js";
 import { OWN_COMPILE_CACHE } from "./adapter/compile-cache.js";
 import { VITEST_ENVIRONMENT } from "./adapter/environment.js";
+import { FILE_BACK } from "./adapter/file-back.js";
 import { LINKED_OUTSIDE } from "./adapter/linked-outside.js";
 import { NODE_TEST_RUNS } from "./adapter/node-test.js";
 import { NODE_TEST_NAMED } from "./adapter/node-test-named.js";
@@ -152,6 +153,7 @@ export const CASES: readonly Case[] = [
   ...PYTEST_EDITABLE,
   ...NODE_TEST_RUNS,
   ...NODE_TEST_NAMED,
+  ...FILE_BACK,
   ...LINKED_OUTSIDE,
   ...NODE_TEST_PROMISES,
   ...NODE_TEST_FORGOTTEN,
