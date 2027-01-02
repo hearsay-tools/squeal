@@ -261,6 +261,13 @@ function install(settings) {
     return abs !== null && kept(abs) ? abs : null;
   };
 
+  /** A path in `node_modules`, which no row names. It can hold a name all the same, or be a link. */
+  const unkept = (p) => {
+    const abs = typeof p === "number" ? null : toPath(p);
+    const isOurs = abs !== null && skip.some((prefix) => `${abs}${path.sep}`.startsWith(prefix));
+    return abs?.startsWith(root) && abs.includes(nodeModules) && !isOurs ? abs : null;
+  };
+
   /** The call that a wrapper is about to record. */
   const calls = { name: "import", kind: "m" };
   const branched = new Set();
@@ -897,7 +904,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, removed, making, tells, meets, plain, calls });
+  wrapFs({ scoped, unkept, record, proof, removed, making, tells, meets, plain, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();

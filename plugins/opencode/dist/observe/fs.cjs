@@ -186,8 +186,9 @@ function wrapFs(api) {
   const record = (kind, p, proof, args) => {
     try {
       const abs = pathOf(p);
+      const met = abs ?? api.unkept?.(p) ?? null;
+      if (met !== null) meet?.(kind, met, args);
       if (abs === null) return;
-      meet?.(kind, abs, args);
       if (kind === "i") return;
       if (proof && api.proof) return api.proof(proof, abs, args);
       // A copy reads a folder with all that is in it.
@@ -328,6 +329,8 @@ function wrapFs(api) {
           Object.assign(calls, { name, kind: reads ? "f" : "w" });
           try {
             abs = api.scoped(p);
+            const unkept = abs === null && !reads ? api.unkept?.(p) : null;
+            if (unkept) api.meets?.(unkept, true);
             if (abs !== null) {
               api.tells?.(abs);
               if (!reads) api.meets?.(abs, true);
