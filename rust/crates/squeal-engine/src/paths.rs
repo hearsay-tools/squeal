@@ -1,7 +1,8 @@
 //! A worktree's interned git names. Never round-trip names through lossy UTF-8.
 
+use crate::quick::Map;
 use squeal_keys::js::compare_utf16;
-use std::{cmp::Ordering, collections::HashMap, io, sync::Arc};
+use std::{cmp::Ordering, io, sync::Arc};
 
 /// Valid only within the issuing table. Numeric order is not path order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -23,7 +24,7 @@ impl PathId {
 #[derive(Default)]
 pub struct PathTable {
     names: Vec<Arc<[u8]>>,
-    ids: HashMap<Arc<[u8]>, PathId>,
+    ids: Map<Arc<[u8]>, PathId>,
 }
 
 impl PathTable {

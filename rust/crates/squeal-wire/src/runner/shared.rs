@@ -52,8 +52,13 @@ impl Shared {
         self.with(|t| t.strings(v, field))
     }
 
+    /// By path. The runner names them as its reads end, in another order each
+    /// time. Without one of their own the graph of a test would be a new one
+    /// with every walk, and be packed, stored and compared again (032-1401).
     pub fn imports(&self, v: &Value) -> Result<Vec<Arc<FileImports>>, WireError> {
-        self.with(|t| list(v, "imports", |item| t.module(item)))
+        let mut modules = self.with(|t| list(v, "imports", |item| t.module(item)))?;
+        modules.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(modules)
     }
 }
 
@@ -152,6 +157,31 @@ mod tests {
         assert_eq!(&*of(&found).dynamic[0], "later.ts");
         assert!(of(&b).dynamic.is_empty());
         assert!(Arc::ptr_eq(&a.paths[2], &of(&found).static_paths[0]));
+    }
+
+    #[test]
+    fn a_walk_is_the_same_in_whatever_order_its_modules_came() {
+        let shared = Shared::default();
+        let one = |path: &str| object! {"path"=>path,"sha1"=>"1","static"=>array!["z","a"],"dynamic"=>array![]};
+        let of = |names: [&str; 4]| {
+            let list = Value::Array(names.map(one).to_vec());
+            shared.imports(&list).unwrap()
+        };
+        let (a, b) = (
+            of(["a.test.ts", "b", "é", "a/b"]),
+            of(["é", "a/b", "b", "a.test.ts"]),
+        );
+        assert!(a.iter().zip(&b).all(|(a, b)| Arc::ptr_eq(a, b)));
+        // What a module imports stays as it was said.
+        assert_eq!(a[0].static_paths.join(" "), "z a");
+        let twice = [("m", "1"), ("a", "1"), ("m", "2")];
+        let twice = twice.map(|(path, sha1)| {
+            object! {"path"=>path,"sha1"=>sha1,"static"=>array![],"dynamic"=>array![]}
+        });
+        // The last one of a name is the one that counts.
+        let twice = shared.imports(&Value::Array(twice.to_vec())).unwrap();
+        let sums: Vec<_> = twice.iter().map(|m| (&*m.path, &*m.sha1)).collect();
+        assert_eq!(sums, [("a", "1"), ("m", "1"), ("m", "2")]);
     }
 
     #[test]

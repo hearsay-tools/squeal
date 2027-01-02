@@ -1,7 +1,7 @@
 //! A completed local scan can supply walks to the very next invalidation
 //! of those same sessions. Move the walks, never copy or share a live graph.
 use super::*;
-use crate::keying::Identity;
+use crate::{keying::Identity, quick::Set};
 use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_wire::runner::{Affected, Change, FileImports};
 use std::sync::Arc;
@@ -220,12 +220,12 @@ impl WorktreeEngine {
     }
 }
 
-fn names(changes: &[InvalidatedPath]) -> HashSet<&str> {
+fn names(changes: &[InvalidatedPath]) -> Set<&str> {
     changes.iter().map(|c| c.path.as_str()).collect()
 }
 
 /// The walk names one of these paths, or is of one.
-fn ends(file: &TestFileRef, walk: &Closure, paths: &HashSet<&str>) -> bool {
+fn ends(file: &TestFileRef, walk: &Closure, paths: &Set<&str>) -> bool {
     paths.contains(file.path.as_str()) || walk.paths.iter().any(|p| paths.contains(&**p))
 }
 
@@ -274,7 +274,7 @@ pub(in crate::assembly) fn reach<'a>(
     environments: &[Environment],
     edits: &[String],
 ) -> Option<Affected> {
-    let edits: HashSet<_> = edits.iter().map(String::as_str).collect();
+    let edits: Set<_> = edits.iter().map(String::as_str).collect();
     let names = |paths: &[Arc<str>]| paths.iter().any(|p| edits.contains(&**p));
     // A project's settings and setup files reach each of its tests.
     let moved = environments.iter().filter(|e| {
@@ -354,7 +354,7 @@ impl Part {
     }
 
     /// A setup file or a setting that every walk of this part depends on.
-    fn settings_moved(&self, paths: &HashSet<&str>) -> bool {
+    fn settings_moved(&self, paths: &Set<&str>) -> bool {
         let mut files = self.environments.iter().flat_map(|e| &e.runner.files);
         files.any(|p| paths.contains(p.as_str()))
     }
