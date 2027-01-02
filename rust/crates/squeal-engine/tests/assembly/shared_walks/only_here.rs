@@ -177,8 +177,11 @@ const CASES: &[Case] = &[
                 const alias=c.plugins.find(p=>p.name==='alias'),old=alias.resolveId;
                 const next=old?.handler??old;
                 alias.resolveId=async function(id,...rest){
-                  return id==='#pick'?pick():next?.call(this,id,...rest);};}}]";
+                  return id==='./src/pick.mjs'?pick():next?.call(this,id,...rest);};}}]";
             config(t, plugin);
+            // No name that an alias leads: nothing of it is missed anywhere.
+            t.write("src/pick.mjs", "export default 1;");
+            first_test(t, "import './src/pick.mjs'");
         },
         here: |t| t.write("made/two", ""),
         walks: AskedFor,
