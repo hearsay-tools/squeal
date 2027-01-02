@@ -105,3 +105,30 @@ fn who_asks_while_a_program_writes_hears_so_soon() {
     writer.end();
     r.stop();
 }
+
+/// The next daemon knows nothing of the hidden folder. As before, `a` has no result
+/// while the program writes, and has one soon after that, whether the writing ends
+/// before or after the start.
+#[test]
+#[ignore = "requires pnpm install"]
+fn the_next_daemon_has_the_verdict_after_the_writing() {
+    for ends_first in [true, false] {
+        let (r, writer) = moving(1);
+        r.stop();
+        let ask = ["status", "a.test.mjs", "--wait", "20000"];
+        if ends_first {
+            writer.end();
+            r.cli(&["start"], 0);
+        } else {
+            r.cli(&["start"], 0);
+            r.cli(&["status", "b.test.mjs", "--wait", "20000"], 0);
+            let text = r.cli(&ask, 3);
+            assert!(text.contains("a.test.mjs"), "{text}");
+            writer.end();
+        }
+        let began = Instant::now();
+        r.cli(&ask, 0);
+        println!("ends first {ends_first}: {:?}", began.elapsed());
+        r.stop();
+    }
+}

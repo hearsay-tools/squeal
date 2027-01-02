@@ -302,6 +302,52 @@ fn the_end_ends_a_rest(folder: &str) {
     bed.e.shutdown().unwrap();
 }
 
+/// A name in an ignored folder is news if a test looked for the folder before it
+/// was there, and lists it now (032-1385). While `data` is hidden nothing below it
+/// is listed. Whenever the name comes, before, as or after `data` can be listed
+/// again, it is found long before the regular look.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn what_comes_below_a_folder_as_it_is_listed_again_is_seen() {
+    for after in [None, Some(0), Some(30), Some(120), Some(400)] {
+        what_comes_below(after);
+    }
+}
+fn what_comes_below(after: Option<u128>) {
+    let mut bed = Bed::new(false, false);
+    let body = "if(fs.existsSync('data/deep.tmp')&&\
+                fs.readdirSync('data',{recursive:true}).some(n=>n.endsWith('bad')))\
+                throw Error('bad')";
+    let key = |b: &Bed| {
+        let files = b.e.status().files;
+        let a = files.into_iter().find(|f| f.file.path == "a.test.mjs");
+        a.filter(|a| a.current).map(|a| a.key)
+    };
+    let passes = |bed: &mut Bed, before| {
+        bed.until("it passes", 15, |b| {
+            key(b) != before && b.now("a.test.mjs") == PASS && b.e.status().ready
+        });
+    };
+    let before = key(&bed);
+    spec(&bed.t, "a.test.mjs", body);
+    passes(&mut bed, before);
+    let (before, deep) = (key(&bed), bed.t.0.join("repo/data/deep.tmp"));
+    fs::create_dir(&deep).unwrap();
+    passes(&mut bed, before);
+    // No edit, or the background would keep quiet for 20 s.
+    let writer = Writer::new(&bed.t);
+    bed.until("the folder is hidden", 20, Bed::hides);
+    drop(writer);
+    if let Some(ms) = after {
+        bed.until("it can be listed", 8, |b| !b.hides());
+        let since = Instant::now();
+        bed.until("a moment", 8, |_| since.elapsed().as_millis() >= ms);
+    }
+    fs::write(deep.join("bad"), "").unwrap();
+    bed.spoilt = true;
+    bed.until("its failure", 10, |b| b.now("a.test.mjs") == FAIL);
+    bed.e.shutdown().unwrap();
+}
 /// Each look for an edit finds the folder moved. Else its test would go on to
 /// run beside the edits, and one that cut it would let it wait for 20 s after the
 /// last of them.
