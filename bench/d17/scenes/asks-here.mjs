@@ -33,7 +33,7 @@ export default async () => {
     const startsTo = async (n, ms) => s.until(async () => starts() >= n, ms);
     const ask = async (what, args) => {
       console.log("before", what, starts());
-      setTimeout(async () => { const r = await s.side.squeal(["status", "--json"], { cwd: s.cwd }); const j = JSON.parse(r.text.slice(r.text.indexOf("{"))); console.log("2 s in", JSON.stringify(j.testFilesByPhase), JSON.stringify(j.daemon)); }, 2000);
+      setTimeout(async () => { const r = await s.side.squeal(["status", "--json"], { cwd: s.cwd }); const j = JSON.parse(r.text.slice(r.text.indexOf("{"))); console.log("2 s in", JSON.stringify(j.testFilesByPhase)); if (what.includes("status --wait <test>, still")) { console.log((await s.side.squeal(["status", "--full"], { cwd: s.cwd })).text); console.log((await s.side.squeal(["ps"], { cwd: s.cwd })).text); } }, 2000);
       const before = starts();
       const from = Date.now();
       const did = await agent.squeal(...args);
@@ -49,7 +49,7 @@ export default async () => {
       writeFileSync(offline, "");
       await agent.squeal("start");
       await agent.edit("src/core.js", `export const core = (x) => 1 + x; // ${n++}\n`);
-      await agent.work(8000);
+      for (let i = 0; i < 8; i++) { await agent.work(1000); console.log("starts", starts()); }
     };
     for (const [name, args] of [
       ["run --all", ["run", "--all", "--wait", 7000]],
