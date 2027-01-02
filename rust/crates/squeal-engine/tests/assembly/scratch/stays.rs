@@ -40,6 +40,9 @@ fn a_left_folder_with_a_random_name_keeps_the_result() {
     for body in [
         "const d=fs.mkdtempSync('out/a/t-');const f=d+'/f';fs.existsSync(f);fs.writeFileSync(f,'1');fs.readFileSync(f);",
         &format!("const d=await fs.promises.mkdtemp('out/t-');{NEW}"),
+        // The time of this run is as good.
+        &format!("const d='out/t-'+process.pid+'-'+Date.now();fs.mkdirSync(d);{NEW}"),
+        &format!("const d='out/a/'+Date.now()+'/b';fs.mkdirSync(d,{{recursive:true}});{NEW}"),
     ] {
         all_runs(body, &[true]);
     }
@@ -71,7 +74,7 @@ fn what_the_next_run_can_find_says_nothing() {
         // Nobody knows what another program looked at.
         "execFileSync('/bin/ls',['out']);",
         "if(fs.existsSync('out/m'))throw Error('second');fs.writeFileSync('out/m','');",
-        "const n='out/n'+process.pid+Date.now();fs.mkdirSync(n);fs.writeFileSync(n+'/f','1');read(n+'/f','1');",
+        "const n='out/n'+process.pid;fs.mkdirSync(n);fs.writeFileSync(n+'/f','1');read(n+'/f','1');",
     ] {
         println!("{more}");
         let t = Scratch::new("stays-not");
