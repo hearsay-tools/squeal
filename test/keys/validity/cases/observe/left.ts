@@ -9,7 +9,7 @@ const files = {
 };
 const make = [
   'const fs = require("node:fs");',
-  'fs.statSync("src"); fs.statSync("none", { throwIfNoEntry: false });',
+  'fs.readdirSync("src"); try { fs.readdirSync("none"); } catch {}',
   'const temp = fs.mkdtempSync("scratch/t-");',
   'fs.writeFileSync(temp + "/f", "1");',
 ];
@@ -25,10 +25,11 @@ export const LEFT_FOLDERS: readonly Case[] = [
       script: [
         ...make,
         'const fd = fs.openSync(temp + "/f"); fs.fstatSync(fd); fs.closeSync(fd);',
-        'fs.cpSync("src", temp + "/src", { recursive: true });',
+        'fs.cpSync("src/value.js", temp + "/v.js", { recursive: true });',
         'fs.symlinkSync("f", temp + "/l"); fs.writeFileSync(temp + "/l", "2");',
-        'fs.writeFileSync(temp + "/src/new", ""); fs.rmSync(temp + "/src", { recursive: true });',
-        "fs.rmSync(temp, { recursive: true }); fs.mkdirSync(temp); fs.chmodSync(temp, 0o700);",
+        // Not by `rm`: what Node itself asks of a folder that goes is another row (032-1380).
+        'for (const name of ["v.js", "l", "f"]) fs.unlinkSync(temp + "/" + name);',
+        "fs.rmdirSync(temp); fs.mkdirSync(temp); fs.chmodSync(temp, 0o700);",
         'process.stdout.write(temp + "\\n");',
       ].join("\n"),
       temporary: true,
