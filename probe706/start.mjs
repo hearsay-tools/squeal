@@ -1,7 +1,7 @@
 // PROBE BRANCH ONLY (032-706): prompt and Stop without news, and right after a start with three worktrees more.
 // node start.mjs <arm> <install> <out.json>, made from pair.mjs for 032-1413. PERF=1 records a profile of each scene.
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Kit, said, seconds } from "../bench/d17/kit.mjs";
@@ -177,48 +177,6 @@ function spent() {
 const mark = (scene, what) =>
   appendFileSync(`${out}.marks`, `${JSON.stringify({ scene, what, at: Number(process.hrtime.bigint()) / 1e9, spent: spent() })}\n`);
 
-/** One scene: `began` worktrees start, then the daemon works until it is calm. */
-async function scene(name, began, withHooks) {
-  const n = name[0];
-  const logs = join(state, "logs");
-  let perf = null;
-  if (process.env.PERF?.includes(n)) {
-    const args = ["perf", "record", "-q", "-a", "-k", "CLOCK_MONOTONIC", "-F", "299", "-g", "-o", `${out}.${n}.perf`];
-    perf = spawn("sudo", args, { stdio: "ignore" });
-    await sleep(2000);
-  }
-  mark(n, "start");
-  const from = now();
-  for (const cwd of began) {
-    await side.start(cwd);
-    await side.squeal(["start"], { cwd });
-  }
-  for (const cwd of began) await listed(cwd);
-  const at = seconds(from);
-  mark(n, "listed");
-  if (withHooks) await hooks(name);
-  mark(n, "hooks");
-  let last = spent();
-  for (let k = 0, calm = 0; k < 160 && calm < 3; k++) {
-    await sleep(3000);
-    const next = spent();
-    calm = next && last && next.whole - last.whole < 0.15 ? calm + 1 : 0;
-    last = next;
-    if (k % 5 === 0) mark(n, "on the way");
-  }
-  mark(n, "calm");
-  for (const [id, r] of roots) kit.note(`${n}: process ${id}: ${r.whole.toFixed(1)} + ${r.children.toFixed(1)} s, ${r.line}`);
-  if (perf) {
-    execFileSync("sudo", ["pkill", "-INT", "perf"]);
-    await new Promise((end) => perf.on("close", end));
-  }
-  kit.note(`${name}: listed after ${at.toFixed(1)} s, calm after ${seconds(from).toFixed(1)} s`);
-  about(name);
-  if (!existsSync(logs)) return;
-  const text = readdirSync(logs).map((f) => readFileSync(join(logs, f), "utf8")).join("");
-  writeFileSync(`${out}.${n}.daemon.log`, text);
-}
-
 function more(n) {
   const made = [];
   for (let i = 0; i < n; i++) {
@@ -232,30 +190,92 @@ function more(n) {
   return made;
 }
 
+
+/** Both versions use the same worktrees. Each has a store of its own, which takes its place while it runs. */
+const aside = (v) => join(process.env.STORES, v);
+let present = null;
+function use268or270(v) {
+  if (present === v) return;
+  if (present && existsSync(state)) renameSync(state, aside(present));
+  if (existsSync(aside(v))) renameSync(aside(v), state);
+  rmSync(install, { force: true });
+  symlinkSync(join(process.env.VERSIONS, v), install);
+  present = v;
+}
+const tell = (v, k, what, value) => kit.note(`ROW ${JSON.stringify({ v, k, what, value })}`);
+
+async function four(v, k) {
+  const from = now();
+  for (const [n, cwd] of trees.entries()) {
+    await side.start(cwd);
+    tell(v, k, `four: hook session start ${n + 1}`, side.took);
+    await side.squeal(["start"], { cwd });
+    tell(v, k, `four: squeal start ${n + 1} returned after s`, seconds(from));
+  }
+  await Promise.all(trees.map(listed));
+  tell(v, k, "four: all listed after s", seconds(from));
+}
+
+async function ask(v, k) {
+  await side.start(first);
+  tell(v, k, "ask: hook session start", side.took);
+  await side.prompt(first);
+  tell(v, k, "ask: prompt right after", side.took);
+  const reply = await side.squeal(["status", "--wait", "120000", MODULE], { cwd: first, ms: 150_000 });
+  tell(v, k, "ask: status --wait file, s", side.took / 1000);
+  tell(v, k, "ask: its answer", `${reply.code} ${reply.text.slice(0, 160)}`);
+}
+
+async function told(broken) {
+  put(first, MODULE, text(broken));
+  const from = now();
+  if (said(await side.toolCall("Edit", MODULE, first), broken)) return seconds(from);
+  while (seconds(from) < 180) {
+    await sleep(300);
+    if (said(await side.toolCall("Read", MODULE, first), broken)) return seconds(from);
+  }
+  return null;
+}
+async function fail(v, k) {
+  const from = now();
+  await side.start(first);
+  tell(v, k, "break: hook session start", side.took);
+  tell(v, k, "break: until the failure is told, s", await told(true));
+  tell(v, k, "break: from the start until it is told, s", seconds(from));
+  tell(v, k, "break: repair until told, s", await told(false));
+  kit.git(first, "checkout", "-q", "--", MODULE);
+  await side.toolCall("Bash", "x", first);
+  await sleep(8000);
+}
+
 setUp();
 await kit.measure(async () => {
-  const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
-  if (taken.code !== 0) kit.wrong("import", taken.text);
-  await side.squeal(["start"], { cwd: first });
-  await listed(first);
-  await sleep(10_000);
-  await stopAll();
-  for (const n of ["1", "2"]) {
-    await scene(`${n} a new daemon, one known worktree`, trees, false);
+  more(3);
+  const order = process.env.ORDER.split(" ");
+  for (const v of [...new Set(order)]) {
+    use268or270(v);
+    const taken = await side.squeal(["import", results], { cwd: first, ms: 600_000 });
+    if (taken.code !== 0) kit.wrong("import", taken.text);
+    for (const cwd of trees) {
+      await side.start(cwd);
+      await side.squeal(["start"], { cwd });
+    }
+    await Promise.all(trees.map(listed));
+    let last = kit.meter.seconds();
+    for (let n = 0, calm = 0; n < 60 && calm < 3; n++) {
+      await sleep(3000);
+      const next = kit.meter.seconds();
+      calm = next - last < 0.15 ? calm + 1 : 0;
+      last = next;
+    }
     await stopAll();
   }
-  const added = more(3);
-  await side.squeal(["start"], { cwd: first });
-  for (const cwd of added) {
-    await side.start(cwd);
-    await side.squeal(["start"], { cwd });
-  }
-  for (const cwd of trees) await listed(cwd);
-  await sleep(45_000);
-  await stopAll();
-  for (const n of ["4", "5"]) {
-    await scene(`${n} a new daemon, four known worktrees`, trees, false);
-    await stopAll();
+  for (const [k, v] of order.entries()) {
+    use268or270(v);
+    for (const scene of [four, ask, fail]) {
+      await scene(v, k + 1);
+      await stopAll();
+    }
   }
 });
 if (!kit.record.finished) process.exitCode = 1;
