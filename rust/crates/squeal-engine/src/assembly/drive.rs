@@ -177,6 +177,13 @@ impl WorktreeEngine {
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
         let now = self.now;
+        {
+            let flights: Vec<_> = self.flights.iter().map(|f| format!("{:?}{}{}{}{}{}{} [{}]", f.tier.kind, if f.active() {" active"} else {" ended"}, if f.cutting() {" cut"} else {""}, if f.cut_ends_soon(now) {" soon"} else {""}, if f.aside {" aside"} else {""}, if f.bar_all {" barred"} else {""}, if f.owned.is_some() {" owned"} else {""}, f.files.iter().map(|t| t.path.rsplit('/').next().unwrap_or("").trim_end_matches(".test.ts").to_owned()).collect::<Vec<_>>().join(" "))).collect();
+            let state = match self.state { State::Dirty => "Dirty", State::Discover => "Discover", State::Fence => "Fence", State::Key => "Key", State::Publish => "Publish", State::Ready => "Ready", State::Quiet => "Quiet" };
+            let said = format!("STATE {state} restart {} partial {} first {} closures {} | {}", self.restart, self.inventory.partial, self.first.is_open_now(), self.scan.closures.len() / 100 * 100, flights.join(" ; "));
+            thread_local!(static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+            LAST.with(|l| if *l.borrow() != said { crate::assembly::whylog::say(format_args!("{said}")); *l.borrow_mut() = said; });
+        }
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none()
@@ -664,6 +671,7 @@ impl WorktreeEngine {
     /// A run ended that the publication cannot judge: list again for it.
     fn relist_ended(&mut self) {
         self.gather.begins();
+        crate::assembly::whylog::say(format_args!("RELIST for a run that ended"));
         if self.can_regrow_routed() {
             self.regrow();
         } else {

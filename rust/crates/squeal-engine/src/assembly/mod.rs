@@ -1,4 +1,5 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
+pub(crate) mod whylog;
 mod asked;
 mod by_run;
 mod complete;

@@ -1,0 +1,88 @@
+name: Probe open run 1438
+on:
+  push:
+    branches: ["probe/open-run-1438"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+  LINE: 4b2e1f1c8eda0f61ef8b3c78ecad5578988097a2
+  LOOK: 7476a7a291f82018562f967ac43ebf3f2c302cd2
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.sha }}", fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          mkdir out; pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked -q --release --target "$T" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$RUNNER_TEMP/b/look" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          cp "$RUNNER_TEMP/b/look/squeal-linux-x64.tar.gz" out/look.tar.gz; sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: newlook, path: out, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "built-probe-1438", path: "${{ runner.temp }}/b/look", retention-days: 3 }
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scene: open, order: "look" }
+          - { scene: open, order: "look" }
+          - { scene: open, order: "look" }
+    env: { JUNK: "0", TREES: "1", SCENE: "${{ matrix.scene }}", IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "" }
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: project/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: project/.node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package, run-id: "53250940201", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: package, path: before, run-id: "53057255320", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: squeal-results, path: results, run-id: "52721792199", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: newlook, path: newlook }
+      - name: Measure
+        run: |
+          set -euo pipefail
+          lscpu | grep 'Model name'
+          gcc -O2 -static -Wall -o /home/runner/timed timed.c
+          mv before/stable.tar.gz . && mv look.tar.gz second.tar.gz && mv newlook/look.tar.gz look.tar.gz && sha256sum *.tar.gz
+          (cd project && pnpm install --frozen-lockfile)
+          mv results/squeal-results.json.gz results.json.gz
+          for CODE in $ORDER; do
+            mkdir /home/runner/pkg; : > /home/runner/why.log; : > /home/runner/probe.log; : > /home/runner/timed.log
+            tar xzf "$CODE.tar.gz" -C /home/runner/pkg
+            python3 -uB run-all.py "$CODE" /home/runner/pkg 420 "$RUNNER_TEMP/out/$CODE" || echo "failed $CODE"
+            lscpu > "$RUNNER_TEMP/out/$CODE/lscpu.txt"
+            gzip -c /home/runner/why.log > "$RUNNER_TEMP/out/$CODE/why.log.gz"
+            gzip -c /home/runner/timed.log > "$RUNNER_TEMP/out/$CODE/timed.log.gz"
+            sudo pkill -f /home/runner/pkg/ || true; sleep 5
+            chmod -R u+w /home/runner/w; rm -rf /home/runner/w /home/runner/pkg
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.scene }}-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7 }

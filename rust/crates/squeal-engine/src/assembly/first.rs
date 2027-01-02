@@ -151,6 +151,9 @@ impl First {
         let aside = aside.filter(|id| self.had.contains_key(id));
         here.chain(aside).copied().collect()
     }
+    pub fn is_open_now(&self) -> bool {
+        self.open
+    }
     /// The runners start anew before the first part has ended. The edit has not
     /// got its place yet (032-952).
     pub fn again(&mut self) {
@@ -231,6 +234,7 @@ impl WorktreeEngine {
         let waiting = self.first.after_cut.take();
         let unlisted =
             self.inventory.index.is_none() || self.inventory.partial || self.remote.lookup.baseline;
+        crate::assembly::whylog::say(format_args!("BEGIN due {due} waiting {} open {} unlisted {unlisted} may {} tentative {} long {} affected {} changed {}", waiting.is_some(), self.first.open, self.may_go_first(), self.tentative_inventory(), self.inventory.is_long(self.reg.whole_listing), self.affected.len(), self.changed.len()));
         if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
             return;
         }
@@ -279,11 +283,13 @@ impl WorktreeEngine {
                 most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
             }
         };
+        crate::assembly::whylog::say(format_args!("PICK unlisted {unlisted} paths {:?} worth {}", pick.paths, unlisted || self.is_worth(&pick)));
         if !unlisted {
             if !self.is_worth(&pick) {
                 return;
             }
             if !self.set_cut_runs_aside(due) {
+                crate::assembly::whylog::say(format_args!("STILL RUNS, the whole list begins"));
                 self.first.after_cut = Some(pick);
                 return;
             }
