@@ -636,6 +636,9 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
     of Vitest and of the adapter, the settings, the lockfile, linked packages and
     the bytes of each file;
   - the list itself, as it is in the store now.
+  A mark only proves what is compared. So a project whose own plugin runs after
+  the settings were read (`Project::doubted`) has none and uses none, and once a
+  walk differs, the marks of all others fall too.
   What cannot be read gives no mark. A mark is written only if nothing of this
   changed between the question to the runner and the write. The files of the
   marks are in the folder of the walks, one for each worktree. Without them every

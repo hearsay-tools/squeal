@@ -261,3 +261,22 @@ fn a_change_since_the_question_gives_no_mark() {
     assert_eq!(marked(&before, &now, &kept), Vec::<WalkMark>::new());
     assert_eq!(marked(&now, &now, &kept).len(), 1);
 }
+
+/// Its own plugin can lead an import by something that no mark tells of. So it
+/// has none, and one that is there proves nothing.
+#[test]
+fn a_project_that_cannot_be_sure_of_its_plugins_has_no_marks() {
+    let (r, memory) = (worktree("marks-doubted"), Memory::default());
+    made(&r, &memory);
+    let doubted = || Project {
+        doubted: true,
+        ..project()
+    };
+    assert_eq!(next(&r, &memory), Knows);
+    assert_eq!(next_with(&r, &memory, NODE, doubted()), Confirms);
+    let p = [doubted()];
+    let (mut tree, now) = look(&r.0, NODE, &p).unwrap();
+    let kept = keepable(&mut tree, (&now, &now), &p, vec![(walk(&r), LATER)]);
+    assert_eq!(kept.len(), 1);
+    assert!(marked(&now, &now, &kept).is_empty());
+}

@@ -11,8 +11,8 @@
 //!   lockfile, the linked packages, the version of Squeal, and each file;
 //! - the list itself, as it was taken over now.
 //!
-//! What cannot be read gives no mark. A plugin that reads something which none
-//! of these tells is not seen, as it is not while a daemon runs.
+//! What cannot be read gives no mark. Nor does a project whose own plugin can
+//! lead an import by something that none of these tells (`Project::doubted`).
 use super::{
     Project, WalkPrint, WalkScope,
     print::{Digest, there},
@@ -38,17 +38,19 @@ const FORMAT: &[u8] = b"squeal walk made here 1\n";
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Here {
     worktree: Digest,
-    /// By project. Those whose packages cannot be told have none.
+    /// By project. Those whose packages cannot be told have none, nor those in
+    /// which a mark proves nothing.
     packages: HashMap<String, Digest>,
 }
 
 impl Here {
     /// `node` says which Node makes the walks.
     pub fn look(root: &Path, node: &str, projects: &[Project]) -> Option<Self> {
+        let sure = projects.iter().filter(|p| !p.doubted);
         let of = |p: &Project| Some((p.name.clone(), packages(root, &p.folder)?));
         Some(Self {
             worktree: texts([&*worktree(root)?, node]),
-            packages: projects.iter().filter_map(of).collect(),
+            packages: sure.filter_map(of).collect(),
         })
     }
 }

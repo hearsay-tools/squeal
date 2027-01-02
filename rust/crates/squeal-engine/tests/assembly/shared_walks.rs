@@ -502,11 +502,12 @@ fn an_import_that_led_nowhere_is_looked_for() {
 }
 
 /// Resolves by a file that no key and no print holds: the filter does not see a
-/// plugin that changes another one when the settings are read.
+/// plugin that changes another one when the settings are read. It has the name of
+/// a plugin whose code was read, or none of its walks would be remembered.
 const HIDDEN: &str = "import {existsSync,readFileSync} from 'node:fs';
  const at=import.meta.dirname;
  export default {resolve:{alias:{'~':at+'/src'}},
-  plugins:[{name:'late',configResolved(c){
+  plugins:[{name:'vite:react-refresh',configResolved(c){
    const alias=c.plugins.find(p=>p.name==='alias'),old=alias.resolveId;
    const next=old?.handler??old;
    alias.resolveId=async function(id,...rest){

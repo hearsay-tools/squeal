@@ -77,6 +77,9 @@ struct Project {
     files: Vec<String>,
     walks: WalkSettings,
     aliases: Arc<Aliases>,
+    /// Its own plugins can have changed what leads the imports, and it is not
+    /// seen whether they did.
+    doubted: bool,
 }
 
 impl Project {
@@ -101,6 +104,7 @@ impl Project {
             said: texts(said.into_iter().chain(lists.map(String::as_str))),
             files: r.files.clone(),
             aliases: Arc::new(Aliases::of(&walks.settings)),
+            doubted: aliases::is_doubted(&walks.settings),
             walks,
         })
     }
@@ -454,6 +458,8 @@ impl Walks {
         for walk in &taken.walks {
             if !taken.own.contains(&walk.test_file) {
                 self.unconfirmed.take(&walk.test_file);
+            } else {
+                self.unconfirmed.know(&walk.test_file);
             }
         }
         Some(taken.walks)

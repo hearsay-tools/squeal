@@ -94,7 +94,8 @@ fn an_edit_that_no_daemon_saw_is_walked() {
 }
 
 /// A list in the store that is not the one which was made here: it is
-/// confirmed, found to be another, and made again.
+/// confirmed, found to be another, and made again. Then the marks of the others
+/// prove nothing either.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_list_that_changed_in_the_store_is_found() {
@@ -112,6 +113,26 @@ fn a_list_that_changed_in_the_store_is_found() {
     said.has("6 taken over from other worktrees");
     said.has("5 of those taken over were made here before");
     said.has("the one of t0.test.mjs is another here");
+    said.has("so 5 more that were taken over are made here too");
     e.shutdown().unwrap();
     assert_eq!(again, keys);
+}
+
+/// Two worktrees that nothing we compare tells apart: the second one has put its
+/// lists in the place of those that the first one made.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_list_of_another_worktree_in_its_place_is_not_believed() {
+    let store = Arc::new(Store::default());
+    let (a, b) = (picks("marks-one", "one"), picks("marks-two", "two"));
+    let (one, _) = ended(&a, &store);
+    let (two, _) = ended(&b, &store);
+    assert_ne!(one, two);
+    let (mut e, said) = start(&a, Some(&store));
+    let again = confirmed(&mut e);
+    said.has("6 taken over from other worktrees");
+    said.has("3 of those taken over were made here before");
+    corrected(&said);
+    e.shutdown().unwrap();
+    assert_eq!(again, one);
 }
