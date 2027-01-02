@@ -138,19 +138,28 @@ jobs:
             exit $rc
           fi
           if [ "${{ inputs.cli }}" = why ]; then
+            python3 -I - crates/squeal-engine/src/assembly/shared_walks <<'PY'
+          import sys
+          d=sys.argv[1]
+          def sub(f,a,b):
+              s=open(d+f).read(); assert s.count(a)==1,(f,a,s.count(a)); open(d+f,'w').write(s.replace(a,b))
+          sub('/print.rs','            newest = newest.max(answer.changed);','            if answer.changed > newest { NEWEST.with(|n| *n.borrow_mut() = match &self.asks[at] { Ask::Near(p) => format!("near {p}"), Ask::Folder(p) => format!("folder {p}"), Ask::Bytes(p) => format!("bytes {p}"), Ask::Package(a, b) => format!("package {a} {b}") }); }\n            newest = newest.max(answer.changed);')
+          s=open(d+'/print.rs').read(); open(d+'/print.rs','w').write(s+'\nthread_local! { pub(super) static NEWEST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }\n')
+          sub('/mod.rs','            let old = changed.max(tree.newest) < asked.runner;','            let old = changed.max(tree.newest) < asked.runner;\n            eprintln!("squeal daemon: LOOK old {old} walk {} ms, scope {} ms after the runner began at {}, by {}; first {:?}, scopes {:?} here {:?}", (changed-asked.runner)/1_000_000, (tree.newest-asked.runner)/1_000_000, asked.runner, print::NEWEST.with(|n| n.borrow().clone()), first.get(&asked.runner).map(same), first.get(&asked.runner).map(|f| f.scopes.get(name) == Some(scope)), first.get(&asked.runner).map(|f| f.here == *here));')
+          PY
             F=crates/squeal-cli/tests/run/shared_walks.rs
             python3 -I - $F <<'PY'
           import sys
           p=sys.argv[1]; s=open(p).read()
           old='until(|| said("4 of 4 marked as made here") == n);'
           assert s.count(old)==1
-          s=s.replace(old,'let end=Instant::now()+Duration::from_secs(12);while said("4 of 4 marked as made here")!=n{assert!(Instant::now()<end,"WHY {n}: {}",logs(&squeal));std::thread::sleep(Duration::from_millis(50));}eprintln!("WELL {n}: {}",logs(&squeal));')
+          s=s.replace(old,r"""let end=Instant::now()+Duration::from_secs(12);while said("4 of 4 marked as made here")!=n{if Instant::now()>=end{let out=std::process::Command::new("sh").args(["-c","find . -path ./.git -prune -o -printf '%C@ %p|' | tr '|' '\n' | sort -rn | head -14 | tr '\n' '|'"]).current_dir(at).output().unwrap();panic!("WHY {n}: {} NEWEST {}",logs(&squeal),String::from_utf8_lossy(&out.stdout));}std::thread::sleep(Duration::from_millis(50));}eprintln!("WELL {n}: {}",logs(&squeal));""")
           open(p,'w').write(s)
           PY
             for k in 1 2; do
-              for f in the_next_daemon_confirms "the_next_daemon_confirms a_run_of_one_file" shared_walks; do
+              for f in the_next_daemon_confirms the_next_daemon_confirms the_next_daemon_confirms; do
                 echo "=== WHY $k: $f"; cargo test -q --locked -p squeal-cli -- --ignored --test-threads=1 --nocapture $f > $RUNNER_TEMP/out 2>&1 || true
-                grep -E "WHY|WELL|test result: [^0]*[1-9][0-9]* passed|test result: FAILED|squeal daemon" $RUNNER_TEMP/out | cut -c1-400 | tail -45
+                grep -E "^error|WHY|WELL|NEWEST|test result: [^0]*[1-9][0-9]* passed|test result: FAILED|squeal daemon" -A3 $RUNNER_TEMP/out | grep -v "shared replay" | cut -c1-1500 | tail -45
               done
             done
             exit 0
