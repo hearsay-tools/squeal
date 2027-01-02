@@ -34,6 +34,8 @@ struct Scene {
     /// Somebody edits the source before each build.
     edits: bool,
     times: u32,
+    /// The answer is there by then.
+    within: u64,
 }
 const BUILD: Scene = Scene {
     name: "4 s, 8 s pause",
@@ -44,6 +46,7 @@ const BUILD: Scene = Scene {
     asks_at: None,
     edits: true,
     times: 4,
+    within: 2_500,
 };
 
 fn clone(scene: &Scene) -> Repo {
@@ -145,15 +148,18 @@ fn answers(scene: Scene, args: &[&str]) -> Vec<(Option<i32>, Duration)> {
     all
 }
 
-/// As soon after the last write as if nothing of this were there. That took up to
-/// half a second here, and a slow computer needs more.
+/// As soon after the last write as if nothing of this were there. That took half a
+/// second, and with more or slower tests up to five here. A slow computer needs more.
 fn is_answered(scene: Scene) {
     thread::scope(|s| {
         for args in ASKS {
             s.spawn(move || {
                 for (code, took) in answers(scene, args) {
                     assert_eq!(code, Some(0), "{args:?}");
-                    assert!(took < Duration::from_millis(2_500), "{args:?}: {took:?}");
+                    assert!(
+                        took < Duration::from_millis(scene.within),
+                        "{args:?}: {took:?}"
+                    );
                 }
             });
         }
@@ -181,6 +187,7 @@ fn twelve_tests_that_list_it_have_their_verdicts() {
     is_answered(Scene {
         name: "4 s, 12 tests",
         readers: 12,
+        within: 10_000,
         ..BUILD
     });
 }
@@ -203,6 +210,7 @@ fn without_an_edit_slow_tests_have_their_verdicts_too() {
         takes: 1_000,
         writes: 5_000,
         edits: false,
+        within: 7_000,
         ..BUILD
     });
 }
@@ -260,4 +268,34 @@ fn who_asks_without_a_limit_hears_which_folder_it_is() {
             });
         }
     });
+}
+
+/// A name that comes and goes, such as that of a lock: the folder is often as it was
+/// in an earlier run, and who asks has the result of that one meanwhile.
+#[test]
+#[ignore = "requires pnpm install"]
+fn who_asks_beside_a_name_that_comes_and_goes_has_most_answers() {
+    let r = clone(&BUILD);
+    let (lock, began) = (r.root.join("dist/lock"), Instant::now());
+    let writer = thread::spawn(move || {
+        while began.elapsed().as_secs() < 30 {
+            if fs::remove_file(&lock).is_err() {
+                fs::write(&lock, "").unwrap();
+            }
+            thread::sleep(Duration::from_millis(110));
+        }
+    });
+    let (mut asked, mut answered) = (0, 0);
+    while began.elapsed().as_secs() < 25 {
+        let since = Instant::now();
+        let args = ["status", "a.test.mjs", "--wait", "5000"];
+        let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(args).output();
+        let (code, took) = (out.unwrap().status.code(), since.elapsed().as_millis());
+        println!("TABLE a name comes and goes | status | {asked} | {code:?} | {took} ms");
+        (asked, answered) = (asked + 1, answered + u32::from(code == Some(0)));
+        thread::sleep(Duration::from_millis(700));
+    }
+    writer.join().unwrap();
+    r.stop();
+    assert!(2 * answered > asked, "{answered} of {asked}");
 }
