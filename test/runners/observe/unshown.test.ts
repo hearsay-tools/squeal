@@ -103,6 +103,25 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
       'const d = fs.mkdtempSync("link/t-"); fs.writeFileSync(`${d}/f`, "x"); fs.statSync("out/in");',
       undefined,
     ],
+    // `node_modules` is in no row, and can have a link to the folder or hold the name (032-1437).
+    [`${make} fs.readdirSync("node_modules/out");`, undefined],
+    [`${make} fs.opendirSync("node_modules/out").closeSync();`, undefined],
+    [`${make} fs.statSync("node_modules/out");`, undefined],
+    [`${make} fs.fstatSync(fs.openSync("node_modules/out"));`, undefined],
+    [
+      `${make} try { fs.cpSync("node_modules/out/", d + "/c", { recursive: true, filter: () => false }); } catch {}`,
+      undefined,
+    ],
+    [`${make} fs.writeFileSync("node_modules/.cache/last", d);`, undefined],
+    [`${make} fs.closeSync(fs.openSync("node_modules/.cache/last", "w"));`, undefined],
+    [`${make} await fs.promises.writeFile("node_modules/.cache/last", d);`, undefined],
+    [`${make} fs.mkdirSync("node_modules/.cache/" + d.slice(7));`, undefined],
+    [`${make} fs.renameSync(d + "/f", "node_modules/.cache/last");`, undefined],
+    [`fs.readFileSync("node_modules/p/index.js"); fs.readdirSync("node_modules/p"); ${make}`, true],
+    [
+      `${make} fs.statSync("node_modules/p"); fs.cpSync("node_modules/p", d + "/p", { recursive: true });`,
+      true,
+    ],
     // What the run leaves elsewhere can hold the name, and the next run can look there first.
     [`${make} fs.symlinkSync(d, "latest");`, undefined],
     [
@@ -198,9 +217,11 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
         "main.mjs": `import fs from "node:fs"; import { exec, execFileSync, execSync, spawnSync } from "node:child_process"; import { randomUUID } from "node:crypto"; import { promisify } from "node:util"; import { SHARE_ENV, Worker } from "node:worker_threads"; ${body} fs.existsSync(d + "/f"); process.stdout.write(d);`,
         "out/in/old": "x",
         "src/a": "1",
+        "node_modules/p/index.js": "",
+        "node_modules/.cache/old": "",
       },
       "main.mjs",
-      { links: { link: "out/in", linked: "src" } },
+      { links: { link: "out/in", linked: "src", "node_modules/out": "../out/in" } },
     );
     expect(seen.inputs[0]?.temporary).toContain(seen.stdout);
     expect(seen.inputs[0]?.unshown).toBe(unshown);

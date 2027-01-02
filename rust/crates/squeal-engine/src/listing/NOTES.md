@@ -269,15 +269,19 @@ a test keeps its result: `fs.rm`, `fs.cp` into the folder, `mkdirp`, `make-dir`,
 the `stat` of each folder above it. `del` asks for that of the worktree, and `tmp` makes
 names that nobody here can tell from fixed ones.
 
-*A copied folder.* Node asks for what `fs.cp`, `cpSync` and `promises.cp` bring below `fs`, so
-the recorder lists the source itself (`copies`): each folder in it is listed and each file
-read, as if the test had done that, with a link's target only if the copy follows links.
-What the run made itself is left out. `openAsBlob` reads its file. A wrong pass of such a test
-that an older version has saved stays until an input of that test changes: `RECORDER_VERSION`
-is raised once, with the last beta before the stable release that changes what is recorded.
-Not seen: what `rename` moves with a folder that was there, and what a program copies
-(`cp -r`, `tar`). If such a test leaves its folder, it gets no result. If it cleans up, its
-pass stays after a change in the source, in 0.1.812 as well.
+*A copied or moved folder.* Node asks for what `fs.cp`, `cpSync` and `promises.cp` bring below
+`fs`, so the recorder lists the source itself (`copies`): each folder in it is listed and each
+file read, as if the test had done that, with a link's target only if the copy follows links.
+What the run made itself is left out. `openAsBlob` reads its file. What `rename` takes away is
+read and written (`moves`), so a run that puts a folder or a file back that was there before it
+has no result. With `RECORDER_VERSION` 11 the passes that an older version saved without these
+inputs are gone. Not seen: what a program copies (`cp -r`, `tar`, `git clone`). If such a test
+leaves its folder, it gets no result. If it cleans up, its pass stays after a change in the
+source, in 0.1.812 as well.
+
+*In `node_modules`* (032-1437). No row names a path there. But a run can keep the name of its
+folder in `node_modules/.cache`, or meet the folder by a link there. So for `unshown` these
+calls count as anywhere else.
 
 No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
 `process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and

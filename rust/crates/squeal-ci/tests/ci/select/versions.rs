@@ -78,6 +78,8 @@ fn an_export_under_an_earlier_adapter_version_runs_its_project_in_full() {
         "4+observe.7",
         "4+observe.8",
         "4+observe.9",
+        "4",
+        "4+observe.10",
     ] {
         r.export(&two(&r, vitest, NODE_TEST));
         let (plan, err) = select(&r, &[]);
@@ -90,7 +92,7 @@ fn an_export_under_an_earlier_adapter_version_runs_its_project_in_full() {
             "{err}"
         );
     }
-    r.export(&two(&r, VITEST, "12"));
+    r.export(&two(&r, VITEST, "14"));
     let (plan, _) = select(&r, &[]);
     assert_eq!(project(&plan, "unit"), (false, array![], unit(), 0));
     assert_eq!(project(&plan, "node"), (true, mismatch(), array![], 1));

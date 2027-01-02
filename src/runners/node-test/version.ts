@@ -42,5 +42,7 @@
  * 2026-12-24: "Drop them once").
  * "14": a computed folder require records its manifest and earlier file
  * choices. Results stored without those inputs run once more (032-909).
+ * "15": the recorder names what is in a folder that a test copies or moves, so a pass stored
+ * without these inputs runs once more (032-1424).
  */
-export const NODE_TEST_ADAPTER_VERSION = "14";
+export const NODE_TEST_ADAPTER_VERSION = "15";

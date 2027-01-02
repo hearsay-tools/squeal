@@ -79,6 +79,24 @@ describe("observedInputs: a folder that the test copies", { timeout: 60_000 }, (
     expect(rewritten).not.toContain("made/f");
   });
 
+  it.each([
+    'fs.renameSync("data", "moved"); fs.readdirSync("moved"); fs.renameSync("moved", "data");',
+    'await fs.promises.rename("data", "moved"); await fs.promises.rename("moved", "data");',
+    'await new Promise((r) => fs.rename("data", "moved", r)); fs.renameSync("moved", "data");',
+  ])("has each file in a folder that moves, which it also wrote: %s", (body) => {
+    const { paths, rewritten } = run(body);
+    expect(paths).toEqual(expect.arrayContaining(["data/sub/deep", "data/value"]));
+    expect(rewritten).toContain("data");
+  });
+
+  it("not what the run wrote before it moved that", () => {
+    const { paths, rewritten } = run(
+      'fs.writeFileSync("new.tmp", "1"); fs.renameSync("new.tmp", "new"); fs.rmSync("new");',
+    );
+    expect(paths).not.toContain("new.tmp");
+    expect(rewritten).not.toContain("new.tmp");
+  });
+
   it("has a file that the test opens as a blob", () => {
     expect(run('await fs.openAsBlob("src/a");').paths).toContain("src/a");
   });

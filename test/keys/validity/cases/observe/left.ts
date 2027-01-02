@@ -54,7 +54,7 @@ export const LEFT_FOLDERS: readonly Case[] = [
   {
     kind: "observe",
     name: "a folder from mkdtemp that stays, beside copies of a folder and of nothing",
-    why: "032-1424: Node asks for what a copied folder brings below `fs`, so the recorder lists it itself: each folder is listed and each file read, and the pass goes when one changes",
+    why: "032-1424, stands for a raise of RECORDER_VERSION: Node asks for what a copied folder brings below `fs`, so the recorder lists it itself: each folder is listed and each file read, and the pass goes when one changes",
     input: {
       files,
       testFile: "test/left.test.js",
