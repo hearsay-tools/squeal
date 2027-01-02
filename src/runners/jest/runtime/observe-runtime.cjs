@@ -501,6 +501,7 @@ class SquealObservingRuntime extends Runtime {
     this.__squealTestPath = observing ? testPath : null;
     this.__squealPrevious = currentMark();
     if (observing) {
+      globalThis[Symbol.for("squeal.testFileStarted")] = Date.now();
       setMark(testPath);
       onSetupFailure(args[CONFIG_ARG], () => this.__squealEnded());
     }
