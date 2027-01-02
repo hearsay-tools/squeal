@@ -1,0 +1,23 @@
+name: Probe answers that come late, with a quiet and a stalling disk
+on: { push: { branches: ["probe/late-answers-1397"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  late:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { disk: [quiet, stalls] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { run-id: 53227004844, github-token: "${{ github.token }}", pattern: "squeal-*", path: bins }
+      - run: |
+          set +e; W=$GITHUB_WORKSPACE; cp late.py $RUNNER_TEMP/; cd $RUNNER_TEMP; lscpu | grep "Model name"
+          for b in base head; do cp $(find $W/bins -type f -path "*squeal-$b*" | head -1) s-$b; chmod +x s-$b; done
+          mkdir s; git -C $W archive squeal--v0.1.812 plugins/claude-code | tar -x -C s; printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > s-stable; chmod +x s-stable
+          truncate -s 6G img; mkfs.ext4 -q img; mkdir m; sudo mount -o loop img m; sudo chown $USER m; export TMPDIR=$RUNNER_TEMP/m; H=$W/plugins/claude-code/dist/cli/squeal.mjs
+          if [ ${{ matrix.disk }} = stalls ]; then (while sleep 7.3; do sudo fsfreeze -f m; sleep 1.5; sudo fsfreeze -u m; done) & fi
+          for n in 1 2; do for b in head base stable; do R=$H; [ $b = stable ] && R=; RH=$R timeout -s INT 200 python3 late.py $RUNNER_TEMP/s-$b "${{ matrix.disk }} $b" 150 2>&1 | grep -v "^   \|^$" | cut -c1-400; done; done; true
