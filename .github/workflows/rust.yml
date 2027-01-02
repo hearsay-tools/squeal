@@ -113,14 +113,23 @@ jobs:
           for p in ${{ inputs.parts }}; do [ $p != none ] || continue; echo "=== $p"; node ../scripts/check-rust-shards.mjs clone-daemon --run $p > "$RUNNER_TEMP/$p" 2>&1 || rc=1; grep -E "panicked|test result|FAILED|failed" "$RUNNER_TEMP/$p" | tail -30; done
           export L=14; M=crates/squeal-engine/src/assembly/shared_walks
           red() { n=$1; shift; git diff --stat -- crates | tail -1; git diff --quiet -- crates && { echo "NO MUTATION $n"; rc=1; }; t "MUTATION $n" "$@" && { echo "NOT RED $n"; rc=1; }; git checkout -q -- crates; }
-          sed -i 's/let parts: \[&\[u8\]; 6\] = \[FORMAT, &self.here.worktree, /let parts: [\&[u8]; 6] = [FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
-          sed -i 's/, packages, scope, print, &list\];/, FORMAT, scope, print, \&list];/' $M/marks.rs; red "ANY PACKAGE" $E --lib -- shared_walks
-          sed -i 's/, packages, scope, print, &list\];/, packages, scope, print, FORMAT];/' $M/marks.rs; red "ANY LIST" $E --lib -- shared_walks
-          sed -i 's/.filter(|_| now.here == before.here)//' $M/mod.rs; red "CHANGED SINCE" $E --lib -- shared_walks
-          sed -i 's/if !taken.own.contains(&walk.test_file) {/if true {/' $M/mod.rs; red "AS BEFORE" $E --test assembly -- $I shared_walks::marks
-          sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
-          sed -i 's/let hash = walk_hash(text);/let hash = walk_hash(\&text[..10]);/' crates/squeal-daemon/src/inventory/packed.rs; red "ANY GRAPH" $D -- packed
-          sed -i 's/all.insert(new.hash.clone(), Arc::downgrade(new));/let _ = new;/' crates/squeal-daemon/src/inventory/packed.rs; red "PACKED EACH TIME" $D -- packed
+          if [ -f crates/squeal-engine/tests/assembly/shared_walks/sampled.rs ]; then
+            sed -i 's/files.iter().take(many)/files.iter().take(0)/' $M/confirm.rs; red "NO SAMPLE" $E --test assembly -- $I shared_walks::sampled
+            sed -i '361s/unconfirmed.want_all();//' $M/confirm.rs; red "ONE THAT DIFFERS ALONE" $E --test assembly -- $I shared_walks::sampled
+            sed -i 's/MANY.. => self.walks.unconfirmed.want_all(),/MANY.. => (),/; 156s/.*//' $M/confirm.rs; red "NOBODY WAITS" $E --test assembly -- $I shared_walks::sampled
+            sed -i '185s/.*//' $M/confirm.rs; sed -i '/want_walks(/d' crates/squeal-engine/src/assembly/run/launch.rs; red "A RUN WANTS NOTHING" $E --test assembly -- $I shared_walks::
+            sed -i 's/let led_to = files.iter().filter(|file| !stood(\*\*file));/let led_to = files.iter().filter(|file| stood(**file));/' $M/mod.rs; red "AN EDIT WANTS NOTHING" $E --test assembly -- $I shared_walks::sampled
+            sed -i 's/let led_to = files.iter().filter(|file| !stood(\*\*file));/let _ = stood; let led_to = files.iter();/' $M/mod.rs; red "AGAIN COUNTS" $E --test assembly -- $I shared_walks::sampled
+          else
+            sed -i 's/let parts: \[&\[u8\]; 6\] = \[FORMAT, &self.here.worktree, /let parts: [\&[u8]; 6] = [FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
+            sed -i 's/, packages, scope, print, &list\];/, FORMAT, scope, print, \&list];/' $M/marks.rs; red "ANY PACKAGE" $E --lib -- shared_walks
+            sed -i 's/, packages, scope, print, &list\];/, packages, scope, print, FORMAT];/' $M/marks.rs; red "ANY LIST" $E --lib -- shared_walks
+            sed -i 's/.filter(|_| now.here == before.here)//' $M/mod.rs; red "CHANGED SINCE" $E --lib -- shared_walks
+            sed -i 's/if !taken.own.contains(&walk.test_file) {/if true {/' $M/mod.rs; red "AS BEFORE" $E --test assembly -- $I shared_walks::marks
+            sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
+            sed -i 's/let hash = walk_hash(text);/let hash = walk_hash(\&text[..10]);/' crates/squeal-daemon/src/inventory/packed.rs; red "ANY GRAPH" $D -- packed
+            sed -i 's/all.insert(new.hash.clone(), Arc::downgrade(new));/let _ = new;/' crates/squeal-daemon/src/inventory/packed.rs; red "PACKED EACH TIME" $D -- packed
+          fi
           exit $rc
   pair:
     if: ${{ inputs.pair != '' }}
