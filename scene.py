@@ -184,3 +184,6 @@ def relay():
   a.hook(r,s,'user-prompt-submit');q.done.set();q.server.close();print('RELAY',kind,'exit',child.wait(8),child.stdout.read()[:80],child.stderr.read()[:160]);assert child.returncode==0
  a.stop()
 if __name__=='__main__' and sys.argv[1]=='relay':relay()
+if __name__=='__main__' and sys.argv[1].startswith('turn'):
+ import turn
+ turn.main(int(sys.argv[1].split('-')[1]))

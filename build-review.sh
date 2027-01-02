@@ -16,6 +16,6 @@ build head "$head"
 if [[ $MODE == mixed ]]; then
  mkdir "$TMPDIR/stable";git archive "$stable" plugins/claude-code/dist |tar -C "$TMPDIR/stable" -xf -
  build base "$base"; build old "$old"; build compat "$head"
-elif [[ $MODE == pair* ]]; then build base "$base"
+elif [[ $MODE == pair* || $MODE == turn* ]]; then build base "$base"
  mkdir "$TMPDIR/stable";git archive "$stable" plugins/claude-code/dist |tar -C "$TMPDIR/stable" -xf -
 fi
