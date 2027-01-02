@@ -269,6 +269,29 @@ No row tells these, as with every other input: what gets at the disk past `fs` (
 `process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
 what the runner's own process lists (`globalSetup`, `import.meta.glob`).
 
+*A limit from before this row: a test that only writes.* All of this is asked for a name
+that the run reads or looks for. If a test makes and writes its folder, and asks for
+nothing in it, its row has no such name, so nothing is refused, whatever it leaves and
+whatever shows that to the next run. `.gitignore` has `/t-*/`, and `a.test.ts` is:
+
+```js
+const d = fs.mkdtempSync("t-");
+fs.writeFileSync(d + "/f", "1");
+// A: expect(fs.readFileSync(d + "/f", "utf8")).toBe("1");
+expect(fs.readdirSync(".").filter((x) => x.startsWith("t-")).length).toBeLessThan(2);
+```
+
+One edit of a module that the test imports, then `squeal status --wait` for it. By hand
+the second run fails.
+
+| | the line before this row (`de8260917c`) | with this row | 0.1.812 |
+| --- | --- | --- | --- |
+| as it stands | pass saved after 1 run | the same | pass saved after 1 run |
+| with line A | refused; the second run fails | the same | pass saved after 1 run |
+
+The same holds of a folder below `tmp/`, with the `stat` of the folder above it or a
+`mkdir` with a mode in place of the listing.
+
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for
 `box/package.json` and `box.js`. No other read of the run asked for it, in any
