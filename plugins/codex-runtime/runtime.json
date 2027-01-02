@@ -144,7 +144,7 @@
       "mode": 420
     },
     "dist/jest/observe-runtime.cjs": {
-      "sha256": "e1b5ded6d28b6485c490cc80ba31a1f1d90f3d81e5a10c317feea2ba48b6e705",
+      "sha256": "5945359dae41469dea2c2262e46327381e843872db895360e44947e44af7831b",
       "mode": 420
     },
     "dist/jest/squeal-reporter.cjs": {
@@ -172,7 +172,7 @@
       "mode": 420
     },
     "dist/observe/recorder.cjs": {
-      "sha256": "a24faa88caabd5c5a3353131cc7e4811e66f3ddbcf974af62bfe4903437f72b6",
+      "sha256": "b83d856863ce6cdf6d825a4c00f15f24ff21bfe2edcc7ce1cbd2222a4a2f7b66",
       "mode": 420
     },
     "dist/observe/spawn.cjs": {

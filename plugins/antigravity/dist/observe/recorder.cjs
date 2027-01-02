@@ -125,6 +125,8 @@ const LOOK_KINDS = ["f", "l", "r", "d", "m", "a"];
  * own code around each file (one process runs several files in turn), and read before any other.
  */
 const CURRENT_FILE = Symbol.for("squeal.currentTestFile");
+/** When that runner began with it (032-1424). */
+const STARTED = Symbol.for("squeal.testFileStarted");
 
 /**
  * Row 024-04 (spec 024 D4.4, review 0.1.600 B1): resolves a path's symlink target once per
@@ -213,19 +215,26 @@ function install(settings) {
   const seen = new Map();
   const pending = new Map();
   /**
-   * 032-1424. For whom the last call was, a test file or none, and when. `other` is when the last
-   * call was for somebody else. Who keeps a time for a later run makes such a call, or it is the
-   * test itself, which changes something then: Jest's `globalSetup`, or another file of the worker.
+   * 032-1424. For whom the last call was, a test file or none, and when. Only a time after `since`
+   * is surely one that the file took itself: an older one can come from who ran before it here and
+   * keeps it for the next run. None is once the process or thread worked for another file, as two
+   * files can share one. Jest's runtime tells it for its files (`STARTED`).
    */
   let last = { file: undefined, at: now() };
-  let other = last.at;
+  let since = last.at;
   let scheduled = false;
   /** The call that `proof` follows now. */
   let proving = null;
 
   /** The file a Vitest worker, this process or this thread works for. */
   const ownFile = () => globalThis.__vitest_worker__?.filepath ?? settings.file ?? threadFile();
-  const current = () => globalThis[CURRENT_FILE] ?? ownFile();
+  const current = () => {
+    const file = globalThis[CURRENT_FILE] ?? ownFile();
+    if (file !== last.file)
+      since = last.file == null ? Math.max(since, last.at) : Number.POSITIVE_INFINITY;
+    last = { file, at: now() };
+    return file;
+  };
 
   /** Never by a `toString` that the test put there. */
   const bytesText = (p) => bufferText.call(p);
@@ -246,14 +255,8 @@ function install(settings) {
     return realpath(head) === realpath(path.resolve(head));
   };
 
-  const sees = () => {
-    const file = current();
-    if (file !== last.file) other = last.at;
-    last = { file, at: now() };
-  };
-
   const toPath = (p) => {
-    sees();
+    current();
     if (typeof p === "string") return path.resolve(p);
     if (p instanceof URL) return p.protocol === "file:" ? fileURLToPath(p) : null;
     if (Buffer.isBuffer(p)) return path.resolve(bytesText(p));
@@ -452,16 +455,17 @@ function install(settings) {
     }
   };
   /**
-   * 032-1424. Does this name hold a millisecond of this run? Other digits can stand before it or
-   * after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
+   * 032-1424. Does this name hold a millisecond of this file's run? Other digits can stand before
+   * it or after it (`${process.pid}${Date.now()}`). No later run makes such a name again, but another
    * process can have one by now: so it counts only for a folder that a `mkdir` of the test made new.
    * A whole second can be a time rounded to a second, a minute or a day, which comes again.
    */
   const isTimed = (abs) => {
-    sees();
+    current();
+    const start = globalThis[STARTED] ?? since;
     for (const [digits] of path.basename(abs).matchAll(/\d{13,}/g))
       for (const time of [Number(digits.slice(0, 13)), Number(digits.slice(-13))])
-        if (time > other && time <= now() && time % 1000 !== 0) return true;
+        if (time > start && time <= now() && time % 1000 !== 0) return true;
     return false;
   };
   /** The topmost folder that a `mkdir` of `abs` is about to make, if it has such a name. */
@@ -652,6 +656,7 @@ function install(settings) {
   globalThis[Symbol.for("squeal.observeReset")] = (nextOut, nextSkip) => {
     flush();
     last = { file: undefined, at: now() };
+    since = last.at;
     seen.clear();
     branched.clear();
     if (typeof nextOut !== "string" || nextOut === "") return;
