@@ -294,6 +294,8 @@ mod beyond_boundary;
 mod busy_folder;
 #[path = "assembly/cancel.rs"]
 mod cancel;
+#[path = "assembly/declared_writes.rs"]
+mod declared_writes;
 #[path = "assembly/edit_first.rs"]
 mod edit_first;
 #[path = "assembly/empty_files.rs"]
