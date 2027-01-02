@@ -43,6 +43,18 @@ impl WorktreeEngine {
         }
     }
 
+    /// The projects whose global setup starts with a file that changed: a setup
+    /// file, what it imports, the configuration or an env file.
+    pub(in crate::assembly) fn repaired(&self, rev: &crate::revision::Staged) -> BTreeSet<u32> {
+        let changed = || rev.changes().iter().map(|c| c.path);
+        let Some(index) = self.inventory.index.as_ref() else {
+            return BTreeSet::new();
+        };
+        let projects = self.inventory.projects.iter();
+        let of = projects.filter(|(name, _)| index.starts_project(&self.ledger, name, changed()));
+        of.map(|(_, &id)| id).collect()
+    }
+
     /// Was everything in this revision written before the last broken setup ended?
     /// It can write a file before it fails, and the change is seen after its run.
     /// Taken for an edit, it would start the setup again, for ever.

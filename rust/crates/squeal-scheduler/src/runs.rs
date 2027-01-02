@@ -349,7 +349,7 @@ impl Scheduler {
             }
         }
         self.end_setups(&f);
-        self.second_start();
+        self.start_repaired();
         true
     }
 }

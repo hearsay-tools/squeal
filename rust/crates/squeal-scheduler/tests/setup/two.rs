@@ -25,7 +25,7 @@ fn starts(
         if open.first().is_some_and(|(end, _)| *end <= now) {
             fails(s, &open.remove(0).1);
             if late {
-                s.note_late_revision(now);
+                super::late(s, now, BTreeSet::new());
             }
         }
     }
@@ -34,27 +34,11 @@ fn starts(
     starts
 }
 
-/// The second start comes after the last of them, so it knows every edit.
-#[test]
-fn no_second_start_while_another_one_is_open() {
-    let mut s = scheduler();
-    s.enqueue(0, work(100, Some(1)), Origin::Edit);
-    let other = next(&mut s, 1).unwrap();
-    s.enqueue(1, work(0, FAST), Origin::Edit);
-    let one = next(&mut s, 1).unwrap();
-    s.note_revision(2);
-    fails(&mut s, &one);
-    assert_eq!(next(&mut s, 3), None);
-    s.note_revision(4);
-    fails(&mut s, &other);
-    assert_eq!(queued(&s), [0, 100]);
-}
-
 /// Each writes a file while the other one runs or waits. The fast queue gives
 /// them turns, and two checks run beside each other.
 #[test]
 fn two_broken_setups_that_write_files_do_not_start_each_other() {
-    let twice = BTreeMap::from([(0, 2), (1, 2)]);
+    let once = BTreeMap::from([(0, 1), (1, 1)]);
     let six = |first, group| (first..first + 6).map(move |n| work(n, group));
     for (late, group) in [
         (false, FAST),
@@ -71,7 +55,7 @@ fn two_broken_setups_that_write_files_do_not_start_each_other() {
         for round in 0..3 {
             let from = round * 1_000 + 1;
             let got = starts(&mut s, (from, 3, late), std::mem::take(&mut beside));
-            assert_eq!(got, twice, "{group:?} late {late} round {round}");
+            assert_eq!(got, once, "{group:?} late {late} round {round}");
             // The next edit brings every file back.
             s.note_revision(from + 500);
             assert_eq!(queued(&s).len(), 12);
@@ -99,35 +83,15 @@ fn two_setups_that_worked_and_break_together_do_not_start_each_other() {
         edit(&mut s, "b", 3);
         assert_eq!(
             starts(&mut s, (4, 1, late), Vec::new()),
-            BTreeMap::from([(0, 2), (1, 2)])
+            BTreeMap::from([(0, 1), (1, 1)])
         );
     }
-}
-
-/// The start of one is no reason to lose an edit for the other one.
-#[test]
-fn an_edit_during_the_first_start_of_either_gets_a_start() {
-    let mut s = scheduler();
-    for n in [0, 1, 100, 101] {
-        s.enqueue(0, work(n, FAST), Origin::Edit);
-    }
-    let mut seen = BTreeSet::new();
-    for now in [10, 20, 30] {
-        let tier = next(&mut s, now).unwrap();
-        let first = seen.insert(tier.files[0]);
-        if first {
-            s.note_revision(now + 1);
-        }
-        fails(&mut s, &tier);
-        assert_eq!(queued(&s).contains(&tier.files[0].path), first);
-    }
-    assert_eq!(seen.len(), 2);
 }
 
 /// The setup writes a module that its tests import, so their key moves each time.
 /// That is no reason of its own for a start: a healthy setup would give the same.
 #[test]
-fn a_broken_setup_that_writes_what_its_tests_read_starts_twice() {
+fn a_broken_setup_that_writes_what_its_tests_read_starts_once() {
     for late in [false, true] {
         let mut s = scheduler();
         let keyed = |n: u32, round: u64| {
@@ -145,7 +109,7 @@ fn a_broken_setup_that_writes_what_its_tests_read_starts_twice() {
             starts += 1;
             if late {
                 fails(&mut s, &tier);
-                s.note_late_revision(round);
+                super::late(&mut s, round, BTreeSet::new());
             } else {
                 s.note_revision(round);
             }
@@ -154,7 +118,7 @@ fn a_broken_setup_that_writes_what_its_tests_read_starts_twice() {
                 fails(&mut s, &tier);
             }
         }
-        assert_eq!(starts, 2, "late: {late}");
+        assert_eq!(starts, 1, "late: {late}");
         assert!(s.held_by_setup().eq((0..4).map(id)));
         // The next edit, and a request, each bring it back at the present key.
         let now = 60;

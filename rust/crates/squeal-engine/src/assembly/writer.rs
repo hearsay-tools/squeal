@@ -714,11 +714,8 @@ impl WorktreeEngine {
         let numbered = rev.number().is_some();
         if numbered {
             self.note_edit(rev);
-            if self.of_setup(rev) {
-                self.scheduler.note_late_revision(self.now);
-            } else {
-                self.scheduler.note_revision(self.now);
-            }
+            let (after, repaired) = (!self.of_setup(rev), self.repaired(rev));
+            self.scheduler.note_changes(self.now, after, repaired);
             self.note_gap_edit();
             self.note_remote_edit(rev);
             let changes = || rev.changes().iter().map(|c| c.path);

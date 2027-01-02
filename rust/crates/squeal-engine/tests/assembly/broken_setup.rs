@@ -2,6 +2,9 @@
 //! change of the files, and all files run once it works.
 use super::*;
 
+#[path = "broken_setup/repairs.rs"]
+mod repairs;
+
 /// Nine tests. `mode` beside the worktree says what the setup does, and `starts`
 /// has a line for each start.
 struct Setup {
@@ -91,6 +94,14 @@ if(mode.includes('broken'))throw new Error('the database is away');
             s.ready && !s.running && !waits.any(|p| p.goes_on(&[]))
         });
     }
+    /// Until it has started so often.
+    #[track_caller]
+    fn begins(&mut self, starts: usize) {
+        until_in(40, || {
+            self.step();
+            self.starts() >= starts
+        });
+    }
     fn current(&self) -> usize {
         self.e.status().files.iter().filter(|f| f.current).count()
     }
@@ -102,6 +113,9 @@ if(mode.includes('broken'))throw new Error('the database is away');
         });
     }
     fn edit(&mut self, path: &str, text: &str) {
+        // The time of a file stands still for some milliseconds. In those an edit
+        // counts as made before the setup ended.
+        std::thread::sleep(Duration::from_millis(20));
         self.t.write(path, text);
         self.e.reconcile();
         self.wait(300);
@@ -193,7 +207,7 @@ fn a_check_on_request_only_waits_again() {
     s.e.shutdown().unwrap();
 }
 
-/// What it writes before it fails can be an edit. It gets one more start, and ends.
+/// What it writes before it fails looks like an edit. It is no reason to start.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_broken_setup_that_writes_a_file_does_not_start_itself_for_ever() {
@@ -210,7 +224,7 @@ fn a_broken_setup_that_writes_a_file_does_not_start_itself_for_ever() {
             s.e.reconcile();
             s.wait(500);
         }
-        assert_eq!((s.starts(), s.current()), (2, 0), "{mode}");
+        assert_eq!((s.starts(), s.current()), (1, 0), "{mode}");
         s.mode("works");
         s.edit("other.mjs", "export default 1;");
         s.all_current();
@@ -218,32 +232,26 @@ fn a_broken_setup_that_writes_a_file_does_not_start_itself_for_ever() {
     }
 }
 
-/// Edits while a slow setup is on its way to fail: one start for the last state.
+/// As in stable: an edit while a broken setup starts waits for the next one.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn edits_during_a_slow_broken_setup_get_one_start_together() {
+fn an_edit_during_a_start_that_fails_waits_for_the_next_edit() {
     for (name, path) in [
         ("setup-burst", "other.mjs"),
         ("setup-burst-test", "t3.test.mjs"),
     ] {
         let mut s = Setup::new(name, ORDINARY, "broken slow");
-        until_in(40, || {
-            s.step();
-            s.starts() == 1
-        });
+        s.begins(1);
         for n in 0..3 {
             let text = format!("import {{it}} from 'vitest';it('t{n}',()=>{{}});");
             s.edit(path, &text);
         }
-        until_in(40, || {
-            s.step();
-            s.starts() == 2
-        });
-        // One during that start waits for the next edit: it can be the setup's own.
-        s.edit(path, "import {it} from 'vitest';it('last',()=>{});");
         s.settles();
         s.wait(500);
-        assert_eq!((s.starts(), s.current()), (2, 0), "{path}");
+        assert_eq!((s.starts(), s.current()), (1, 0), "{path}");
+        s.mode("works");
+        s.edit("log.txt", "1");
+        s.all_current();
         s.e.shutdown().unwrap();
     }
 }

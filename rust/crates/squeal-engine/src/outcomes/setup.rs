@@ -117,7 +117,7 @@ fn failed(startup: &Value, files: &mut [FileOutcome], roots: &TempRoots) -> Opti
         moved.retain(|name| named.contains(name.as_str()));
         // Vitest aborted the entire request. Requeue the other projects as
         // an interrupted tail, never the setup that just failed.
-        if !active.is_empty() {
+        if !active.is_empty() || !moved.is_empty() {
             for f in files.iter_mut() {
                 if f.decision == Decision::NotStarted
                     && tier.contains(&f.file.project)

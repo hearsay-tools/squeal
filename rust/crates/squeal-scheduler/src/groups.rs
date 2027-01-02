@@ -132,16 +132,15 @@ impl Scheduler {
 
     /// Every revision, even if no key changed, moves continuous quiet.
     pub fn note_revision(&mut self, at: u64) {
-        self.revision_at = Some(at);
-        self.note_edit();
-        self.change_setups(true);
+        self.note_changes(at, true, BTreeSet::new());
     }
 
-    /// A revision that was made before the last broken setup ended.
-    pub fn note_late_revision(&mut self, at: u64) {
+    /// `after`: it was made after the last broken setup ended. `repaired`: the
+    /// projects whose global setup starts with a file that changed.
+    pub fn note_changes(&mut self, at: u64, after: bool, repaired: BTreeSet<u32>) {
         self.revision_at = Some(at);
         self.note_edit();
-        self.change_setups(false);
+        self.change_setups(after, repaired);
     }
 
     /// A narrow explicit ask. A re-key invalidates it.
@@ -154,6 +153,7 @@ impl Scheduler {
             return false;
         }
         entry.ask();
+        self.again.remove(&id.project);
         true
     }
 

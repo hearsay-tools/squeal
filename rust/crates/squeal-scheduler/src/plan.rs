@@ -580,7 +580,6 @@ impl Scheduler {
                 ended: BTreeSet::new(),
                 names: self.names.clone(),
                 setups: None,
-                changes: self.changes,
             },
         );
         tier

@@ -16,7 +16,7 @@ pub(super) struct Inventory {
     pub withdrawals: Option<u64>,
     pub quiet_omitted: Option<usize>,
     pub install_roots: Vec<(String, Option<PathId>)>,
-    projects: HashMap<String, u32>,
+    pub projects: HashMap<String, u32>,
     names: Vec<String>,
     // Host part and path table id. Project slots survive a relist in a different order.
     entries: BTreeMap<FileId, Entry>,

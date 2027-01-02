@@ -6,6 +6,10 @@ use super::*;
 /// Project and check.
 pub(super) type Setup = (u32, Option<u32>);
 
+/// Starts after the first one, in a row. A setup that writes one of its own
+/// inputs looks like somebody who repairs it each time.
+const IN_A_ROW: u8 = 4;
+
 /// What a run said of the setups of its projects.
 pub(super) struct Setups {
     failed: BTreeSet<u32>,
@@ -48,9 +52,11 @@ impl Scheduler {
             // hold what a check's setup wants, and then they go on without it.
             let apart = e.work.group.is_none() && group.is_some();
             if said.failed.contains(&id.project) {
-                let of_run =
-                    e.phase == Phase::Unknown && e.rest.is_none() && f.selected.contains_key(id);
-                if of_run || e.phase == Phase::Queued && !apart {
+                let of_run = f.selected.contains_key(id);
+                if of_run {
+                    e.forgive(); // None of its tests ran, so none was refused.
+                }
+                if of_run && e.phase == Phase::Unknown || e.phase == Phase::Queued && !apart {
                     e.phase = Phase::Unknown;
                     e.rest = Some(rest::Rest::Setup);
                     e.batch = None;
@@ -68,12 +74,12 @@ impl Scheduler {
                 self.works.insert((id.project, group));
             }
         }
+        self.again.retain(|p, _| !said.started.contains(p));
         for &project in &said.failed {
             // What took this one away can have taken the others too.
             if self.works.remove(&(project, group)) {
                 self.works.clear();
             }
-            self.marked |= self.changes != f.changes;
         }
     }
 
@@ -84,31 +90,36 @@ impl Scheduler {
         held.filter(|(_, e)| !e.work.second).map(|(&id, _)| id)
     }
 
-    /// The files changed. `sure`: after the last broken setup ended. Each broken
-    /// setup gets a start. But a setup can write files before it fails, so what
-    /// changes while one may do so sets only a mark.
-    pub(super) fn change_setups(&mut self, sure: bool) {
-        self.changes += 1;
+    /// The files changed. `sure`: after the last broken setup ended. Then each
+    /// broken setup gets a start. But a setup can write files before it fails, so
+    /// a change while one may do so is no reason. Its inputs are one always:
+    /// `repaired` names the projects whose setup starts with a changed file.
+    pub(super) fn change_setups(&mut self, sure: bool, repaired: BTreeSet<u32>) {
         self.unsure = !sure || self.may_fail();
+        self.repaired.extend(repaired);
+        self.start_repaired();
         if !self.unsure {
-            self.second.clear();
-            self.marked = false;
-            self.retry_setups();
-        } else {
-            self.marked = true;
-            self.second_start();
+            self.again.clear();
+            self.retry_setups(|_| true);
         }
     }
 
-    /// One more start for all that changed during the starts before it. What
-    /// changes during this one brings no third: that would go on for ever.
-    pub(super) fn second_start(&mut self) {
-        if !self.marked || self.may_fail() {
-            return;
+    /// A start for each setup whose inputs changed, after the one that is open.
+    pub(super) fn start_repaired(&mut self) {
+        let runs = self.flights.values().chain(self.waiting.values());
+        let files = runs.flat_map(|f| &f.tier.files);
+        let open: BTreeSet<_> = files.map(|id| id.project).collect();
+        for project in std::mem::take(&mut self.repaired) {
+            if open.contains(&project) {
+                self.repaired.insert(project);
+                continue;
+            }
+            let starts = self.again.entry(project).or_default();
+            if *starts < IN_A_ROW {
+                *starts += 1;
+                self.retry_setups(|p| p == project);
+            }
         }
-        self.marked = false;
-        let again = self.retry_setups();
-        self.second.extend(again);
     }
 
     /// Is there a run whose setup has not worked the last time?
@@ -120,15 +131,11 @@ impl Scheduler {
         })
     }
 
-    fn retry_setups(&mut self) -> BTreeSet<Setup> {
-        let mut again = BTreeSet::new();
+    fn retry_setups(&mut self, of: impl Fn(u32) -> bool) {
         for (id, e) in &mut self.files {
-            let of = (id.project, e.work.group);
-            if e.blocked() && !self.second.contains(&of) {
+            if e.blocked() && of(id.project) {
                 e.end_rest();
-                again.insert(of);
             }
         }
-        again
     }
 }

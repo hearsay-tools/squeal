@@ -47,6 +47,10 @@ fn passes(s: &mut Scheduler, t: &Tier, fresh: bool) {
     let accepted = t.files.iter().map(|&id| (id, Report::Accepted));
     assert!(s.finish(t.id, End::Completed, accepted));
 }
+/// A change that may be the setup's own, or that is `repaired`, its input.
+fn late(s: &mut Scheduler, now: u64, repaired: BTreeSet<u32>) {
+    s.note_changes(now, false, repaired);
+}
 fn queued(s: &Scheduler) -> Vec<u32> {
     s.queued().map(|w| w.id.path).collect()
 }
@@ -90,38 +94,94 @@ fn a_broken_setup_starts_once_for_each_change() {
     }
 }
 
-/// A slow setup, and edits while it runs: one start for the last state.
+/// As in stable: what changes during a start that fails waits for the next edit.
 #[test]
-fn changes_during_a_start_get_one_start_together() {
-    let mut s = scheduler();
-    (0..4).for_each(|n| s.enqueue(0, work(n, FAST), Origin::Edit));
-    for now in [100, 200] {
-        let tier = next(&mut s, now).unwrap();
-        (1..6).for_each(|n| s.note_revision(now + n));
-        fails(&mut s, &tier);
-        let tier = next(&mut s, now + 10).expect("for the last state");
-        // It can be the setup that writes a file each time, so this ends.
-        s.note_revision(now + 11);
-        fails(&mut s, &tier);
-        assert_eq!(next(&mut s, now + 50), None);
-        s.note_revision(now + 60);
+fn a_change_during_a_start_that_fails_is_no_reason() {
+    for worked in [false, true] {
+        let mut s = scheduler();
+        s.enqueue(0, work(0, FAST), Origin::Edit);
+        if worked {
+            let tier = next(&mut s, 1).unwrap();
+            passes(&mut s, &tier, false);
+            let mut edited = work(0, FAST);
+            edited.key = "new".into();
+            s.note_revision(1);
+            s.enqueue(1, edited, Origin::Edit);
+        }
+        for now in [10, 20] {
+            let tier = next(&mut s, now).expect("an edit");
+            if !worked {
+                s.note_revision(now + 1);
+            }
+            fails(&mut s, &tier);
+            assert_eq!(queued(&s), Vec::<u32>::new());
+            s.note_revision(now + 2);
+        }
     }
 }
 
-/// It worked before, so nobody waited for it. The edit during it still counts.
+/// An edit of the setup's own inputs always gets a start, however many there were.
 #[test]
-fn an_edit_during_the_start_that_breaks_gets_a_start() {
+fn a_repair_during_any_start_gets_a_start() {
+    for (before, worked) in (0..4).zip([false, true, false, true]) {
+        let mut s = scheduler();
+        if worked {
+            s.enqueue(0, work(9, FAST), Origin::Edit);
+            let tier = next(&mut s, 0).unwrap();
+            passes(&mut s, &tier, false);
+        }
+        (0..4).for_each(|n| s.enqueue(0, work(n, FAST), Origin::Edit));
+        for now in (1..).take(before) {
+            let tier = next(&mut s, now * 10).expect("a start");
+            s.note_changes(now * 10 + 1, true, project(0));
+            assert_eq!(queued(&s).len(), 2, "not beside the open one");
+            fails(&mut s, &tier);
+        }
+        let tier = next(&mut s, 100).expect("a start");
+        s.note_revision(101);
+        s.note_changes(102, true, project(0));
+        s.note_revision(103);
+        fails(&mut s, &tier);
+        let tier = next(&mut s, 110).expect("the repair");
+        passes(&mut s, &tier, false);
+        assert_eq!(queued(&s), [2, 3]);
+    }
+}
+
+/// While the setup of another project is on its way to fail, too.
+#[test]
+fn a_repair_starts_beside_another_broken_setup() {
     let mut s = scheduler();
     s.enqueue(0, work(0, FAST), Origin::Edit);
     let tier = next(&mut s, 1).unwrap();
-    passes(&mut s, &tier, false);
-    let mut edited = work(0, FAST);
-    edited.key = "new".into();
-    s.enqueue(1, edited, Origin::Edit);
-    let tier = next(&mut s, 2).unwrap();
-    s.note_revision(3);
     fails(&mut s, &tier);
+    s.enqueue(2, work(100, Some(1)), Origin::Edit);
+    next(&mut s, 2).unwrap();
+    s.note_changes(3, true, project(0));
     assert_eq!(queued(&s), [0]);
+}
+
+/// A setup that writes its own input. Nothing tells it from somebody's repair.
+#[test]
+fn a_setup_that_writes_its_own_input_ends() {
+    let mut s = scheduler();
+    s.enqueue(0, work(0, FAST), Origin::Edit);
+    let round = |s: &mut Scheduler, from: u64| {
+        let mut starts = 0;
+        for now in from..from + 50 {
+            if let Some(tier) = next(s, now) {
+                starts += 1;
+                fails(s, &tier);
+                late(s, now, project(0));
+            }
+        }
+        starts
+    };
+    assert_eq!(round(&mut s, 0), 5);
+    s.note_revision(60);
+    assert_eq!(round(&mut s, 100), 5);
+    assert!(s.request(id(0), "k0"));
+    assert_eq!(round(&mut s, 200), 5);
 }
 
 /// A long run holds up no broken one. Its setup worked, or it has none.
@@ -153,10 +213,10 @@ fn what_a_broken_setup_wrote_does_not_start_it_for_ever() {
             if let Some(tier) = next(&mut s, now) {
                 starts += 1;
                 fails(&mut s, &tier);
-                s.note_late_revision(now);
+                late(&mut s, now, BTreeSet::new());
             }
         }
-        assert_eq!(starts, 2);
+        assert_eq!(starts, 1);
         s.note_revision(round * 100 + 60);
         assert_eq!(queued(&s), [0, 1, 2, 3]);
     }

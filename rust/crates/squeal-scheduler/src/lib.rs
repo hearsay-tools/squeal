@@ -366,8 +366,6 @@ struct Flight {
     /// The names in the worktree itself when it started.
     names: rest::Names,
     setups: Option<setup::Setups>,
-    /// `Scheduler::changes` when it started.
-    changes: u64,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -407,16 +405,14 @@ pub struct Scheduler {
     dormant: bool,
     revision_at: Option<u64>,
     names: rest::Names,
-    /// How often the files changed.
-    changes: u64,
     /// The setups whose last start worked (`setup.rs`).
     works: BTreeSet<setup::Setup>,
-    /// Something changed while a setup may have been on its way to fail.
-    marked: bool,
     /// The last change came while a setup may have been on its way to fail.
     unsure: bool,
-    /// The broken setups that had a start for such a change since the last edit.
-    second: BTreeSet<setup::Setup>,
+    /// The projects whose setup's inputs changed then, until the next start,
+    repaired: BTreeSet<u32>,
+    /// and how many such starts each had since the last sure edit or request.
+    again: BTreeMap<u32, u8>,
 }
 
 impl Scheduler {
@@ -443,11 +439,10 @@ impl Scheduler {
             asks_idle: Default::default(),
             dormant: false,
             revision_at: None,
-            changes: 0,
             works: BTreeSet::new(),
-            marked: false,
             unsure: false,
-            second: BTreeSet::new(),
+            repaired: BTreeSet::new(),
+            again: BTreeMap::new(),
         }
     }
 

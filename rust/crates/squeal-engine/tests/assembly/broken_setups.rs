@@ -132,15 +132,15 @@ fn two_projects_with_one_log_end() {
         "setups-one-log",
         ORDINARY,
         ["tracked.log", "tracked.log"],
-        [2, 2],
+        [1, 1],
     );
 }
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn two_projects_with_a_log_each_end() {
-    ends("setups-logs", ORDINARY, ["left.log", "right.log"], [2, 2]);
+    ends("setups-logs", ORDINARY, ["left.log", "right.log"], [1, 1]);
 }
-/// Two starts for each of its checks.
+/// A start for each of its checks.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn two_checks_of_one_project_beside_another_project_end() {
@@ -148,7 +148,7 @@ fn two_checks_of_one_project_beside_another_project_end() {
         "setups-checks",
         CHECKS,
         ["tracked.log", "tracked.log"],
-        [4, 2],
+        [2, 1],
     );
 }
 
@@ -164,25 +164,25 @@ fn two_projects_that_worked_and_break_end() {
     let edited = config() + "\n// edited\n";
     s.edit("vitest.config.mjs", &edited);
     let started = s.watched(before, 9);
-    assert!(started.iter().all(|n| (1..=2).contains(n)), "{started:?}");
+    assert!(started.iter().all(|n| *n == 1), "{started:?}");
     s.mode("works");
     s.edit("other.mjs", "export default 2;");
     s.all_current();
     s.e.shutdown().unwrap();
 }
 
-/// It may be the edit that repairs the setup.
+/// The configuration is an input of both setups, and the service is back.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn an_edit_during_the_first_start_of_two_gets_its_start() {
+fn a_repair_during_the_first_start_of_two_starts_both() {
     let logs = ["tracked.log", "tracked.log"];
     let mut s = Setups::new("setups-edit", ORDINARY, logs, "broken");
     until_in(40, || {
         s.step();
         s.starts() != [0, 0]
     });
-    s.edit("other.mjs", "export default 1;");
     s.mode("works");
+    s.edit("vitest.config.mjs", &(config() + "\n// repaired\n"));
     s.all_current();
     s.e.shutdown().unwrap();
 }

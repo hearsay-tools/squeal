@@ -146,7 +146,7 @@ impl Entry {
         self.tried.clear();
     }
 
-    fn forgive(&mut self) {
+    pub(super) fn forgive(&mut self) {
         self.retry = Retry::Ordinary;
         (self.refused, self.spared, self.counted) = (0, 0, None);
     }
