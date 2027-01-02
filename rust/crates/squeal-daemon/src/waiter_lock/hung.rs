@@ -26,6 +26,26 @@ pub(crate) fn unheard(scratch: &Scratch, seen: u64, now: i64) -> io::Result<i64>
     Ok(now)
 }
 
+/// What a consumer hears once, each with a mark of its own.
+#[derive(Clone, Copy)]
+pub enum Told {
+    Hung,
+    Other,
+    Full,
+    Differs,
+}
+
+/// The call that took this on could not print it, so a later one says it.
+pub fn untell(scratch: &Scratch, key: &Key, what: Told) -> io::Result<()> {
+    let name = match what {
+        Told::Hung => HUNG,
+        Told::Other => OTHER,
+        Told::Full => FULL,
+        Told::Differs => DIFFERS,
+    };
+    fs::remove_file(Slot::new(scratch, key).mark(name)?)
+}
+
 /// Whether this call is the one that tells its consumer that `daemon`, by its
 /// pid and start, hangs. Calls that run at once say it once.
 pub fn tell_hung(scratch: &Scratch, key: &Key, daemon: (u32, i64)) -> io::Result<bool> {

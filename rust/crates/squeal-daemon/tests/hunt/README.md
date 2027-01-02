@@ -34,6 +34,12 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   and its batches share a runner process (032-1407). It adds the step `batches`, and the counts say how many
   processes ran such tests and how many of them ran more than one batch. Use it for a change to what runs
   the files of a named check.
+- `first`: `true` makes a list of more than five files a long one, so an edit lists, keys and runs its nearest tests
+  first (032-560). It adds nine tests of one source and the step `burst`: edits of the source and of these
+  tests one after the other, before the rest is listed (032-1356). The counts say how many first parts there
+  were, and how many tests came back into one after a part without them. It also adds a test that writes
+  two files declared in `runtimeFiles` while it runs, and the step `writes`: an edit of what it reads, after which
+  it has to have an answer. Without it no list here is long enough, and the hunt tests nothing of this.
 - `lists`: `true` has the engines share import lists and remember those that they made (032-1082, 032-1413), and
   rest before they are asked to end. **Without it no hunt says anything of such a list.** Use it, with `shadow`,
   for a change to what a worktree takes over, or to what a new daemon believes. It compares nothing while an engine
@@ -47,6 +53,8 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   and folders that come and go where no test lists. Then the hunt compares what the watch's news alone led
   to, before it asks for a look at everything (032-1401). The count `git status beside a writer` says how
   often git was asked for its files there.
+- `disturb`: `true` has a program write each millisecond, for about half a second, in the folder that one
+  test lists, after each step that changes files. The names and the verdicts stay the same (032-1385, 032-1394).
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
@@ -62,7 +70,7 @@ recursive listing), `walk-tree` (what is in these folders changes, or goes and c
 name that an import takes before its present one), `commit`, `checkout`, `new-file`, `new-source` (a
 file that is no test, also one that an import takes before its present one), `deleted-file`, `config`,
 `lockfile`, `batches` (only with `groups`: all files of a check change, and some of them, or the config, again
-when its first runs have begun), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
+when its first runs have begun), `burst` and `writes` (only with `first`), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
 another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.

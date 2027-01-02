@@ -20,6 +20,7 @@ use std::{
     collections::HashMap,
     io,
     sync::{Arc, mpsc::SyncSender},
+    time::{Duration, Instant},
 };
 
 type Reply = SyncSender<io::Result<Response>>;
@@ -66,7 +67,13 @@ pub(super) struct Active {
     asks: Vec<TestFileRef>,
     // All have a result, some at the key of another worktree's walk.
     confirms: bool,
+    /// When to look again at a test that waits for a folder (032-1394). No
+    /// publication tells that it only rests.
+    look_at: Option<Instant>,
 }
+
+/// The pause between two such looks.
+const FOLDERS: Duration = Duration::from_millis(250);
 
 /// What the published inventory says about a selection.
 enum Check {
@@ -177,6 +184,7 @@ impl Active {
             }
             self.dirty = true;
         }
+        self.dirty |= (self.look_at).is_some_and(|at| Instant::now() >= at);
         if !self.dirty
             || !c.ready
             || c.quiet
@@ -194,6 +202,7 @@ impl Active {
         let forced = self.forced();
         let mut before = std::mem::take(&mut self.selected);
         let (mut owed, mut unproved, mut unknown) = (false, false, false);
+        self.look_at = None;
         for row in &rows {
             if self.fast && !row.owner.is_some_and(|g| g.name == "tests") {
                 continue;
@@ -211,7 +220,14 @@ impl Active {
                 input.run = input.run.filter(|run| current(f) && Some(run) == ran);
             }
             let answered = self.warmup.is_none() && told(f, &input);
-            if input.unknown || answered || (f.rests && (!input.strict || input.again)) {
+            if f.awaits_folder.is_some() {
+                self.look_at = Some(Instant::now() + FOLDERS);
+            }
+            let rests = input.unknown || (f.rests && (!input.strict || input.again));
+            if !answered && rests && f.awaits_folder.is_some() {
+                // It has a key and a run once nobody writes there (032-1394).
+                owed = true;
+            } else if answered || rests {
                 unknown = true;
             } else if !current(f) || (input.strict && input.run.as_ref() != ran) {
                 if !input.asked {
@@ -223,6 +239,7 @@ impl Active {
                     owed = true;
                 } else if f.looks_again
                     || matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))
+                    || f.awaits_folder.is_some()
                 {
                     owed = true;
                 } else {
@@ -383,6 +400,7 @@ impl Tracker {
             dirty: true,
             asks: vec![],
             confirms: false,
+            look_at: None,
         };
         for row in view.file_details().take_while(|_| !c.awaiting_install) {
             if fast && !row.owner.is_some_and(|g| g.name == "tests") {
@@ -390,7 +408,7 @@ impl Tracker {
             }
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
-            let unknown = f.rests && !force;
+            let unknown = f.rests && !force && f.awaits_folder.is_none();
             let requested = force || !(unknown || current(&f));
             if let Some(full) = covering {
                 // A forced child needs a still-outstanding *forced* dispatch,

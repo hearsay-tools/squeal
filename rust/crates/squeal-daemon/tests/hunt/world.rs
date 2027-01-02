@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::{beside, groups, lists, machine};
+use super::{beside, disturb, first, groups, lists, machine, writes};
 use std::{
     collections::BTreeMap,
     fs,
@@ -51,13 +51,18 @@ pub fn create(root: &Path) {
         ".build/\nwalk/cache/\n"
     };
     put(root, "walk/a/file", "x");
-    put(root, ".gitignore", &format!("node_modules\n{built}"));
+    let busy = if disturb::asked() {
+        "/.hunt-busy\n"
+    } else {
+        ""
+    };
+    put(root, ".gitignore", &format!("node_modules\n{busy}{built}"));
     put(
         root,
         "squeal.config.json",
         &format!(
             r#"{{{}"baseline":{{"onStart":"lookup-then-run-missing"}},"lint":{{"enabled":false}},"coverage":{{"enabled":false}}}}"#,
-            groups::checks()
+            groups::checks() + &writes::declared()
         ),
     );
     put(root, "vitest.config.mjs", &config(2));
@@ -99,6 +104,10 @@ pub fn create(root: &Path) {
     if beside::asked() {
         beside::create(root);
     }
+    if first::asked() {
+        first::create(root);
+        writes::create(root);
+    }
     ignored(root);
 }
 
@@ -108,6 +117,12 @@ pub fn ignored(root: &Path) {
     put(root, &format!("{LISTED}/e0"), "2");
     if beside::asked() {
         beside::ignored(root);
+    }
+    if first::asked() {
+        writes::ignored(root);
+    }
+    if disturb::asked() {
+        disturb::files(root);
     }
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");

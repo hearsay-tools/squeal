@@ -96,6 +96,15 @@ socket with zero links is an owner's just-removed endpoint and counts as gone.
 A replacement needs the full check. Type, owner, mode and a second link stay
 fatal.
 
+## HEAD while Git replaces it (032-1440)
+
+Git renames `HEAD.lock` over `HEAD`. A look at that moment can find the old inode
+with no link. `text()` then looks at the name again: three quick looks, then one
+after each 1 ms, 50 in all. Ten quick looks were not enough, once in three test
+runs: the old inode keeps its name without a link until the rename goes on. Every
+rule judges the one look that has a link. Two links, a symbolic link, another
+owner or a wrong mode stay fatal, and so does a file that is gone.
+
 ## What took long (032-714)
 
 `slow.rs` writes a line for each part of a daemon's start, each write and each

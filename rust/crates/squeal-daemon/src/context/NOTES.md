@@ -327,5 +327,6 @@ Right after a start the engine has results by import lists that its runner has n
 confirmed. Only a live proof knows their number (`Evidence::unconfirmed`). `project`
 puts it into the live header as `unconfirmedImports`, the counts line then says that a
 failure may still come, and `confirm` leaves it out of its comparison with the seed.
-`Evidence::open` names the files: a test command is not denied for one of those. No
-guard compares the two fields, since a list that gets confirmed changes no result.
+`Evidence::open` names the files: a test command is not denied for one of those. The
+guards compare both fields (`Evidence::same`): a list that opens again, or gets
+confirmed, makes the cut another one, and the proof is taken again.

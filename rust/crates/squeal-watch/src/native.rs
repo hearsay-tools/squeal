@@ -188,6 +188,21 @@ impl Watch {
         names.into_iter().try_for_each(|p| self.feed.spec.expect(p))
     }
 
+    /// The same for what git ignores or no longer ignores (032-1394). The live watch goes
+    /// on telling, by these rules from its next event on. What is there and is left out no
+    /// longer counts as one that came just now: git may name nothing in it yet. After an
+    /// error only another subscription will do.
+    pub fn exclude(&mut self, path: &Path, excluded: bool) -> io::Result<()> {
+        self.feed.spec.exclude(path, excluded)?;
+        if !excluded && self.root.join(path).symlink_metadata().is_ok() {
+            if let Some(native) = &mut self.native {
+                native.came(path, &mut self.feed)?;
+            }
+            self.feed.hint(self.feed.now, path);
+        }
+        Ok(())
+    }
+
     /// Register the replacement first. On error the old subscription is still live.
     pub fn update(&mut self, spec: WatchSpec) -> io::Result<()> {
         let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;

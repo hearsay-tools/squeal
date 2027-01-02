@@ -1,6 +1,6 @@
 use super::{Repo, Request, call, seed};
 use squeal_json::{Value, object, parse, to_string};
-use std::fs;
+use std::{fs, io::Write, process::Stdio};
 
 impl Repo {
     pub(super) fn hook_output(
@@ -15,6 +15,20 @@ impl Repo {
         child.wait_with_output().unwrap()
     }
 
+    /// As the registration after an install: a write to its output fails.
+    pub(super) fn hook_unheard(
+        &self,
+        h: &str,
+        session: &str,
+        name: &str,
+        event: &str,
+        env: &[(&str, &str)],
+    ) {
+        let closed = fs::File::open("/dev/null").unwrap();
+        let mut child = self.hook_to(closed.into(), [h, session, name, event], env);
+        assert!(child.wait().unwrap().success(), "{h}/{session}/{name}");
+    }
+
     pub(super) fn hook_child(
         &self,
         h: &str,
@@ -23,7 +37,15 @@ impl Repo {
         event: &str,
         env: &[(&str, &str)],
     ) -> std::process::Child {
-        use std::{io::Write, process::Stdio};
+        self.hook_to(Stdio::piped(), [h, session, name, event], env)
+    }
+
+    fn hook_to(
+        &self,
+        out: Stdio,
+        [h, session, name, event]: [&str; 4],
+        env: &[(&str, &str)],
+    ) -> std::process::Child {
         let payload = if h == "antigravity" {
             squeal_json::object! {
                 "cwd" => ".",
@@ -49,7 +71,7 @@ impl Repo {
             .env("SQUEAL_HOOK_DEBUG", "1")
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(out)
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -137,11 +159,11 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
         ("PLUGIN_DATA", "/other"),
         ("NODE_COMPILE_CACHE", "/cache"),
     ] {
-        // Each session hears once which variable it is, and no value.
-        let hook = |name, event| {
-            let env = [thread, proxy, changed];
-            repo.hook_output("codex", changed.0, name, event, &env)
-        };
+        // Each session hears once which variable it is, and no value. A start
+        // that could not print it has not told it.
+        let env = [thread, proxy, changed];
+        let hook = |name, event| repo.hook_output("codex", changed.0, name, event, &env);
+        repo.hook_unheard("codex", changed.0, "session-start", "SessionStart", &env);
         let refused = hook("session-start", "SessionStart");
         let said = String::from_utf8_lossy(&refused.stdout);
         let line = format!(

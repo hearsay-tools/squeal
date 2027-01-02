@@ -65,6 +65,38 @@ fn a_declared_input_cuts_early_only_when_imported() {
     }
 }
 
+/// 032-1443. The slow test is declared to write the file, and its bytes are not in
+/// its key. Nobody waits for work that follows from them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_that_its_own_test_is_declared_to_write_cuts_no_run() {
+    for created in [true, false] {
+        let t = Scratch::new(&format!("early-written-{created}"));
+        t.write("made", "1");
+        let rule = format!(
+            r#"{{"project":"","tests":["slow.test.mjs"],"paths":["made"],"createdByRun":{created}}}"#
+        );
+        let config = format!(r#"{{"coverage":{{"enabled":false}},"runtimeFiles":[{rule}]}}"#);
+        let mut e = busy::busy_with(&t, t.reg(), &config);
+        backlog(&t, &mut e);
+        let before = e.control().revision;
+        t.write("made", "2");
+        let mut seen = None;
+        until(|| {
+            assert!(pump(&mut e, now()).is_none(), "the run ended");
+            if seen.is_none() && e.control().revision > before {
+                seen = Some(Instant::now());
+            }
+            seen.is_some_and(|at| at.elapsed() > Duration::from_millis(500))
+        });
+        fs::remove_file(t.0.join("gate")).unwrap();
+        let run = outcome(&mut e);
+        assert_eq!(run.end, End::Completed, "createdByRun {created}");
+        assert!(passed(&run).contains(&"slow.test.mjs"), "{run:?}");
+        e.shutdown().unwrap();
+    }
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_cuts_the_background_run_before_it_lists() {

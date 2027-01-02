@@ -150,6 +150,15 @@ tell it. The next answered tool call of that consumer removes the file and
 says that a daemon answers again, so a later hang is told anew. It goes with
 the other marks. `.unheard` is described in `launch/NOTES.md`.
 
+`.other`, `.full` and `.differs` are marks of the same kind for what else a
+consumer hears once. Each is made before the line is printed, for the calls that
+run at once. If the write fails, the call removes its mark again (`untell`), so
+the next call says it. An install registers its session with such an output. A
+hook killed between the mark and the write has used it up.
+`untell` removes the mark by its name and does not look whose it is. If another
+call of the same session has marked a newer daemon while the first one still
+stood on its closed output, that mark goes too, and the sentence comes twice.
+
 ## Lifecycle (109 and offline end)
 
 - Probe outside SQL with `waiter_lock::state(&scratch, pin.key())?`.

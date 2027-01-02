@@ -10,7 +10,7 @@ use crate::{
     serving::{AGAIN, FULL, when_free},
 };
 use squeal_daemon::{
-    consumers::Look,
+    consumers::{Key, Look},
     invocation::{
         Admission, Entry, Prepared, Provider,
         native::{self, Target},
@@ -24,7 +24,7 @@ use squeal_daemon::{
         self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
-    waiter_lock,
+    waiter_lock::{self, Told},
 };
 use squeal_hooks::{
     Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
@@ -75,6 +75,8 @@ pub(super) struct Client<'a> {
     /// The name of what keeps this session out as long as the daemon has its
     /// settings, when this start is the one that says so.
     pub differs: Option<String>,
+    /// What this call says as the only one, until its output is written.
+    pub told: Option<(Scratch, Key, Told)>,
     pub tried: Tried,
     /// What stood when this start began, whatever its tries met since.
     pub since: Option<Look>,
@@ -527,6 +529,17 @@ impl Client<'_> {
         Err(why)
     }
 
+    /// What this call marked as told, if it says it.
+    fn owes(&self) -> Option<Told> {
+        if self.differs.is_some() {
+            return Some(Told::Differs);
+        }
+        Some(match self.other.as_deref()? {
+            FULL => Told::Full,
+            _ => Told::Other,
+        })
+    }
+
     /// Before the first question to the daemon, or as soon as there is a store.
     fn look(&mut self, scratch: &Scratch, request: &Admission<'_>) {
         if self.since.is_none() {
@@ -740,6 +753,10 @@ impl Provider for Client<'_> {
                 "SQUEAL · Preparing the old store once; no test has been checked yet.".into()
             });
         }
+        if !answered && let Some(what) = self.owes() {
+            let layout = self.roots.borrow_mut().lookup(call.at).ok();
+            self.told = layout.and_then(|at| Some((at, plan::key(call).ok()?, what)));
+        }
         if !answered
             && !matches!(call.event, Event::Start { .. })
             && let Some(why) = self.other.take()
@@ -763,6 +780,11 @@ impl Provider for Client<'_> {
             )
         };
         Some(line.into())
+    }
+    fn unheard(&mut self) {
+        if let Some((layout, key, what)) = self.told.take() {
+            let _ = waiter_lock::untell(&layout, &key, what);
+        }
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
         if input.agent.is_some() {

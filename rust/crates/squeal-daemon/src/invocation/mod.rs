@@ -130,6 +130,10 @@ pub trait Provider {
         None
     }
 
+    /// The output of this call was not written, so its consumer has not been
+    /// told what it hears once.
+    fn unheard(&mut self) {}
+
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
     fn end_session(
         &mut self,
@@ -346,6 +350,21 @@ impl Port for Driver<'_> {
     }
 
     fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool {
+        let written = self.put(stream, bytes, bound_ms);
+        if !written {
+            self.provider.unheard();
+        }
+        written
+    }
+
+    fn verdict(&mut self, report: Report, accepted: bool) {
+        self.outcome.verdict = report.vote(self.entry, accepted);
+    }
+    // The consuming verdict closes the last retained channel synchronously.
+}
+
+impl Driver<'_> {
+    fn put(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool {
         // Pre-tool time ends before the first byte. The write has its own bound.
         if !self.entry.active(self.by) {
             return false;
@@ -368,9 +387,4 @@ impl Port for Driver<'_> {
             .min(Instant::now() + Duration::from_millis(ms.into()));
         self.streams.write(stream, bytes, end, self.entry)
     }
-
-    fn verdict(&mut self, report: Report, accepted: bool) {
-        self.outcome.verdict = report.vote(self.entry, accepted);
-    }
-    // The consuming verdict closes the last retained channel synchronously.
 }

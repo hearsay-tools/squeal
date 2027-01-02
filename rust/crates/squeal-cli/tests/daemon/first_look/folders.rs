@@ -52,8 +52,12 @@ fn a_name_that_git_ignores_and_that_came_while_stopped_leaves_no_pass_current() 
         fs::write(&hold, "").unwrap();
         let text = linked.start();
         assert_eq!(text.contains(ALL), current, "{name}: {text}");
+        // The held runner has confirmed no import list, and the daemon that waits
+        // for it may have no time to say so (032-1425).
         let text = say(&mut repo.cli(), &["status"]).1;
-        assert_eq!(text.contains(ALL), current, "{name}: {text}");
+        let open = text.contains("so a failure may still come (`");
+        let all = text.contains(ALL) || open && text.contains("; 2 test files with a result");
+        assert_eq!(all, current, "{name}: {text}");
         fs::remove_file(&hold).unwrap();
         linked.settle(exit);
     }

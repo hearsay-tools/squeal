@@ -155,6 +155,24 @@
   loss, rearm, moving reads, a link, a nested boundary or an unknown view.
   Where there was no folder, the visit must find the same. If a way moves
   during the visits, the folders on it are read and the others are not.
+  A folder that somebody writes in all the time is hidden (`restless.rs`, 032-1394):
+  its view is `unlisted`, and the checks at the end of a look want the same device
+  and inode, not the same times. So its files and the folders below prove
+  themselves, and its own names prove nothing. An event of an unknown name in it is
+  kept for the next look, never dropped.
+  The watch has a rule of its own before that (032-1385): a name in an ignored
+  folder is news only if the folder is in `WatchSpec::listed`, the exact inputs that
+  have a view. That one asks what the tests read, hiding asks what moves, so a name
+  has to pass both. A hidden folder keeps its view (`unlisted`) and stays `listed`:
+  the watch goes on telling of it. What is below it only as a part of a listed tree
+  has no view meanwhile and leaves `listed`. At the release it comes back, which
+  changes the rules of the watch, and the whole look that must follow such a change
+  finds what came before the watch told of it again.
+  What git ignores there can change with each look, and the live watch gets those
+  rules (`Synced::follow`). A folder that is there and no longer ignored counts as one
+  that came just now: git names nothing in it yet, so nobody else would tell of the
+  first file. Never a whole new watch for it: ignored folders that come and go all the
+  time would end the watch with each look.
   A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
   limit: 2,000,000 entries. The view keeps only identity, digests and the names
@@ -234,7 +252,8 @@ Except for a verified rewrite (032-1136), a path needs all three:
 
 **A name by chance (032-1424).** `temporary` says more than that. `mkdtemp` makes a
 folder that was not there, or it fails, and no later run gets the same name; nor does
-one that holds the value of a `randomUUID` of this run. So such a folder needs neither
+one that holds the value of a `randomUUID` of this run, nor a new folder with the time of
+this run in its name (below). So such a folder needs neither
 1 nor 3 for itself: it may lie where no launch looked, and it may stay. Two things have
 to be proven for that. Only of a local run that reports more than its loads.
 
@@ -256,21 +275,47 @@ as does what the recorder does not know.
 | does anything in the folder itself or below, as long as no link there leads out of it | yes |
 | `mkdir` of a folder that stands, `mkdtemp` anywhere | yes |
 | reads or copies a file, asks with `exists`, `access` or `realpath`, loads a module | yes, anywhere |
-| `stat`, `lstat`, `fstat`, `readdir`, `opendir`, `cp` of a folder that is not above it | yes |
+| `stat`, `lstat`, `fstat`, `readdir`, `opendir` of a folder that is not above it | yes |
 | any of these of a folder above it, the worktree too, by any name or through a link, before or after | no: the names, the number of links or the times show it |
 | makes, writes, moves, links or removes anything elsewhere in the worktree (`latest`, `latest.txt`) | no: that can hold the name |
+| copies a folder with `cp`, except one in the folder itself, and there none with `dereference` | no: the row does not have the names and bytes that the copy brings |
 | `glob`, `watch`, and a function of `fs` that the recorder does not know | no |
 | starts a process or a thread, whatever that does | no |
 
 What Node itself asks of `stat` for a `realpath` or a `cp` counts for nothing. With these
-a test keeps its result: `fs.rm`, `fs.cp` into the folder, `mkdirp`, `make-dir`, `rimraf`,
+a test keeps its result: `fs.rm`, `fs.cp` of a file into the folder, `mkdirp`, `make-dir`, `rimraf`,
 `fs-jetpack`, and of `fs-extra` all but `copy` and `move` into the folder, which ask for
 the `stat` of each folder above it. `del` asks for that of the worktree, and `tmp` makes
 names that nobody here can tell from fixed ones.
 
 No row tells these, as with every other input: what gets at the disk past `fs` (an addon,
 `process.binding`, `node:sqlite`), a file outside the worktree that holds the name, and
-what the runner's own process lists (`globalSetup`, `import.meta.glob`).
+what the runner's own process lists (`globalSetup`, `import.meta.glob`). For a made-up
+name or one from the time (below) that is also one that the test itself keeps in
+`node:sqlite` and takes again in the next run, or that a server hands it which `globalSetup`
+started, or that a tool outside the test keeps and hands over while the file runs: a transform
+whose text Jest has in its cache, or a Vitest plugin. By hand such a test fails from the second
+run on. The TypeScript engine has the same limit.
+
+*A name from the time.* `out/run-${process.pid}-${Date.now()}`, made with `mkdir`, is such a
+name too: no run that begins later has that millisecond. The recorder takes the 13 digits
+at the start or the end of any longer number in the name, and they have to lie between the
+start of the test file and now. An older time can come from who ran before it in the process
+and keeps it for a later run, and nothing that the file does tells of that: Jest's
+`globalSetup`, a test environment, or another file. Jest's runtime tells the recorder when
+each file starts (`squeal.testFileStarted`). For Vitest and `node:test` it is the last call
+that the process made before its first one for the file. There a module can take a time for
+all files of a worker (`isolate: false`) after any of them started, so once a process or a
+thread has worked for another file, no name from the time counts.
+A whole second is none either: a time rounded to a second, a minute or a day comes again. So
+one name in a thousand costs a run more.
+Another process can have such a name in the same second, so it counts only for a folder that
+the test's own `mkdir` is proven to have made (`made`), for the topmost one that it made. The
+rest of the rule is as above, one run for an edit. Refused as before, since the next run can
+have the same name or nothing tells that the folder is new: a name with the process number
+alone, a worker's number, seconds, a date, `Math.random` or `Date.now().toString(36)`, a
+file with such a name, `mkdir` with a mode and without `recursive`, and a folder in one that
+the run made as well. That last one costs the first run only.
 
 *A limit from before this row: a test that only writes.* All of this is asked for a name
 that the run reads or looks for. If a test makes and writes its folder, and asks for
@@ -394,16 +439,17 @@ Nothing is learned for these:
 - A name that was loaded (`modules`), or any name of node:test and pytest,
   which report only what they have loaded. It was there, so the run made it.
 - A name that no later run asks for (`temporary` in the report): it is, or is
-  below, what `mkdtemp` made, or it holds a value that this very process got from
-  `crypto.randomUUID`, or its first 8 characters or more. The recorder sees the
-  call. So a fixed name that only looks random is an input, and so is one from
+  below, what `mkdtemp` made, or a new folder with the time in its name (032-1424), or
+  it holds a value that this very process got from `crypto.randomUUID`, or its first 8
+  characters or more. The recorder sees the call. So a fixed name that only looks random is an input, and so is one from
   a mock, or one that a run kept in a file for the next. Nobody else can have
   such a name, so it is the run's own even in a folder that stood. The folder
   above it is an input if nothing has it now either: of `a/b/<uuid>/f` with no
   `a` that is `a/b`.
 
-A name made unique in another way (the time, a pid, `Math.random`, a counter) is
-learned. It costs one input for each new folder and run, never a refused run.
+A name made unique in another way (the time of a file or of a name that is only asked for,
+a pid, `Math.random`, a counter) is learned. It costs one input for each new folder and
+run, never a refused run.
 They do not pile up (`keying/forget.rs`): when a test file holds more than 256
 names that nothing has, that runs of this worktree asked for and that its last
 run did not, those go, here and in the store. A result of before may need one of
@@ -607,8 +653,8 @@ at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 - **A run that leaves its scratch behind, but for a name by chance. The stable saves it.**
   The next run
   would find what this one left, so its result says nothing about the next
-  one. Example: a test expects no `marker`, then writes it. A name from the time or the
-  process number is refused too: one run cannot tell it from a fixed one. The user is told
+  one. Example: a test expects no `marker`, then writes it. A name from the
+  process number or a counter is refused too: one run cannot tell it from a fixed one. The user is told
   "3 runs in a row left files behind that they had made (...)". With a fixed
   name the next run usually settles it: the file then stood before the run.
 - A temporary file in a directory the test lists. The listing moves and

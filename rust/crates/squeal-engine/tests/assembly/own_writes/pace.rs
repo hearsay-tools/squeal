@@ -58,11 +58,16 @@ fn hours(batch: &ResultBatch) -> bool {
     summary(batch).contains("next try in ")
 }
 
-/// Runs that are refused until the next one waits for hours.
-fn slow(e: &mut WorktreeEngine, now: &mut u64) {
+/// Runs that are refused until the next one waits for hours. If the test writes in a
+/// folder that it `lists`, one tells soon that nobody else does (032-1394).
+fn slow(e: &mut WorktreeEngine, now: &mut u64, lists: bool) {
     for rested in [false, false, false, true] {
         let (batch, waited) = next(e, now);
-        let wait = if rested { 30..40 } else { 0..1 };
+        let wait = match rested {
+            true if lists => 1..4,
+            true => 30..40,
+            false => 0..1,
+        };
         assert!(wait.contains(&waited), "{waited}");
         assert_eq!(hours(&batch), rested);
     }
@@ -74,7 +79,7 @@ fn own_writes_alone_go_on_to_the_hours() {
     for write in [BACK, CHILD, LIST] {
         let (_t, mut e) = begin("hours", &format!("{SHOT}{write}"));
         let mut now = 0;
-        slow(&mut e, &mut now);
+        slow(&mut e, &mut now, write == LIST);
         for hour in [1, 2] {
             let (batch, waited) = next(&mut e, &mut now);
             assert!(hours(&batch) && waited / 3_600 == hour, "{waited}");
@@ -106,7 +111,7 @@ fn another_move_has_the_short_row() {
             _ => t.write(name, &n.to_string()),
         };
         let mut now = 0;
-        slow(&mut e, &mut now);
+        slow(&mut e, &mut now, write == LIST);
         // During the rest.
         change(2);
         e.reconcile();
@@ -114,7 +119,7 @@ fn another_move_has_the_short_row() {
             assert!(pump(&mut e, now).is_none());
             e.status().files[0].phase != Some(Phase::Unknown)
         });
-        slow(&mut e, &mut now);
+        slow(&mut e, &mut now, write == LIST);
         if write == FIXED {
             // Beside a run nobody can tell it from the test's own write.
             e.shutdown().unwrap();
@@ -152,7 +157,7 @@ fn a_restart_ends_the_pause() {
     for changed in [false, true] {
         let body = format!("{SHOT}{FIXED}read('out/config','old');");
         let (t, mut e) = begin("restart", &body);
-        slow(&mut e, &mut 0);
+        slow(&mut e, &mut 0, false);
         let owed = e.handover().queued.into_iter().map(|(file, _)| file);
         let owed: Vec<_> = owed.collect();
         assert_eq!(owed.len(), 1);

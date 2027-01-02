@@ -15,22 +15,11 @@ pub struct WatchSpec {
     pub hard_links: BTreeMap<PathBuf, u64>,
 }
 
-/// Intern each retained policy name once per subscription. The same id can
-/// represent an exclusion, an exact override, and an inode watch.
-#[derive(Default)]
+/// Each retained policy name once per subscription. It can be an exclusion, an exact
+/// override, and an inode watch at once.
+#[derive(Default, PartialEq)]
 pub(super) struct Rules {
-    names: BTreeMap<PathBuf, u32>,
-    flags: Vec<Flags>,
-}
-/// The same names with the same flags. The ids differ by the order in which the
-/// names came.
-impl PartialEq for Rules {
-    fn eq(&self, other: &Self) -> bool {
-        let flags = |rules: &Self, id: &u32| rules.flags[*id as usize];
-        self.names.len() == other.names.len()
-            && (self.names.iter().zip(&other.names))
-                .all(|((a, i), (b, j))| a == b && flags(self, i) == flags(other, j))
-    }
+    names: BTreeMap<PathBuf, Flags>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -65,10 +54,9 @@ impl Rules {
     pub fn more(&self, next: &Self) -> Option<Vec<PathBuf>> {
         let mut old = self.names.iter().peekable();
         let mut more = vec![];
-        for (path, id) in &next.names {
-            let now = next.flags[*id as usize];
+        for (path, now) in &next.names {
             let before = old.next_if(|(name, _)| *name == path);
-            let before = before.map_or(Flags::default(), |(_, id)| self.flags[*id as usize]);
+            let before = before.map_or(Flags::default(), |(_, flags)| *flags);
             let gone = before.extra && !now.extra || before.has_extra && !now.has_extra;
             if gone || before.excluded != now.excluded || before.inode != now.inode {
                 return None;
@@ -97,6 +85,16 @@ impl Rules {
         Ok(())
     }
 
+    /// One exclusion more or less. A name that has no rule is not kept.
+    pub fn exclude(&mut self, path: &Path, excluded: bool) -> io::Result<()> {
+        let flags = self.entry(path.to_owned())?;
+        flags.excluded = excluded;
+        if *flags == Flags::default() {
+            self.names.remove(path);
+        }
+        Ok(())
+    }
+
     fn entry(&mut self, path: PathBuf) -> io::Result<&mut Flags> {
         if !relative(&path) {
             return Err(io::Error::other(format!(
@@ -104,16 +102,11 @@ impl Rules {
                 path.display()
             )));
         }
-        let next = u32::try_from(self.flags.len()).map_err(io::Error::other)?;
-        let id = self.names.entry(path).or_insert_with(|| {
-            self.flags.push(Flags::default());
-            next
-        });
-        Ok(&mut self.flags[*id as usize])
+        Ok(self.names.entry(path).or_default())
     }
 
     fn get(&self, path: &Path) -> Option<&Flags> {
-        self.names.get(path).map(|id| &self.flags[*id as usize])
+        self.names.get(path)
     }
 
     pub fn includes(&self, path: &Path) -> bool {
@@ -140,9 +133,7 @@ impl Rules {
         let modules = dir.iter().any(|name| name == "node_modules");
         self.names
             .iter()
-            .filter(move |(path, id)| {
-                modules && self.flags[**id as usize].extra && path.starts_with(dir)
-            })
+            .filter(move |(path, flags)| modules && flags.extra && path.starts_with(dir))
             .map(|(path, _)| path.as_path())
     }
 
@@ -156,8 +147,8 @@ impl Rules {
     }
 
     pub fn links(&self) -> impl Iterator<Item = (&Path, u64)> {
-        self.names.iter().filter_map(|(path, id)| {
-            let inode = self.flags[*id as usize].inode?;
+        self.names.iter().filter_map(|(path, flags)| {
+            let inode = flags.inode?;
             self.includes(path).then_some((path.as_path(), inode))
         })
     }
@@ -180,4 +171,12 @@ fn a_name_that_comes_later_makes_the_same_rules_as_one_from_the_start() {
     assert!(later.extra_below(Path::new("a")) && later.extra(Path::new("a/deep/none")));
     assert!(later != rules(&["a/deep", "z/one"]));
     assert!(later.expect(Path::new("../out")).is_err());
+    // An exclusion that comes and goes leaves nothing.
+    for name in ["a/deep", "a/deep/none", "other"].map(Path::new) {
+        let mut rules = rules(&["a/deep/none", "z/one"]);
+        rules.exclude(name, true).unwrap();
+        assert!(rules != later && rules.excludes(name));
+        rules.exclude(name, false).unwrap();
+        assert!(rules == later);
+    }
 }

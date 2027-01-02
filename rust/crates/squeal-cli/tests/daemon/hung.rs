@@ -119,6 +119,10 @@ fn a_stopped_daemon_is_told_once_per_session_and_so_is_its_return() {
     assert_eq!(repo.batch("a"), "");
     // An event that cannot say it does not use it up.
     assert_eq!(repo.says("b", "stop", "Stop"), "");
+    // Nor do a call and a start whose output nobody reads.
+    let unheard = |s, name, event| repo.hook_unheard("claude-code", s, name, event, &[]);
+    unheard("b", "post-tool-use", "PostToolUse");
+    unheard("new", "session-start", "SessionStart");
     assert!(repo.batch("b").contains(&line));
     let new = repo.says("new", "session-start", "SessionStart");
     assert!(new.contains(&line) && !new.contains("not running"), "{new}");

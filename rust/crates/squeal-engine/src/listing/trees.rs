@@ -5,6 +5,7 @@ use super::{
     Listing, Pass,
     again::{Nested, Way},
     inspect::{Entry, Root, Walk},
+    restless::{Found, Restless},
     scratch::Stamp as Times,
     settled::settled,
     split::Threads,
@@ -69,6 +70,8 @@ pub(super) struct Observed {
     pub whole_top: bool,
     /// None of `moved` had been observed before.
     pub first: bool,
+    /// Folders that moved by themselves, and hidden ones (032-1394).
+    pub found: Vec<Found>,
 }
 
 impl Observed {
@@ -87,14 +90,25 @@ struct Looks<'a> {
     views: Views,
     /// Those that the pass before had too, read on several threads.
     ahead: HashMap<Directory, Read>,
+    restless: &'a Restless,
+    /// Now, if a folder that stands still may be listed again.
+    frees: Option<u64>,
+    found: Vec<Found>,
 }
 
 impl Looks<'_> {
     fn look(&mut self, ledger: &Ledger, dir: Directory) -> io::Result<()> {
         if !self.views.contains_key(&dir) {
-            let read = match self.ahead.remove(&dir) {
-                Some(found) => found,
-                None => look(self.root, bare(ledger, dir)?)?.0,
+            let read = if self.restless.hides(dir) {
+                let name = bare(ledger, dir)?;
+                let (read, found) = self.restless.shown(self.root, name, dir, self.frees)?;
+                self.found.push(found);
+                read
+            } else {
+                match self.ahead.remove(&dir) {
+                    Some(found) => found,
+                    None => look(self.root, bare(ledger, dir)?)?.0,
+                }
             };
             self.views.insert(dir, Some(read));
         }
@@ -283,12 +297,16 @@ impl Listing {
         ledger: &mut Ledger,
         revision: &Staged,
         pinned: Option<&Walk>,
+        now: u64,
     ) -> io::Result<Observed> {
         let affected = Affected::by(ledger, revision)?;
         let mut looks = Looks {
             root,
             views: Views::new(),
             ahead: HashMap::new(),
+            restless: &self.restless,
+            frees: self.frees.then_some(now),
+            found: vec![],
         };
         // The ordinary file walk already inspected these parents.
         let at = self.views_at.min(revision.created_at());
@@ -304,6 +322,7 @@ impl Listing {
             .views
             .keys()
             .copied()
+            .filter(|dir| !self.restless.hides(*dir))
             .partition(|dir| keep(dir).is_some());
         let mut keep = |kept: Vec<Directory>| {
             let views = kept.into_iter().map(|dir| (dir, self.views[&dir].clone()));
@@ -323,6 +342,7 @@ impl Listing {
             read.retain(|dir| !looks.views.contains_key(dir));
         }
         looks.look_ahead(threads, ledger, &read);
+        let written = Affected::around(ledger, revision)?;
         let mut moved = BTreeSet::new();
         let mut first = true;
         let mut roots = BTreeMap::new();
@@ -344,6 +364,13 @@ impl Listing {
             if *old != looks.views[&dir] || affected.contains(dir) {
                 moved.insert(dir);
                 first &= old.is_none();
+                // The names of the worktree itself have a rule of their own, and a
+                // file that an edit replaces moves its folder too.
+                let listed = old.as_ref().is_some_and(Read::listed) && dir.is_some();
+                if listed && !self.restless.hides(dir) && !written.contains(dir) {
+                    let read = looks.views[&dir].clone().unwrap();
+                    looks.found.push(Found::new(dir, read));
+                }
             }
         }
         // A scratch directory that went away leaves with its tree. A new one
@@ -363,6 +390,7 @@ impl Listing {
             trees,
             moved,
             first,
+            found: looks.found,
         })
     }
 

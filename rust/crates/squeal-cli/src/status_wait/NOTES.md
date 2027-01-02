@@ -286,6 +286,14 @@ daemon that listens.
   ordinary looks between them buy no other. A new failure's second run is
   told soon too. A daemon that says ready while no look can prove anything,
   as while a failed runner starts again, costs no more than that.
+- The dormant wake (032-1439): the daemon can note that its remote sleeps
+  after the wait has looked for that, also after the short first probe. The
+  next refresh has the whole wait, and the daemon lists nothing until it is
+  woken. So `Live::waking` reads the stored note beside that one call and
+  wakes the remote once. Not by more refreshes: each starts the listing over.
+  The wake keeps its whole deadline, or a slow daemon could drop it. The answer
+  does not wait for the daemon's word for it. Without that word, and with a
+  remote that the store still calls dormant, one more refresh proves the answer.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
@@ -492,3 +500,12 @@ daemon that listens.
   keys and does not update cache usage. Setup without installed Vitest/Jest
   dependencies reports a skip, not a validation verdict. `--no-warmup` never
   enters this code.
+
+**A folder in which somebody writes** (032-1394). A test that lists it rests or has no
+key until it stands still, so it is neither queued nor running. Its row then names the
+folder, `awaitsFolder`. It is `Phase::Folder`, and the wait goes on to its deadline. The
+files that do so when the wait begins are asked about too (`behind_folders`), or nobody
+would move them up later. While the folder is not hidden such a file has a key, so the wait
+asks for one run of it, as for any other that rests. `run` has the same rule in `selection/follow.rs`, `run --all` in
+the daemon's checkpoint. Only `run --wait` without a number gives up, after half a minute in which
+nothing else was left to wait for.
