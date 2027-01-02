@@ -18,21 +18,33 @@ use selection::File;
 use squeal_store::{Snapshot, StoreError};
 use std::io;
 
-/// So long a wait lets these comparisons take, all together. With a tree that needs
-/// more, it answers as before this question was there.
-const MOST_TIME: Duration = Duration::from_millis(500);
+/// So long the first comparisons of a wait take, all together. Then it answers as
+/// before this question was there, until the next of these.
+const ROUND: Duration = Duration::from_millis(500);
+
+/// Those who wait share a comparison, and one that had begun when this one asks is for
+/// others. So its own is the second, and an answer can take two.
+const SHARED: u32 = 2;
+
+/// The pause after a round, in rounds: the daemon starts no run while it compares,
+/// and the others have to go on.
+const PAUSE: u32 = 3;
 
 /// So long a look waits for the list that an edit began. A longer one is left to the
 /// next look.
 pub(super) const MOST_LISTING: Duration = Duration::from_secs(2);
 
-/// Between two looks at a daemon that lists the files anew.
+/// Between two looks at a daemon that lists the files anew. No comparison takes less.
 pub(super) const AGAIN: Duration = Duration::from_millis(10);
 
 /// The question of one wait. It compares the whole tree, so it ends a wait and is
 /// no part of each look.
 pub(super) struct Ask {
     left: Duration,
+    /// How long one round is. One comparison of a large tree can need more than the first.
+    round: Duration,
+    /// When the next begins, once nothing is left of this one.
+    next: Instant,
     /// The rows that the daemon did not confirm, and the revision at which they were
     /// read. It is not asked again about them.
     denied: (i64, Vec<String>),
@@ -41,7 +53,9 @@ pub(super) struct Ask {
 impl Ask {
     pub fn new() -> Self {
         Self {
-            left: MOST_TIME,
+            left: ROUND,
+            round: ROUND,
+            next: Instant::now(),
             denied: (0, vec![]),
         }
     }
@@ -57,10 +71,16 @@ impl Ask {
         mut ask: impl FnMut(Instant) -> io::Result<Value>,
     ) -> Option<Value> {
         let rows = (n(&look.status["revision"]), look.selected.rows.clone());
-        if self.left.is_zero() || !look.agrees() || rows == self.denied {
+        if !look.agrees() || rows == self.denied {
             return None;
         }
         let now = Instant::now();
+        if self.left.is_zero() {
+            if now < self.next {
+                return None;
+            }
+            self.left = self.round;
+        }
         let half = now + by.saturating_duration_since(now) / 2;
         let end = half.min(now + MOST_LISTING);
         let now = loop {
@@ -70,8 +90,16 @@ impl Ask {
                 return None;
             }
             let began = Instant::now();
-            let now = ask(half.min(began + self.left));
-            self.left = self.left.saturating_sub(began.elapsed());
+            let whole = self.left == self.round && began + self.round * SHARED <= half;
+            let now = ask(half.min(began + self.left * SHARED));
+            self.left = self.left.saturating_sub(began.elapsed() / SHARED);
+            if self.left < AGAIN {
+                self.left = Duration::ZERO;
+                self.next = Instant::now() + self.round * PAUSE;
+                if whole && now.is_err() {
+                    self.round *= 2;
+                }
+            }
             match now {
                 Ok(now) => break now,
                 // It saw another edit, or another reader's comparison goes on.

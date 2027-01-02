@@ -28,6 +28,8 @@ mod remote_fixture;
 mod remote_retirement;
 #[path = "settlement.rs"]
 mod settlement;
+#[path = "shared_look.rs"]
+mod shared_look;
 use fixture::*;
 use squeal_engine::assembly::Write;
 use std::{
