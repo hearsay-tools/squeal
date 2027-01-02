@@ -39,12 +39,12 @@ It runs on GitHub's machines, at most seven jobs at a time, never on the develop
 | `beside`: a wait for one test while 200 others run | 220 | 3 |
 | `writer`: a program writes 8 times a second in an ignored folder that a test lists | 1,600 | 3 |
 | `writes`: tests that write files into the repository | 200 | 3 |
-| `used`: a long-used store of Squeal's own repository | 2,950 | 1, so each of its cells says "one run" |
+| `used`: a long-used store of Squeal's own repository | 2,950 | 1, so each of its cells says "one run"; `--lanes used --pairs 3` gives three, in about 2.5 hours |
 | `docker-jest`, `docker-node-test`, `docker-pytest`: the tests in a container | 100 | 3 |
 
 Squeal is written for Vitest 4.1 and 5, in stable and in the betas. `--lanes vitest-3` tries 3.2.
 
-**The long-used store** takes the CI results of one commit, and `plant.py` then adds the names that test files have read and loaded, as many as were counted in a used store (1 January 2027):
+**The long-used store** begins empty: Squeal lists the test files first, and the CI results of the same commit are imported after that. Before a first start an import can fit no result to the worktree, and none ever counts (032-1427). GitHub keeps the results of two commits only, so a run takes the newest (`results.sh`) and the table names it. `--results <commit>` asks for one that is still kept. Then `plant.py` adds the names that test files have read and loaded, as many as were counted in a used store (1 January 2027):
 
 | Row of `meta` in `store.sqlite` | Names |
 | --- | ---: |
@@ -54,12 +54,16 @@ Squeal is written for Vitest 4.1 and 5, in stable and in the betas. `--lanes vit
 
 Stable and the beta get the same names in the same form. The numbers are real. Which test holds which name is made up, and every name exists in the tree, while a used store also has names that are gone. A row that holds more names already stays as it is: after this import `observedModules.isolated` has 785,000.
 
+No imported result counts in this lane, before and after this change: CI runs the tests on Node 22.19, the lane on the Node of `.node-version`, and the results of today's CI are of another adapter than stable's. They fill the store, and no file is passed because of them.
+
+Tables before 2 January 2027 imported first and took commit `1c4034343`. Their cells of this lane do not compare with later ones, see [the page of 1427](../../docs/specifications/032-rust-core/tasks/032-1427.md).
+
 To make such a store by hand, in a clone of this repository at the commit whose results you take:
 
 ```sh
-squeal import results.json.gz              # the results that CI stored for this very commit
 squeal start                               # wait until every test file has its key, then
 squeal stop                                # no daemon of the clone may run while the names are planted
+squeal import results.json.gz              # the results that CI stored for this very commit
 python3 bench/d17/plant.py results.json.gz .git/squeal    # says for each row: names before -> after
 ```
 
