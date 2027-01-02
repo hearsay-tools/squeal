@@ -9,15 +9,55 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   T: x86_64-unknown-linux-musl
   LINE: 11feca8f070a2c3bf547d218b6aaa466f64eb065
-  LOOK: 4a5d181baec6124eb2f9ec2255b46f149db17309
+  LOOK: bfbacff1bd018f22da28e9706deddd372f877067
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          mkdir out
+          for v in "line $LINE" "look $LOOK"; do
+            set -- $v
+            git checkout -q --force "$2"; pnpm install --frozen-lockfile
+            (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked -q --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$RUNNER_TEMP/b/$1" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            cp "$RUNNER_TEMP/b/$1/squeal-linux-x64.tar.gz" "out/$1.tar.gz"
+          done
+          sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: package, path: out, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "built-${{ env.LINE }}", path: "${{ runner.temp }}/b/line", retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "built-bfbacff1bd018f22da28e9706deddd372f877067", path: "${{ runner.temp }}/b/look", retention-days: 3 }
   measure:
+    needs: build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        order: ["stable line look", "look line stable"]
-    env: { JUNK: "0", TREES: "1", SCENE: slow, IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "" }
+        include:
+          - { scene: one, order: "stable line look" }
+          - { scene: one, order: "line look stable" }
+          - { scene: one, order: "look stable line" }
+          - { scene: one, order: "stable look line" }
+          - { scene: slow, order: "stable look" }
+          - { scene: slow, order: "look stable" }
+    env: { JUNK: "0", TREES: "1", SCENE: "${{ matrix.scene }}", IDLE: "", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", PERF: "" }
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +68,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: project/.node-version }
       - uses: actions/download-artifact@v4
-        with: { name: package, run-id: "53235272886", github-token: "${{ github.token }}" }
+        with: { name: package }
       - uses: actions/download-artifact@v4
         with: { name: package, path: before, run-id: "53057255320", github-token: "${{ github.token }}" }
       - name: Measure
@@ -51,4 +91,4 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7 }
+        with: { name: "out-${{ matrix.scene }}-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7 }
