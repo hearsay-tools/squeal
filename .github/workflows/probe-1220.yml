@@ -1,0 +1,52 @@
+name: Probe 1366 what happens on macOS
+on: {push: {branches: ['probe/mac-rewrites-1366']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  t:
+    name: ${{ matrix.what }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [a, b]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: git apply trace5.patch && git status --short
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Many times
+        working-directory: rust
+        shell: bash
+        run: |
+          set +e; set -u
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          c="-p squeal-daemon --features dev-harness --lib"
+          cargo test --locked $c --no-run
+          red=0; done=0; shown=0; end=$((SECONDS+1200))
+          for i in $(seq 12); do for t in hooks_that_keep_coming_do_not_restart a_listing_joined_after_a_failed; do [ $SECONDS -lt $end ] || break
+            done=$((done+1)); export SQ_TRACE=$RUNNER_TEMP/tr.$i.$t
+            cargo test --locked $c -- $t --ignored --test-threads=1 > "$RUNNER_TEMP/said" 2>&1 && { echo "ok $i $t"; [ $i = 1 ] && grep "SAY" $SQ_TRACE | cut -c1-420 | head -60; continue; }
+            red=$((red+1)); grep -E "FAILED|panicked" -A3 "$RUNNER_TEMP/said" | cut -c1-600 | head -8
+            shown=$((shown+1)); [ $shown -le 4 ] && { echo "TRACE $i $t"; wc -l < $SQ_TRACE; head -150 $SQ_TRACE | cut -c1-420; echo ...; tail -60 $SQ_TRACE | cut -c1-420; }
+          done; done; echo "MANY red $red of $done"

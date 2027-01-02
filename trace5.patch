@@ -1,0 +1,174 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/drive.rs b/rust/crates/squeal-engine/src/assembly/drive.rs
+index c5bd727e50..a65aaf4aea 100644
+--- a/rust/crates/squeal-engine/src/assembly/drive.rs
++++ b/rust/crates/squeal-engine/src/assembly/drive.rs
+@@ -43,7 +43,11 @@ impl WorktreeEngine {
+         }
+         let compare = self.compare_installs();
+         let kept = self.end_kept();
+-        let wake = match self.drive(at, grant, &mut event, sample) {
++        let before = std::time::Instant::now();
++        let was = self.trace_line();
++        let driven = self.drive(at, grant, &mut event, sample);
++        self.trace(&was, before.elapsed().as_millis());
++        let wake = match driven {
+             Ok(next) => next,
+             Err(e) => {
+                 let message = e.to_string();
+@@ -77,6 +81,83 @@ impl WorktreeEngine {
+             .min(kept)
+             .min(self.gate.next.max(now.saturating_add(5))))
+     }
++    fn trace_line(&self) -> String {
++        format!(
++            "{:?} active={} ended={} aside={} pending={} deferred={} restart={} git={} judge={} inval={} aff={} cov={} [{}]",
++            self.state,
++            self.flights.iter().filter(|f| f.active()).count(),
++            self.flights.iter().filter(|f| !f.active()).count(),
++            self.flights.iter().filter(|f| f.aside).count(),
++            self.pending().is_some(),
++            self.deferred.is_some(),
++            self.restart,
++            self.listing.git_looks(),
++            self.gather.looks,
++            self.invalidations.len(),
++            self.affected.len(),
++            self.flights.iter().filter(|f| f.covered).count(),
++            self.flights
++                .iter()
++                .map(|f| format!(
++                    "{}{:?}{}{}{}",
++                    f.tier.id.0,
++                    f.tier.kind,
++                    f.files.len(),
++                    if self.scheduler.in_slot(f.tier.id) {
++                        "s"
++                    } else {
++                        ""
++                    },
++                    if f.active() { "+" } else { "." }
++                ))
++                .collect::<Vec<_>>()
++                .join(",")
++        )
++    }
++    pub(super) fn say(&self, text: String) {
++        use std::io::Write;
++        let Some(path) = std::env::var_os("SQ_TRACE") else {
++            return;
++        };
++        if let Ok(mut f) = std::fs::OpenOptions::new()
++            .create(true)
++            .append(true)
++            .open(path)
++        {
++            let at = std::time::SystemTime::now()
++                .duration_since(std::time::UNIX_EPOCH)
++                .unwrap()
++                .as_millis();
++            let _ = f.write_all(format!("SAY {at} {text}\n").as_bytes());
++        }
++    }
++    fn trace(&self, was: &str, took: u128) {
++        use std::io::Write;
++        let is = self.trace_line();
++        if was == is && took < 3 {
++            return;
++        }
++        let Some(path) = std::env::var_os("SQ_TRACE") else {
++            return;
++        };
++        if let Ok(mut f) = std::fs::OpenOptions::new()
++            .create(true)
++            .append(true)
++            .open(path)
++        {
++            let at = std::time::SystemTime::now()
++                .duration_since(std::time::UNIX_EPOCH)
++                .unwrap()
++                .as_millis();
++            let tree = self.reg.env.root().file_name().unwrap().to_string_lossy();
++            let _ = writeln!(
++                f,
++                "{tree} {at} {took} look={} keyed={} {was} -> {is}",
++                self.looks.took.as_millis(),
++                self.keying.steps
++            );
++        }
++    }
+     /// The worktree's temporary folder was deleted (032-713). A test can fail
+     /// for that alone, so no reply counts from here and nothing starts. The
+     /// open runs stay open: `handover` owes them to the next engine. A folder
+@@ -161,6 +242,7 @@ impl WorktreeEngine {
+         }
+     }
+     pub(super) fn loss(&mut self, message: String) {
++        self.say(format!("LOSS {message}"));
+         self.last_loss = Some(message);
+         self.seldom = Default::default();
+         self.restart = true;
+diff --git a/rust/crates/squeal-engine/src/assembly/mod.rs b/rust/crates/squeal-engine/src/assembly/mod.rs
+index 87a8d9631b..29a59a63d1 100644
+--- a/rust/crates/squeal-engine/src/assembly/mod.rs
++++ b/rust/crates/squeal-engine/src/assembly/mod.rs
+@@ -222,7 +222,7 @@ pub enum Write<'a> {
+     Results(&'a ResultBatch),
+ }
+ 
+-#[derive(PartialEq, Eq)]
++#[derive(Debug, PartialEq, Eq)]
+ enum State {
+     Dirty,
+     Discover,
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index 5a52a71e4f..c335283289 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -597,6 +597,47 @@ impl WorktreeEngine {
+         let appeared = self.absent_input_appeared(&pass)?;
+         let force_withdrawal =
+             pass.unseen().iter().any(unproven) || appeared || self.listed_moved();
++        if !pass.moved().is_empty()
++            || !pass.revision().changes().is_empty()
++            || !pass.revision().touched().is_empty()
++            || batch.lost.is_some()
++        {
++            let name = |id: PathId| {
++                self.ledger
++                    .paths()
++                    .require(id)
++                    .map(|n| String::from_utf8_lossy(n).into_owned())
++                    .unwrap_or_default()
++            };
++            let ch: Vec<_> = pass
++                .revision()
++                .changes()
++                .iter()
++                .take(3)
++                .map(|c| {
++                    (
++                        name(c.path),
++                        c.old_hash.as_ref().map(|_| 1),
++                        c.new_hash.as_ref().map(|_| 1),
++                    )
++                })
++                .collect();
++            let to: Vec<_> = pass
++                .revision()
++                .touched()
++                .iter()
++                .take(3)
++                .map(|&c| name(c))
++                .collect();
++            let told = impact.as_ref().map(|i| {
++                i.invalidations
++                    .iter()
++                    .map(|p| p.path.clone())
++                    .take(3)
++                    .collect::<Vec<_>>()
++            });
++            self.say(format!("LOOK paths={:?} lost={} changes={}{ch:?} touched={}{to:?} moved={:?} told={told:?} force={force_withdrawal} first={}", batch.paths.iter().take(3).collect::<Vec<_>>(), batch.lost.is_some(), pass.revision().changes().len(), pass.revision().touched().len(), pass.moved().iter().take(3).collect::<Vec<_>>(), first));
++        }
+         Ok(PendingPass {
+             reached_aside: self.reaches_aside(&pass),
+             first: first && !appeared,
