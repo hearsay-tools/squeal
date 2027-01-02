@@ -17,8 +17,9 @@ fn open(t: &Scratch, name: &str) {
     fs::remove_file(t.0.join(format!("{name}.gate"))).unwrap();
 }
 /// Once it is ready, `a` is asked for by name and runs beside the edited `b`,
-/// which has the second session.
-fn fixture(t: &Scratch) -> WorktreeEngine {
+/// which has the second session. `known`: the store has the setup file as a read
+/// of `b`, as a beta before this one wrote it.
+fn fixture(t: &Scratch, known: bool) -> WorktreeEngine {
     coverage(t);
     t.write("setup.mjs", "globalThis.S = 1;");
     t.write(
@@ -35,7 +36,7 @@ export default {test:{cache:false,include:['*.test.mjs'],setupFiles:['./setup.mj
         t.write(&format!("{name}.test.mjs"), &body(name));
         fs::write(t.0.join(format!("{name}.gate")), "").unwrap();
     }
-    let mut e = WorktreeEngine::start(with_provider(t), snapshots(&["a", "b", "c"]), 0).unwrap();
+    let mut e = WorktreeEngine::start(with_provider(t), snapshots(known), 0).unwrap();
     ready(&mut e);
     for name in ["b", "c"] {
         t.write(&format!("{name}.test.mjs"), &(body(name) + "\n// edited"));
@@ -61,15 +62,19 @@ fn with_provider(t: &Scratch) -> Registration {
     reg
 }
 /// As `prepared`: these first reads are not what the test is about.
-fn snapshots(names: &[&str]) -> Seed {
-    let observed = names.iter().map(|name| {
+fn snapshots(known: bool) -> Seed {
+    let observed = ["a", "b", "c"].map(|name| {
+        let snapshot = format!("__snapshots__/{name}.test.mjs.snap");
+        let setup = (known && name == "b").then(|| Value::from("setup.mjs"));
+        let modules = setup.iter().cloned().collect();
+        let paths = [snapshot.into()].into_iter().chain(setup).collect();
         object! {
             "testFile"=> object! {"project"=>"", "path"=>format!("{name}.test.mjs")},
-            "paths"=>array![format!("__snapshots__/{name}.test.mjs.snap")],"directories"=>array![]
+            "paths"=>Value::Array(paths),"modules"=>Value::Array(modules),"directories"=>array![]
         }
     });
     Seed {
-        observed: Some(object! {"observed"=>Value::Array(observed.collect())}),
+        observed: Some(object! {"observed"=>Value::Array(observed.into())}),
         ..Seed::default()
     }
 }
@@ -105,44 +110,55 @@ fn all_pass(e: &mut WorktreeEngine) {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn the_first_run_of_a_second_session_asks_for_no_listing() {
-    let t = Scratch::new("setup-beside");
-    let mut e = fixture(&t);
-    two_run(&t, &mut e);
-    let hosts = e.status().hosts;
-    let epoch = e.ledger().epoch();
-    for name in ["b", "c", "a"] {
+    for known in [false, true] {
+        let t = Scratch::new(if known { "setup-known" } else { "setup-beside" });
+        let mut e = fixture(&t, known);
+        let keys = |e: &WorktreeEngine| {
+            e.status()
+                .files
+                .into_iter()
+                .map(|f| f.key)
+                .collect::<Vec<_>>()
+        };
+        let before = keys(&e);
+        two_run(&t, &mut e);
+        let hosts = e.status().hosts;
+        let epoch = e.ledger().epoch();
+        for name in ["b", "c", "a"] {
+            until(|| {
+                pump(&mut e, 0);
+                t.0.join(format!("{name}.entered")).exists()
+            });
+            open(&t, name);
+            let token = pending_result(&mut e);
+            let path = format!("{name}.test.mjs");
+            let file = &e.pending_run().unwrap().batch.files[0];
+            assert_eq!(
+                (&*file.file.path, file.decision),
+                (&*path, Decision::Accepted)
+            );
+            let read = row(&e, &path);
+            // It is said to be a module all the same, as one that the walk names.
+            assert_eq!(names(&read, "modules"), name == "b", "{name}: {read:?}");
+            assert!(!names(&read, "paths"), "{name}: {read:?}");
+            e.ack(token).unwrap();
+            assert_eq!(e.ledger().epoch(), epoch, "listed again for {name}");
+        }
+        let starts = fs::read_to_string(t.0.join("starts")).unwrap();
+        assert_eq!(starts.lines().count(), 2, "both sessions stay");
+        assert_eq!(e.status().hosts, hosts);
+        assert_eq!(keys(&e), before);
+        // It is an input of each test as before.
+        t.write("setup.mjs", "globalThis.S = 2;");
+        e.reconcile();
         until(|| {
             pump(&mut e, 0);
-            t.0.join(format!("{name}.entered")).exists()
+            !e.control().ready
         });
-        open(&t, name);
-        let token = pending_result(&mut e);
-        let path = format!("{name}.test.mjs");
-        let file = &e.pending_run().unwrap().batch.files[0];
-        assert_eq!(
-            (&*file.file.path, file.decision),
-            (&*path, Decision::Accepted)
-        );
-        let read = row(&e, &path);
-        // It is said to be a module all the same, as one that the walk names.
-        assert_eq!(names(&read, "modules"), name == "b", "{name}: {read:?}");
-        assert!(!names(&read, "paths"), "{name}: {read:?}");
-        e.ack(token).unwrap();
-        assert_eq!(e.ledger().epoch(), epoch, "listed again for {name}");
+        ready(&mut e);
+        assert!(e.status().files.iter().all(|f| !f.current));
+        e.shutdown().unwrap();
     }
-    let starts = fs::read_to_string(t.0.join("starts")).unwrap();
-    assert_eq!(starts.lines().count(), 2, "both sessions stay");
-    assert_eq!(e.status().hosts, hosts);
-    // It is an input of each test as before.
-    t.write("setup.mjs", "globalThis.S = 2;");
-    e.reconcile();
-    until(|| {
-        pump(&mut e, 0);
-        !e.control().ready
-    });
-    ready(&mut e);
-    assert!(e.status().files.iter().all(|f| !f.current));
-    e.shutdown().unwrap();
 }
 
 /// The run has read other bytes than its key holds. So the setup file counts as
@@ -152,7 +168,7 @@ fn the_first_run_of_a_second_session_asks_for_no_listing() {
 fn a_setup_file_edited_between_the_key_and_the_run_is_a_read() {
     for back in [false, true] {
         let t = Scratch::new(if back { "setup-back" } else { "setup-edited" });
-        let mut e = fixture(&t);
+        let mut e = fixture(&t, false);
         // The engine hears of it when it looks the next time: after the run.
         t.write("setup.mjs", "globalThis.S = 2;");
         two_run(&t, &mut e);
