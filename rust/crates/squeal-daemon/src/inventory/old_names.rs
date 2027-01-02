@@ -2,7 +2,8 @@
 //! and did not find into the shared record of reads, by its full name. A test that
 //! loads a module from a new temporary folder asked for other ones in each run
 //! (Vite takes `/tmp/x/m.mjs` for `tmp/x/m.mjs` below the project first). One store
-//! had a million names, and each edit cost the daemon 14 seconds of processor time.
+//! had a million names. Each worktree holds them all in memory, reads them at its
+//! start and asks the disk for each different one in every full look.
 //!
 //! Since then a run writes the topmost folder that is missing (032-957), as nothing
 //! below it can come without it. This does the same once for the names of before.

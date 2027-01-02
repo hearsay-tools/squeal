@@ -42,6 +42,15 @@ Check again after seed, at refinement and before claiming fresh in a new
 snapshot. If unable to catch up, report unavailable. The stamp assumes all
 shared writers use this protocol. It is not a general SQLite change marker.
 
+## Names below folders that are nowhere (`old_names.rs`, 032-1418)
+
+Once per store (`dev.upgrade.032-1418`), before the daemon is ready: in each
+`observed.<project>` the topmost folder that no worktree has takes the place of the
+names below it, as a run writes it since 032-957. The marks of loaded files
+(`observedModules`, `observedDirect`) stay subsets, so a name that one of them has
+stays too. No key moves, and the growth number stays: no engine has read the record
+yet. If the record would get less than an eighth shorter, it stays as it is.
+
 ## Random names of before (`made_up.rs`, 032-1220)
 
 Until 032-1220 a run on another machine taught the random names of its own
