@@ -30,7 +30,7 @@ The one wrong answer on each side is the early answer of row 032-1425: a named `
 Are marks missing when a project is started for the first time? In my scenes never:
 
 - The same steps as in the red test, with the command line program of this commit: four test files, a fresh copy of `node_modules`, `run --all --wait` at once, then a second worktree, stop both, start both. 12 of 12 (6 with Vitest 4.1.10, 6 with 5.0.3): "4 of 4 marked" once for each worktree, there as soon as `run` has answered, and never twice. The next daemon says for all lists that they were made here before.
-- Run 53251676522: each of the 174 scenes that keep a log marks all its lists in the first daemon, before the next listing.
+- Run 53251676522: 204 scenes keep a log. In each of them the first listing in the log is followed by a line that marks all of its lists, before the next listing.
 
 So I have no sign that marks are missing in normal use. It does not explain the red test: I could not run it on this machine, because its daemon finds no Node here ("no worktree Node executable"). My copy of the steps differs from it in how `node_modules` is made (I copy, the test makes hard links) and in the machine.
 If marks were missing, a restart would ask the runner again. That costs time and gives no wrong result.
