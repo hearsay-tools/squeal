@@ -7,6 +7,7 @@ mod lane;
 mod lint;
 mod pace;
 mod permits;
+mod selected;
 mod sources;
 mod walks;
 use super::{CoverageStats, Owner, epoch, turns};

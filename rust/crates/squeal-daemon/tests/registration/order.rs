@@ -170,6 +170,7 @@ fn the_engine_knows_that_somebody_waits() {
         deadline: now + std::time::Duration::from_secs(60),
         project: false,
         names: vec![],
+        waits: false,
         reply,
     });
     a.turn(1);

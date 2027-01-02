@@ -9,12 +9,12 @@ use super::*;
 use squeal_engine::assembly::Haste;
 use squeal_store::repos::TestFileRef;
 
-const LONG: Duration = Duration::from_secs(60);
-const NONE: Duration = Duration::ZERO;
-const ROOM: usize = 1 << 30;
+pub(super) const LONG: Duration = Duration::from_secs(60);
+pub(super) const NONE: Duration = Duration::ZERO;
+pub(super) const ROOM: usize = 1 << 30;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kit {
+pub(super) enum Kit {
     Node,
     /// Its run reads a file that no walk names, so its key grows.
     Grows,
@@ -24,7 +24,12 @@ use Kit::*;
 
 /// `count` tests that each say that they run, and go on once `hold-<n>` is
 /// gone. Each passes while the module beside it says 1.
-fn project(name: &str, kit: Kit, slots: usize, count: usize) -> (Scratch, WorktreeEngine) {
+pub(super) fn project(
+    name: &str,
+    kit: Kit,
+    slots: usize,
+    count: usize,
+) -> (Scratch, WorktreeEngine) {
     let t = Scratch::new(name);
     if kit == Pytest {
         python(&t);
@@ -88,30 +93,30 @@ fn module(kit: Kit, n: usize) -> String {
         _ => format!("mod-{n}.mjs"),
     }
 }
-fn path(kit: Kit, n: usize) -> String {
+pub(super) fn path(kit: Kit, n: usize) -> String {
     match kit {
         Pytest => format!("test_{n}.py"),
         _ => format!("t{n}.test.mjs"),
     }
 }
-fn says(t: &Scratch, kit: Kit, n: usize, value: u8) {
+pub(super) fn says(t: &Scratch, kit: Kit, n: usize, value: u8) {
     let text = match kit {
         Pytest => format!("N = {value}\n"),
         _ => format!("export const N={value};"),
     };
     t.write(&module(kit, n), &text);
 }
-fn hold(t: &Scratch, n: usize) {
+pub(super) fn hold(t: &Scratch, n: usize) {
     fs::write(t.0.join(format!("hold-{n}")), "").unwrap();
 }
-fn release(t: &Scratch, n: usize) {
+pub(super) fn release(t: &Scratch, n: usize) {
     fs::remove_file(t.0.join(format!("hold-{n}"))).unwrap();
 }
-fn ran(t: &Scratch) -> Vec<usize> {
+pub(super) fn ran(t: &Scratch) -> Vec<usize> {
     let text = fs::read_to_string(t.0.join("ran")).unwrap_or_default();
     text.lines().map(|n| n.parse().unwrap()).collect()
 }
-fn keep_on(w: &mut Watched, ms: u64) {
+pub(super) fn keep_on(w: &mut Watched, ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     w.until("time", |_| Instant::now() > end);
 }
@@ -134,7 +139,7 @@ fn three_wait(name: &str, kit: Kit, count: usize) -> (Scratch, Watched, [usize; 
     }
     (t, w, four)
 }
-fn end(t: Scratch, mut w: Watched, kit: Kit) {
+pub(super) fn end(t: Scratch, mut w: Watched, kit: Kit) {
     w.e.gather_for(NONE, ROOM);
     let held = |entry: &fs::DirEntry| entry.file_name().to_string_lossy().starts_with("hold-");
     let files = fs::read_dir(&t.0).unwrap().map(|e| e.unwrap());

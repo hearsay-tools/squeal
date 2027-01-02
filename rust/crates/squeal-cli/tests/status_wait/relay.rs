@@ -85,10 +85,35 @@ impl Call {
         let (_, rest) = self.body.split_once("[\"move-up\",")?;
         Some(Sooner::Readers(rest.split_once(',')?.0.parse().ok()?))
     }
+    /// The question about the named files alone, which ends a look (032-1395).
+    pub fn own(&self) -> bool {
+        own(self.tag, &self.body)
+    }
     pub fn checkpoint_proof(&self) -> bool {
         self.checkpoint == 2
     }
 }
+
+fn own(tag: u8, body: &str) -> bool {
+    tag == REFRESH && body.ends_with("\"]]]")
+}
+
+/// A moment of a look, after it read the rows of the named files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Before the status is read.
+    Before,
+    /// Once the status is read.
+    Proof,
+    /// Before the daemon gets the question about the named files alone.
+    Asked,
+    /// Once the daemon has answered it, before the CLI knows that.
+    Told,
+}
+
+/// Runs around the question about the named files alone: `false` before the daemon
+/// gets it, `true` when it has answered and the CLI does not know that yet.
+type Around = dyn Fn(bool) + Send + Sync;
 
 /// A request about to be forwarded.
 pub(super) struct Seen {
@@ -97,6 +122,8 @@ pub(super) struct Seen {
     pub pass: Duration,
     /// 1 for the pass's own before checkpoint, 2 for its proof, else 0.
     pub checkpoint: usize,
+    /// The question about the named files alone.
+    pub own: bool,
 }
 
 /// Runs before a request is forwarded; it may sleep. `true` marks the
@@ -141,7 +168,10 @@ struct Log {
     calls: Mutex<Vec<Call>>,
     /// The daemon behind it does not know the question for held files.
     older: AtomicBool,
+    /// No look asks for the results of the files that it names (032-1377).
+    unraised: AtomicBool,
     error: OnceLock<String>,
+    around: OnceLock<Box<Around>>,
 }
 
 impl Log {
@@ -151,12 +181,19 @@ impl Log {
         })
     }
 
+    fn around(&self, index: usize, answered: bool) {
+        let own = self.calls.lock().unwrap()[index].own();
+        if let Some(around) = self.around.get().filter(|_| own) {
+            around(answered);
+        }
+    }
+
     fn request(&self, frame: &[u8], started: Instant, rule: &Rule, pass: &Pass) -> (usize, bool) {
         let (tag, at) = (frame[4], started.elapsed());
         let body = String::from_utf8_lossy(&frame[5..]).into_owned();
         let (call, checkpoint) = {
             let mut p = pass.lock().unwrap();
-            if tag == STATUS || tag == REFRESH {
+            if tag == STATUS || tag == REFRESH && !own(tag, &body) {
                 *p = (at, 0);
             }
             let plain = tag == CHECKPOINT && body.ends_with(",[]]]");
@@ -180,10 +217,14 @@ impl Log {
             });
             calls.len() - 1
         };
+        self.around(index, false);
+        // The rule can use this relay too, so no lock is held.
+        let own = self.calls.lock().unwrap()[index].own();
         let flip = rule(&Seen {
             tag,
             pass: call,
             checkpoint,
+            own,
         });
         (index, flip)
     }
@@ -202,6 +243,23 @@ impl Relay {
         Self::telling(r, rule, |_| {})
     }
 
+    /// `at` runs at each step of a look. If it says so at the proof, the counts of all
+    /// files have moved, as if another result had landed.
+    pub fn crowded(r: &Repo, at: impl Fn(Step) -> bool + Send + Sync + 'static) -> Self {
+        let at = Arc::new(at);
+        let asked = at.clone();
+        let relay = Self::new(r, move |s| match s.checkpoint {
+            1 => at(Step::Before) && false,
+            2 => at(Step::Proof),
+            _ => false,
+        });
+        let around = move |told| {
+            asked(if told { Step::Told } else { Step::Asked });
+        };
+        assert!(relay.log.around.set(Box::new(around)).is_ok());
+        relay
+    }
+
     /// In front of a daemon from before 032-642, as during an upgrade.
     pub fn older(r: &Repo) -> Self {
         let relay = Self::new(r, |_| false);
@@ -217,7 +275,19 @@ impl Relay {
         Self::with(r, rule, told, |_, _| None)
     }
 
+    /// Of these questions alone. The daemon does not hear from a look that somebody
+    /// waits for the files which it names: it would run them without a question.
     pub fn answering(
+        r: &Repo,
+        asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
+        let relay = Self::sooner(r, asked);
+        relay.log.unraised.store(true, Ordering::Release);
+        relay
+    }
+
+    /// As `answering`, with the looks as they are.
+    pub fn sooner(
         r: &Repo,
         asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
     ) -> Self {
@@ -236,7 +306,7 @@ impl Relay {
         Self::with(r, |_| false, |_| {}, asked)
     }
 
-    fn with(
+    pub fn with(
         r: &Repo,
         rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
         told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,

@@ -186,6 +186,14 @@ impl Feed {
         self.pending.len() < MAX_HINTS / 8
     }
 
+    /// The next read could bring more than the batch holds, which is a loss and
+    /// costs a look at everything. So what is there goes out at once (032-1394).
+    fn hurry(&mut self) {
+        if self.pending.len() > MAX_HINTS / 4 * 3 {
+            self.limit = self.now;
+        }
+    }
+
     pub fn report_loss(&mut self, reason: Loss) {
         self.entries.lost = true;
         self.came.lose();
@@ -309,6 +317,8 @@ mod limits;
 #[cfg(target_os = "linux")]
 mod mounts;
 mod native;
+#[cfg(target_os = "linux")]
+mod watched;
 pub use native::{Limit, Watch};
 mod standing;
 pub use standing::Standing;

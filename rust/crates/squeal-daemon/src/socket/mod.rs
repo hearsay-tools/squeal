@@ -209,8 +209,21 @@ pub enum Request {
     /// A `Refresh` with `rest` of a status that names test files. An edit's own
     /// tests are listed and run before the rest: as soon as each of these is one
     /// of them with a current result, the reply has their `files` and is not
-    /// `ready` (032-1362). Otherwise it is the reply to that `Refresh`.
+    /// `ready` (032-1362). Otherwise it is the reply to that `Refresh`, with the
+    /// `files` of these names as they are after its comparison (032-1395).
+    /// `waits`: for their results, so they start before what else is queued
+    /// (032-1377). A status without `--wait` changes no order.
     Look {
+        root: PathBuf,
+        registration: String,
+        names: Vec<String>,
+        waits: bool,
+    },
+    /// The last question of a status: the files of these names after a comparison with
+    /// the disk. A name can be a source or a folder too: the `files` are all that it
+    /// selects, or null if that is not known or too much. This waits for no listing: it
+    /// is refused as busy if one goes on or has to follow (032-1396).
+    Last {
         root: PathBuf,
         registration: String,
         names: Vec<String>,

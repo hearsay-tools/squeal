@@ -210,6 +210,61 @@ fn setup_failure_is_visible_and_teardown_needs_no_events() {
     }
 }
 
+/// 032-1385. Running tests make and remove their folders in such a one. That it is
+/// there is an input of the tests, and only some of them list it.
+#[test]
+fn a_name_in_a_folder_is_news_if_a_test_lists_the_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let [held, listed] = ["out/held", "out/listed"];
+    for dir in [held, listed] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let mut spec = WatchSpec {
+        excluded: [PathBuf::from("out")].into(),
+        extra_files: [held, listed].map(PathBuf::from).into(),
+        listed: [PathBuf::from(listed)].into(),
+        ..WatchSpec::default()
+    };
+    // FSEvents still tells of folders that were made just before the start.
+    #[cfg(target_os = "macos")]
+    std::thread::sleep(Duration::from_secs(2));
+    let mut live = Live::start(root, spec.clone());
+    for round in 0..3 {
+        for dir in [held, listed] {
+            fs::create_dir(root.join(dir).join(format!("made-{round}"))).unwrap();
+            fs::write(root.join(dir).join("file"), "x").unwrap();
+            fs::remove_file(root.join(dir).join("file")).unwrap();
+        }
+        let seen = live.until(&[listed]);
+        assert!(
+            seen.iter().all(|p| p == Path::new(listed)),
+            "{round}: {seen:?}"
+        );
+    }
+    // The folder itself goes, comes back and is another thing.
+    fs::remove_dir_all(root.join(held)).unwrap();
+    live.until(&[held]);
+    fs::write(root.join(held), "a file").unwrap();
+    live.until(&[held]);
+    fs::remove_file(root.join(held)).unwrap();
+    fs::create_dir(root.join(held)).unwrap();
+    live.until(&[held]);
+    // From now on a test lists it, and then no more.
+    spec.listed.insert(held.into());
+    live.watch.update(spec.clone()).unwrap();
+    assert!(live.watch.drain(live.now).unwrap().reconcile);
+    fs::write(root.join("out/held/new"), "x").unwrap();
+    live.until(&[held]);
+    spec.listed.remove(Path::new(held));
+    live.watch.update(spec).unwrap();
+    assert!(live.watch.drain(live.now).unwrap().reconcile);
+    fs::write(root.join("out/held/newer"), "x").unwrap();
+    fs::write(root.join("out/listed/newer"), "x").unwrap();
+    let seen = live.until(&[listed]);
+    assert!(!seen.contains(&held.into()), "{seen:?}");
+}
+
 /// 032-767: tests read these files of a nested checkout, and nothing else there.
 #[test]
 fn an_exact_input_in_a_nested_checkout_is_news_and_nothing_else_there_is() {

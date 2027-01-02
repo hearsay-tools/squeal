@@ -22,9 +22,11 @@ fn occupied(repo: &Repo) -> mpsc::Sender<()> {
     send
 }
 
-/// Ten files that wait for `../go`, one of them for `../last` too, on two slots.
-/// The scores were judged once, and their write lane is busy: that and `go` are
-/// given, so nine files run while the next pass cannot end.
+/// Ten files that wait for `../go`, one of them for `../last` instead, on two slots.
+/// The scores were judged once. Then their write lane is busy and a new source
+/// has to be saved there, so nine files run while that pass cannot end, however
+/// long they take. One that only follows a run would end: the records of the
+/// runs wait for the same lane, and without them it has nothing to save.
 struct Pass {
     // First, or a failed test waits for the busy lane without end.
     busy: mpsc::Sender<()>,
@@ -57,20 +59,29 @@ fn during_a_pass(fails: &str) -> Pass {
     let pool = Owners::new(scratch, writer, slots, temp(&repo), quiet).unwrap();
     let h = pool.start(settings(&repo.root)).unwrap();
     wait(|| h.last().is_ok_and(|o| o.analysis[0].revision == Some(0)));
-    let before = h.last().unwrap().coverage.passes;
+    let first = h.last().unwrap().coverage.passes;
     let busy = occupied(&repo);
+    fs::write(repo.root.join("other.js"), "export const other = () => 1;").unwrap();
+    wait(|| h.last().unwrap().coverage.passes > first);
     fs::write(repo.root.with_file_name("go"), "").unwrap();
-    Pass {
+    let mut pass = Pass {
         busy,
-        before,
+        before: 0,
         h,
         _pool: pool,
         repo,
-    }
+    };
+    pass.ran(1);
+    pass.before = pass.passes();
+    pass
 }
 impl Pass {
     fn passes(&self) -> u64 {
         self.h.last().unwrap().coverage.passes - self.before
+    }
+    /// What it was given last has no answer yet.
+    fn held(&self) -> bool {
+        self.h.last().unwrap().analysis[0].revision.is_none()
     }
     fn ran(&self, files: i64) {
         let sql = "SELECT count(DISTINCT test_files) FROM runs WHERE ended_at IS NOT NULL";
@@ -97,13 +108,11 @@ impl Pass {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn the_runs_that_end_during_a_pass_of_the_scores_share_the_next_pass() {
     let pass = during_a_pass("");
-    // The first run gives a pass, which cannot end. The others give none.
-    wait(|| pass.passes() > 0);
     pass.ran(9);
-    assert_eq!(pass.passes(), 1);
+    assert_eq!((pass.passes(), pass.held()), (0, true));
     // Somebody asks, so what waits for that pass takes its place at once.
     pass.h.refresh(false, end()).unwrap();
-    wait(|| pass.passes() > 1);
+    wait(|| pass.passes() > 0);
     pass.ends();
 }
 
@@ -112,7 +121,7 @@ fn the_runs_that_end_during_a_pass_of_the_scores_share_the_next_pass() {
 fn a_failure_does_not_wait_for_a_pass_of_the_scores() {
     let pass = during_a_pass("n8");
     pass.ran(9);
-    wait(|| pass.passes() >= 2);
+    wait(|| pass.passes() > 0);
     pass.ends();
 }
 

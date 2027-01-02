@@ -41,6 +41,7 @@ mod moments;
 mod move_up;
 mod named;
 mod one_run;
+mod own_proof;
 mod pace;
 mod phases;
 mod promote;
@@ -54,6 +55,7 @@ mod still;
 mod unseen;
 mod wake;
 mod walks;
+mod wide;
 use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::{Checkpoint, Refusal};
@@ -128,7 +130,8 @@ struct Answer {
     taking: bool,
     synced: bool,
     asked: Vec<ask::Ask>,
-    /// The engine vouches for these files alone: it still lists the others (032-1362).
+    /// The engine vouches for these files alone: it still lists the others (032-1362),
+    /// or did so when the status was read (032-1396).
     alone: bool,
     /// How long into the wait this was proved, if that was well before its end.
     as_of: Option<Duration>,
@@ -159,6 +162,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         squeal_store::unsynced();
     }
     let mut asks = ask::Wait::default();
+    let mut own = own_proof::Ask::new();
     let mut refreshed = false;
     let mut confirmed = None;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
@@ -170,6 +174,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     };
     let mut pauses = still::Rest::default();
     let mut names = by_name::names(&store);
+    let asked_last = by_name::asked(&store);
     let mut alone = false;
     if named_wait && let Some(l) = &live {
         match wake::remote(&store, end) {
@@ -224,7 +229,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .and_then(|l| {
                 heard(match opts.paths.is_empty() {
                     true => l.status(!refreshed, by),
-                    false => l.look(!refreshed, &names, by),
+                    false => l.look(!refreshed, (&names, named_wait), by),
                 })
             });
         let call = pass.elapsed();
@@ -364,6 +369,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut synced = checked && store.unchanged(&selected);
         let proven = by_name::proves(obs, &selected);
         alone = proven
+            && selected.told_by(&status)
             && live
                 .as_ref()
                 .is_some_and(|l| by_name::stands((l, by), (obs, &status), (&store, &selected)));
@@ -377,7 +383,34 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             names.clear();
             refreshed = false;
         }
-        if synced && !selected.readers_pending {
+        if named_wait
+            && (!synced || selected.readers_pending)
+            && refreshed
+            && !own_proof::stopped(obs)
+            && !asked_last.is_empty()
+            && let Some(l) = &live
+        {
+            // Results or edits of other files came meanwhile, or something else moved.
+            let look = own_proof::Look {
+                selected: &selected,
+                status: &status,
+            };
+            let now = own.proves(
+                &look,
+                by,
+                |end| l.lists(end),
+                |end| l.named(&asked_last, end),
+            );
+            if now.is_some_and(|now| store.stands(&selected, &now)) {
+                synced = true;
+                alone = !look.listed();
+                // The daemon has named the same tests for the named sources.
+                selected.readers_pending = false;
+                selected.unanswered.clear();
+            }
+        }
+        // An answer, also in a look that does not count as an edit came meanwhile.
+        if !selected.readers_pending {
             unanswered = None;
         }
         let looked = Instant::now();
@@ -391,7 +424,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             kept = None;
         }
         // Moved under the pass: no proof either way, so worth one recheck.
-        let moved = still == Some(false) || (checked && !synced);
+        let moved = !synced && (still == Some(false) || checked);
         // Results that land leave a pass without proof. The readers need none
         // to move up, and the engine may have nothing else to start.
         if named_wait
