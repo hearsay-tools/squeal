@@ -242,6 +242,33 @@ mod tests {
         );
     }
 
+    /// 032-1425: what a wait without a name holds for after a start, where it does.
+    #[test]
+    fn a_test_whose_import_list_was_another_one_counts_until_it_has_run() {
+        let page = |rows: &[(&str, &str, bool)]| {
+            let rows = rows.iter().map(|&(path, phase, open)| {
+                let mut row = row(path, Some(phase));
+                if let (true, Value::Object(o)) = (open, &mut row) {
+                    o.insert("unconfirmed", true);
+                }
+                row
+            });
+            let all = reply(7, 3, 2, rows.collect());
+            collect(7, 3, |_| Ok(all.clone())).unwrap()
+        };
+        let mut known = HashSet::new();
+        let mut lists = |a, b, c| {
+            page(&[("a", a, b), ("b", "settled", c), ("c", "queued", c)]).lists(&mut known)
+        };
+        assert_eq!(lists("settled", true, true), 3);
+        // `b` and `c` are confirmed. `c` had no result before and is not waited for.
+        assert_eq!(lists("settled", true, false), 1);
+        // `a` was another one: it lists anew, and then it runs.
+        assert_eq!(lists("queued", true, false), 1);
+        assert_eq!(lists("running", false, false), 1);
+        assert_eq!(lists("settled", false, false), 0);
+    }
+
     #[test]
     fn refuses_a_cut_that_moves_between_pages() {
         let all = inventory(1500);
