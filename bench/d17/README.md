@@ -44,7 +44,7 @@ It runs on GitHub's machines, at most seven jobs at a time, never on the develop
 
 Squeal is written for Vitest 4.1 and 5, in stable and in the betas. `--lanes vitest-3` tries 3.2.
 
-**The long-used store** begins empty: Squeal lists the test files first, and the CI results of the same commit are imported after that. Before a first start an import can fit no result to the worktree, and none ever counts (032-1427). GitHub keeps the results of two commits only, so a run takes the newest (`results.sh`) and the table names it. `--results <commit>` asks for one that is still kept. Then `plant.py` adds the names that test files have read and loaded, as many as were counted in a used store (1 January 2027):
+**The long-used store** begins empty: Squeal lists the test files first, and the CI results of the same commit are imported after that. Before a first start an import cannot fit the results of another environment to the worktree, in stable and in the betas (032-1427). GitHub keeps the results of two commits only, so a run takes the newest (`results.sh`) and the table names it. `--results <commit>` asks for one that is still kept. Then `plant.py` adds the names that test files have read and loaded, as many as were counted in a used store (1 January 2027):
 
 | Row of `meta` in `store.sqlite` | Names |
 | --- | ---: |
