@@ -40,6 +40,11 @@ const { createRequire } = require("node:module");
 const url = require("node:url");
 
 const CURRENT_FILE = Symbol.for("squeal.currentTestFile");
+/**
+ * When the run of that file began. Of its `Date.now()` the recorder knows that no later run has it;
+ * an older time can come from `globalSetup` or another file, which run in this process (032-1424).
+ */
+const STARTED = Symbol.for("squeal.testFileStarted");
 const LOADED = Symbol.for("squeal.jestLoaded");
 const READS = Symbol.for("squeal.jestReads");
 /** Where a wrapped transformer or resolver keeps the test file it records for. */
@@ -501,6 +506,7 @@ class SquealObservingRuntime extends Runtime {
     this.__squealTestPath = observing ? testPath : null;
     this.__squealPrevious = currentMark();
     if (observing) {
+      globalThis[STARTED] = Date.now();
       setMark(testPath);
       onSetupFailure(args[CONFIG_ARG], () => this.__squealEnded());
     }

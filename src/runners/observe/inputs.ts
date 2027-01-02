@@ -20,8 +20,8 @@ import { type RecordedFile, withFolders } from "./read.js";
  * `recursive` too. `written` names the directories the run wrote, created
  * (`mkdtemp` too) or removed that hold a kept path or listing, for the core's
  * written-directory bound (spec 016 D4), `temporary` those that
- * `mkdtemp` named, or whose name holds a value of `randomUUID`, kept paths
- * among them (032-784), `unshown` that no call of the run can tell the next one of these
+ * `mkdtemp` named, or whose name holds a value of `randomUUID` or, of a new folder, the time
+ * of the run, kept paths among them (032-784), `unshown` that no call of the run can tell the next one of these
  * (032-1424), `made` those that a `mkdir` made new and that no other test file
  * of the run used (032-1308). `direct` names the kept paths a
  * process the test file started loaded, which put the file in `direct`

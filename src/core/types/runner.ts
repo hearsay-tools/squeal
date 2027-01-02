@@ -552,7 +552,8 @@ export interface ObservedInputs {
   /**
    * Of `written`, the directories that `mkdtemp` made: no later run finds these
    * names again, so what is missing below one says nothing about the next run
-   * (032-784). Absent: none, or the runner does not tell them apart.
+   * (032-784). Also one that `mkdir` made new with the time of this run in its name, to the
+   * millisecond (032-1424). Absent: none, or the runner does not tell them apart.
    */
   readonly temporary?: readonly RelativePath[];
   /**
