@@ -3,7 +3,7 @@ use super::*;
 
 /// Ready, and nothing is left that it asks its runner for.
 #[track_caller]
-fn rests(e: &mut WorktreeEngine) -> BTreeMap<String, String> {
+pub fn rests(e: &mut WorktreeEngine) -> BTreeMap<String, String> {
     until_in(30, || {
         pump(e, 0);
         e.status().ready && !e.status().running && e.quiet().unwrap()

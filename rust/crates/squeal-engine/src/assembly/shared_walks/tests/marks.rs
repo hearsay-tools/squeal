@@ -179,7 +179,7 @@ fn another_runner_or_version_of_squeal_ends_it() {
     let (r, memory) = (worktree("marks-runner"), Memory::default());
     made(&r, &memory);
     assert_eq!(next(&r, &memory), Knows);
-    assert_eq!(next_with(&r, &memory, "v27", project()), Confirms);
+    assert_eq!(next_with(&r, &memory, "v27", project()), Walks);
     // `Project::of` puts the versions of Squeal, Vitest and the adapter and the
     // resolved settings in there.
     let other = Project {

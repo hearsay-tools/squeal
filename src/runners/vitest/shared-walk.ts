@@ -114,6 +114,18 @@ const HARMLESS: ReadonlySet<string> = new Set([
   "buildEnd",
 ]);
 
+/**
+ * They run after all settings were read, and get the plugins too. So one of these
+ * can put a resolver of its own into a plugin whose code was read, and nothing
+ * shows that here (032-1413).
+ */
+const LATE = ["configResolved", "configureVitest"] as const;
+
+function isLate(plugin: Plugin): boolean {
+  if (KNOWN_PLUGINS.has(plugin.name)) return false;
+  return LATE.some((key) => (plugin as unknown as Record<string, unknown>)[key] !== undefined);
+}
+
 function leads(plugin: Plugin, react6: boolean): boolean {
   if (KNOWN_PLUGINS.has(plugin.name)) return false;
   // Its `options` does nothing inside Vite. In other major versions the plugin
@@ -170,12 +182,14 @@ export function walkSettings(
   const react6 = hasReact6(project);
   const targets = new Set<RelativePath>();
   const said: unknown[] = [];
+  const late = new Set<string>();
   for (const each of [config, ...Object.values(environments).map((e) => e.config)]) {
     const { resolve, plugins } = each;
     if (resolve.tsconfigPaths || resolve.preserveSymlinks) return;
     const options = compilerOptions(each);
     if (options === undefined) return;
     if (plugins.some((p) => leads(p, react6))) return;
+    for (const plugin of plugins) if (isLate(plugin)) late.add(plugin.name);
     // The list trusts by name, and a project's own plugin can have one of these
     // names, as Rollup's alias plugin has. Then the name is there twice.
     const known = plugins.map((p) => p.name).filter((name) => KNOWN_PLUGINS.has(name));
@@ -200,6 +214,9 @@ export function walkSettings(
   if (publicDir && !paths.isProjectFile(publicDir)) return;
   const served = publicDir ? paths.toRelative(publicDir) : null;
   said.push(config.publicDir, config.root, project.config.root);
+  said.push(config.mode, String(config.isProduction));
+  // The only list among these: the engine asks for the walks of such a project here.
+  said.push([...late].sort(compare));
   const settings = JSON.stringify(said, (_, v) =>
     v instanceof RegExp ? String(v) : typeof v === "string" ? paths.relativizeText(v) : v,
   );

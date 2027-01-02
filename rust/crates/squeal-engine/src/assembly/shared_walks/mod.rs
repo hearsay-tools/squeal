@@ -77,6 +77,9 @@ struct Project {
     files: Vec<String>,
     walks: WalkSettings,
     aliases: Arc<Aliases>,
+    /// Its own plugins can have changed what leads the imports, and it is not
+    /// seen whether they did.
+    doubted: bool,
 }
 
 impl Project {
@@ -101,6 +104,7 @@ impl Project {
             said: texts(said.into_iter().chain(lists.map(String::as_str))),
             files: r.files.clone(),
             aliases: Arc::new(Aliases::of(&walks.settings)),
+            doubted: aliases::is_doubted(&walks.settings),
             walks,
         })
     }
@@ -121,6 +125,8 @@ struct Seen {
 fn look(root: &Path, node: &str, projects: &[Project]) -> Option<(Tree, Seen)> {
     let mut tree = Tree::new(root).ok()?;
     let whole = tree.whole().ok()?;
+    // It says which names are modules of its own, and which conditions hold.
+    let runs = texts([node]);
     let mut installs = Fingerprints::default();
     let mut scopes = Scopes::new();
     let here = Here::look(root, node, projects);
@@ -138,7 +144,7 @@ fn look(root: &Path, node: &str, projects: &[Project]) -> Option<(Tree, Seen)> {
         let Ok(served) = served.collect::<Result<Vec<_>, _>>() else {
             continue;
         };
-        let mut parts = vec![&whole[..], &p.said, &files, install.as_bytes()];
+        let mut parts = vec![&whole[..], &runs, &p.said, &files, install.as_bytes()];
         parts.extend(served.iter().map(|d| &d[..]));
         // Each part but one has a fixed length.
         scopes.insert(p.name.clone(), squeal_keys::digest::sha256(&parts));
@@ -152,6 +158,8 @@ struct Taken {
     walks: Vec<Closure>,
     /// Of these files it is one that this worktree has made itself.
     own: HashSet<TestFileRef>,
+    /// The projects whose walks are made here too, all of them (`Project::doubted`).
+    doubted: HashSet<String>,
     /// What each walk would be marked as here, where that can be told.
     marks: HashMap<TestFileRef, WalkMark>,
     /// Test files with a stored walk, but none that stands here.
@@ -173,6 +181,9 @@ fn take(
         let Some(scope) = seen.scopes.get(&p.name) else {
             continue;
         };
+        if p.doubted {
+            taken.doubted.insert(p.name.clone());
+        }
         let own = files.iter().filter(|f| f.project == p.name).collect();
         let Ok(found) = store.read(scope, &own) else {
             continue;
@@ -460,6 +471,9 @@ impl Walks {
         let files = taken.walks.iter().map(|walk| &walk.test_file);
         let files: Vec<_> = files.filter(|file| !taken.own.contains(file)).collect();
         files.iter().for_each(|file| self.unconfirmed.take(file));
+        let doubted = |file: &&TestFileRef| taken.doubted.contains(&file.project);
+        let (doubted, files): (Vec<_>, Vec<_>) = files.into_iter().partition(doubted);
+        doubted.iter().for_each(|file| self.unconfirmed.want(file));
         // What an edit led to counts in what an agent is told of it. A listing
         // can begin again without one, and then the same walks stand.
         if self.edited {

@@ -50,6 +50,7 @@ fn project() -> Project {
         said: [0; 32],
         files: vec![".env".into()],
         aliases: Arc::new(Aliases::of(SETTINGS)),
+        doubted: false,
         walks: WalkSettings {
             settings: SETTINGS.into(),
             targets: vec!["alias".into()],
