@@ -546,7 +546,8 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
 /// run leaves what it made there.
 #[test]
 fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() {
-    let t = Tree::new("by-chance", "tmp/\n", &["tmp/nested/old", "a"]);
+    let t = Tree::new("by-chance", "tmp/\n", &["tmp/nested/old", "tmp/nested/deep/old", "a"]);
+    std::thread::sleep(std::time::Duration::from_millis(100));
     let launch = t.launch();
     let of = |dir: &str, made: &[&str], random: bool, unshown: bool| {
         let (path, none) = (format!("{dir}/t-Ab/out"), format!("{dir}/t-Ab/none"));
@@ -576,16 +577,25 @@ fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() 
         ]
     };
     assert_eq!(of("tmp", &[], true, true), all("tmp/t-Ab", true));
+    // No launch looks there, but what `tmp/nested` has is older than this one.
+    assert_eq!(
+        of("tmp/nested/deep", &[], true, true),
+        all("tmp/nested/deep/t-Ab", true)
+    );
     assert_eq!(
         of("tmp/nested", &[], true, true),
         all("tmp/nested/t-Ab", true)
     );
+    // Now it has changed.
+    assert_eq!(of("tmp/nested/deep", &[], true, true), []);
     // The run may have listed the folder that it is in.
     assert_eq!(of("tmp/nested", &[], true, false), []);
     assert_eq!(of("tmp", &[], true, false), all("tmp/t-Ab", false));
-    // The name alone says nothing, nor does it of a folder that is new as well.
+    // The name alone says nothing, nor does it of a folder that is new as well, whether or
+    // not the row says so.
     assert_eq!(of("tmp/nested", &[], false, true), []);
     assert_eq!(of("tmp/nested/new", &["tmp/nested/new"], true, true), []);
+    assert_eq!(of("tmp/nested/more", &[], true, true), []);
     assert_eq!(
         of("tmp/new", &["tmp/new"], true, true),
         all("tmp/new", false)

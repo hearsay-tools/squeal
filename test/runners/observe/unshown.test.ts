@@ -16,9 +16,13 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [`${again}${make}`, true],
     [`${again}${make} fs.readdirSync(d);`, true],
     [`${again}${make} fs.mkdtempSync(d + "/u-"); fs.readdirSync(d);`, true],
-    // This one is in `directories`.
-    [`${make} fs.readdirSync("out/in");`, true],
-    [`${again}${make} fs.readdirSync("out");`, true],
+    [`${make} fs.readdirSync("src"); fs.readFileSync("src/a"); fs.statSync("src");`, true],
+    // At the folder around it or above it.
+    [`${make} fs.readdirSync("out/in");`, undefined],
+    [`${again}${make} fs.readdirSync("out");`, undefined],
+    [`${make} fs.readdirSync(".");`, undefined],
+    [`${make} fs.readdirSync(".", { recursive: true });`, undefined],
+    ['const d = fs.mkdtempSync("t-"); fs.readdirSync(".");', undefined],
     [`${again}${make} fs.readdirSync("out/in");`, undefined],
     [`${again} fs.readdirSync("out/in"); ${make}`, undefined],
     [`${again}${make} await fs.promises.readdir("out/in");`, undefined],
@@ -29,15 +33,139 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [`${again}${make} for await (const _ of fs.promises.glob("out/in/*"));`, undefined],
     [`${again}${make} fs.readdirSync(Buffer.from("out/in"));`, undefined],
     [`${again}${make} process.chdir("out"); fs.readdirSync("in"); process.chdir("..");`, undefined],
-    [`${again}${make} fs.symlinkSync("out/in", "link"); fs.readdirSync("link");`, undefined],
+    [`${again}${make} fs.readdirSync("link");`, undefined],
     // The names come to the test by another folder.
     [`${make} fs.cpSync("out/in", "copy", { recursive: true });`, undefined],
     [`${make} await fs.promises.cp("out", "copy", { recursive: true });`, undefined],
     [`${make} fs.renameSync("out/in", "moved"); fs.renameSync("moved", "out/in");`, undefined],
     [`${make} fs.watch("out/in").close();`, undefined],
-    // Not of the folder that lies around it.
-    [`${make} fs.cpSync(d, "copy", { recursive: true }); fs.renameSync("copy", "moved");`, true],
-    [`${make} fs.writeFileSync("a", ""); fs.renameSync("a", "out/b");`, true],
+    [`${make} fs.cpSync("link", "copy", { recursive: true, dereference: true });`, undefined],
+    // Its times and its number of links change with each name in it.
+    [`${make} fs.statSync("out/in");`, undefined],
+    [`fs.statSync("out/in"); ${make}`, undefined],
+    [`fs.existsSync("out/in"); fs.statSync("out/in"); ${make}`, undefined],
+    [`${make} fs.lstatSync("out/in", { bigint: true });`, undefined],
+    [`${make} await new Promise((r) => fs.stat("out/in", r));`, undefined],
+    [`${make} await new Promise((r) => fs.lstat("out/in", r));`, undefined],
+    [`${make} await fs.promises.stat("out/in");`, undefined],
+    [`${make} await fs.promises.lstat("out/in");`, undefined],
+    [
+      `${make} const h = await fs.promises.open("out/in"); await h.stat(); await h.close();`,
+      undefined,
+    ],
+    [`${make} const h = fs.openSync("out/in"); fs.fstatSync(h); fs.closeSync(h);`, undefined],
+    [
+      `${make} const h = fs.openSync("out/in"); await new Promise((r) => fs.fstat(h, r));`,
+      undefined,
+    ],
+    [`fs.existsSync("link"); fs.statSync("link"); ${make}`, undefined],
+    [`process.chdir("out/in"); fs.statSync("."); process.chdir("../.."); ${make}`, undefined],
+    [
+      'const d = fs.mkdtempSync("t-"); fs.writeFileSync(`${d}/f`, "x"); fs.statSync(".");',
+      undefined,
+    ],
+    // Whether it is there says no more, and no other folder has a link or a time of it.
+    [`${make} fs.existsSync("out/in"); fs.accessSync("out/in");`, true],
+    [`${make} fs.statSync(d); fs.statSync(d + "/f"); fs.fstatSync(fs.openSync(d));`, true],
+    [`${make} fs.statSync("out");`, undefined],
+    [`${make} fs.statSync(".");`, undefined],
+    [`${make} fs.mkdtempSync(d + "/u-"); fs.statSync(d);`, true],
+    // Node asks for its own use, and the test gets no result.
+    [`${make} await new Promise((r) => fs.realpath(d, r));`, true],
+    [`${make} await fs.promises.cp("src", d, { recursive: true });`, true],
+    [`${make} await new Promise((r) => fs.cp("src", d + "/b", { recursive: true }, r));`, true],
+    // And for the test.
+    [`${make} await promisify(fs.stat)("out/in");`, undefined],
+    [
+      `${make} setImmediate(fs.stat, "out/in", () => {}); await promisify(setTimeout)(9);`,
+      undefined,
+    ],
+    [`${make} ["out/in"].forEach((f) => fs.statSync(f)); ["out/in"].map(fs.statSync);`, undefined],
+    // Both names of one folder.
+    [
+      'const d = fs.mkdtempSync("link/t-"); fs.writeFileSync(`${d}/f`, "x"); fs.statSync("out/in");',
+      undefined,
+    ],
+    // What the run leaves elsewhere can hold the name, and the next run can look there first.
+    [`${make} fs.symlinkSync(d, "latest");`, undefined],
+    [
+      `${make} fs.symlinkSync("in/" + d.slice(7), "out/latest"); fs.readlinkSync("out/latest");`,
+      undefined,
+    ],
+    [`fs.readlinkSync("link"); ${make}`, undefined],
+    [`${make} fs.writeFileSync("latest.txt", d);`, undefined],
+    [`${make} fs.appendFileSync("latest.txt", d);`, undefined],
+    [`${make} await new Promise((r) => new fs.WriteStream("latest.txt").end(d, r));`, undefined],
+    [`${make} await fs.promises.writeFile("latest.txt", d);`, undefined],
+    [
+      `${make} const h = fs.openSync("latest.txt", "w"); fs.writeSync(h, d); fs.closeSync(h);`,
+      undefined,
+    ],
+    [
+      `const h = await fs.promises.open("latest.txt", "w"); ${make} await h.write(d); await h.close();`,
+      undefined,
+    ],
+    [
+      `const s = fs.createWriteStream("latest.txt"); ${make} await new Promise((r) => s.end(d, r));`,
+      undefined,
+    ],
+    [
+      `let go; const name = new Promise((r) => { go = r; }); const w = fs.promises.writeFile("latest.txt", (async function* () { yield await name; })()); ${make} go(d); await w;`,
+      undefined,
+    ],
+    [
+      `const b = Buffer.alloc(13); const w = fs.promises.writeFile("latest.txt", b); ${make} b.write(d); await w;`,
+      undefined,
+    ],
+    [`${make} fs.mkdirSync("seen/" + d, { recursive: true });`, undefined],
+    [`${make} fs.cpSync(d, "copy", { recursive: true });`, undefined],
+    [`${make} fs.renameSync(d, "out/b");`, undefined],
+    [`${make} fs.linkSync(d + "/f", "out/b");`, undefined],
+    [`fs.renameSync("out/in", "moved"); fs.mkdirSync("out/in"); ${make}`, undefined],
+    [
+      'const id = randomUUID(); fs.writeFileSync("latest.txt", id); const d = `out/in/${id}`; fs.mkdirSync(d); fs.writeFileSync(`${d}/f`, "x");',
+      undefined,
+    ],
+    // Also before there was a name: the next run finds it, and can fail there.
+    [`fs.writeFileSync("a", "x"); ${make}`, undefined],
+    [`fs.mkdirSync("new/er", { recursive: true }); ${make}`, undefined],
+    ...[
+      'fs.mkdirSync("out/new", { mode: 0o700 });',
+      'await fs.promises.mkdir("out/new", { mode: 0o700 });',
+      'await new Promise((r) => fs.mkdir("out/new", { mode: 0o700 }, r));',
+      'fs.mkdirSync("out/new", { mode: 0o700, recursive: true });',
+      'fs.mkdirSync("out/new"); fs.mkdirSync("out/new", { recursive: true });',
+    ].map((made): [string, undefined] => [
+      `${made} const d = fs.mkdtempSync("out/new/t-"); fs.writeFileSync(d + "/f", "x");`,
+      undefined,
+    ]),
+    // It stays in the folder, or makes nothing.
+    [`${make} fs.mkdirSync("src", { recursive: true });`, true],
+    [
+      `${make} fs.symlinkSync("f", d + "/l"); fs.readlinkSync(d + "/l"); fs.renameSync(d + "/l", d + "/m");`,
+      true,
+    ],
+    [`${make} fs.cpSync(d + "/f", d + "/g"); fs.chmodSync(d + "/g", 0o600);`, true],
+    [`${make} fs.utimesSync(d, 1, 1); fs.rmSync(d + "/f"); fs.writeFileSync(d + "/f", "");`, true],
+    [
+      'const d = `out/in/${randomUUID()}`; fs.mkdirSync(d); fs.writeFileSync(`${d}/f`, "x"); fs.readdirSync(d);',
+      true,
+    ],
+    [`${make} fs.symlinkSync("../../../src/a", d + "/l"); fs.readFileSync(d + "/l");`, true],
+    // A link in it leads out of it.
+    [
+      `${make} fs.symlinkSync("../../../latest.txt", d + "/l"); fs.writeFileSync(d + "/l", d);`,
+      undefined,
+    ],
+    [
+      `${make} fs.symlinkSync("../..", d + "/up"); fs.mkdirSync(d + "/up/a/b", { recursive: true });`,
+      undefined,
+    ],
+    // That it was not there says nothing of who makes it.
+    [`${make} fs.statSync("seen", { throwIfNoEntry: false }); fs.mkdirSync("seen");`, undefined],
+    [`${make} fs.symlinkSync("..", d + "/up"); fs.writeFileSync(d + "/up/b", d);`, undefined],
+    [`${make} fs.symlinkSync("..", d + "/up"); fs.readdirSync(d + "/up");`, undefined],
+    [`${make} fs.symlinkSync("..", d + "/up"); fs.statSync(d + "/up");`, undefined],
     // Nobody knows what these looked at, also if one of them says so.
     [`${make} ${child('readdirSync("out/in")')}`, undefined],
     [`${make} ${child('existsSync("x")')}`, undefined],
@@ -48,10 +176,15 @@ describe("observedInputs: made-up folders beside which the test saw nothing unsa
     [`${make} await new Worker("1", { eval: true }).terminate();`, undefined],
     [`${make} await new Worker("1", { eval: true, env: SHARE_ENV }).terminate();`, undefined],
   ])("%s", (body, unshown) => {
-    const seen = observe({
-      "main.mjs": `import fs from "node:fs"; import { exec, execFileSync, execSync, spawnSync } from "node:child_process"; import { SHARE_ENV, Worker } from "node:worker_threads"; ${body} fs.existsSync(d + "/f"); process.stdout.write(d);`,
-      "out/in/old": "x",
-    });
+    const seen = observe(
+      {
+        "main.mjs": `import fs from "node:fs"; import { exec, execFileSync, execSync, spawnSync } from "node:child_process"; import { randomUUID } from "node:crypto"; import { promisify } from "node:util"; import { SHARE_ENV, Worker } from "node:worker_threads"; ${body} fs.existsSync(d + "/f"); process.stdout.write(d);`,
+        "out/in/old": "x",
+        "src/a": "1",
+      },
+      "main.mjs",
+      { links: { link: "out/in" } },
+    );
     expect(seen.inputs[0]?.temporary).toContain(seen.stdout);
     expect(seen.inputs[0]?.unshown).toBe(unshown);
   });
