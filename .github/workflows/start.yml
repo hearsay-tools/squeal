@@ -1,0 +1,72 @@
+name: Probe 1413 start
+on: {push: {branches: ['probe/1413-entry-start*']}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  T: x86_64-unknown-linux-musl
+  BASE: 033bcaae9727e10625a46d636443bb399183c9d9
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  start:
+    name: Where the time of a start with new worktrees goes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none"}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: The line of beta.268 and the two changes on it
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools "linux-tools-$(uname -r)" linux-tools-common > /dev/null
+          P=$RUNNER_TEMP/packages; mkdir -p $P/stable $P/base $RUNNER_TEMP/in
+          gh run download 53157254663 -n squeal-linux-x64 -D $RUNNER_TEMP/in
+          tar xzf "$(find $RUNNER_TEMP/in -name squeal-linux-x64.tar.gz)" -C $P/base
+          git archive squeal--v0.1.812 plugins/claude-code | tar x -C $P/stable --strip-components=2
+          V=$(node -p "require('$P/base/bundle.json').version")
+          git worktree add -q --detach $RUNNER_TEMP/line $BASE; cd $RUNNER_TEMP/line/rust
+          rustup toolchain install && rustup target add "$T"
+          for n in before after; do
+            case $n in before) git checkout -qf 6806721533;; after) git checkout -qf 59565068c1;; esac
+            git log --oneline -1; git checkout -qf -- ../package.json; sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" ../package.json
+            cargo build -q --locked --release --target "$T" -p squeal-cli
+            [ -d $P/$n ] || cp -a $P/base $P/$n
+            cp target/$T/release/squeal $P/$n/bin/squeal; $P/$n/bin/squeal --version
+          done
+      - uses: actions/checkout@v4
+        with: {path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: project/package.json}
+      - name: The scenes
+        run: |
+          set -euo pipefail
+          C=1c4034343015b754f5892789f8f02141aeeb48ca
+          git -C project fetch -q origin refs/squeal/$C
+          git -C project show FETCH_HEAD:squeal-results.json.gz > $RUNNER_TEMP/results.json.gz
+          (cd project && pnpm install --frozen-lockfile > /dev/null)
+          export D17_PROJECT=$PWD/project D17_RESULTS=$RUNNER_TEMP/results.json.gz D17_CGROUP=/sys/fs/cgroup/d17
+          P=$RUNNER_TEMP/packages; O=$RUNNER_TEMP/out; mkdir $O
+          sudo mkdir -p $D17_CGROUP/harness; sudo chown -R "$(id -u):$(id -g)" $D17_CGROUP
+          echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
+          sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
+          r=0
+          for order in "before after stable" "after before"; do r=$((r+1)); for a in $order; do
+            echo "== $a round $r $(date -u +%T)"; export PERF=
+            timeout 1800 node probe706/start.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 || { rc=1; tail -8 $O/$a-$r.txt | cut -c1-600; }
+            sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true; rm -rf ~/work/used-$a; df -h / | tail -1
+          done; done
+          echo "=== READ"; python3 probe706/read.py $O; python3 probe706/marks.py $O/*.marks
+          grep -hoE "marked as made here|[0-9]+ of [0-9]+ marked.*" $O/*.daemon.log | sort | uniq -c | head -20
+          for f in $O/*.daemon.log; do echo "== $f"; grep -iE "walk|import list|marked" $f | tail -6 | cut -c1-300; done
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: {name: start, path: "${{ runner.temp }}/out", retention-days: 5}

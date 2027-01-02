@@ -242,12 +242,9 @@ await kit.measure(async () => {
   await stopAll();
   await scene("1 a new daemon, one known worktree", trees, false);
   await stopAll();
-  more(3);
-  await scene("2 a new daemon, one known and three new worktrees, with hooks", trees, true);
-  await stopAll();
-  await scene("3 a new daemon, four known worktrees", trees, false);
-  await scene("4 one new worktree, the daemon is up", more(1), false);
-  await scene("5 one more", more(1), false);
-  await stopAll();
+  for (const n of ["2", "3"]) {
+    await scene(`${n} the same again`, trees, false);
+    await stopAll();
+  }
 });
 if (!kit.record.finished) process.exitCode = 1;
