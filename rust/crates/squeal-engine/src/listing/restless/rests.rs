@@ -9,10 +9,12 @@ const PROBE_MS: u64 = 250;
 /// A test that lists more folders than this only rests.
 const MOST: usize = 1_000;
 /// What a run started and left behind can write after each run, and the end of
-/// that would begin the next. So after so many rests in a row the folder has to
-/// stand still for longer each time, up to this.
-const RESTS: u32 = 5;
-const RARE_MS: u64 = 600_000;
+/// that would begin the next. So each time the folder has to stand still for twice
+/// as long, and after so many rounds in a row its tests only rest. Somebody else
+/// writes at other times too, see `Folder::touched`.
+const ROUNDS: u32 = 10;
+/// A round is forgotten after this. A few runs of a slow test take a while.
+const KEPT_MS: u64 = 600_000;
 
 pub(super) struct Probe {
     at: u64,
@@ -36,11 +38,26 @@ impl Probe {
 
 impl Folder {
     pub(super) fn suspect(&mut self, now: u64) {
-        self.probe = None;
-        if !self.hidden {
-            self.rests += 1;
-            self.probe = Some(Probe::new(now));
+        self.probe = (!self.hidden && self.rounds < ROUNDS).then(|| Probe::new(now));
+    }
+    /// One that is not hidden moved. `own`: a run that lists it can have done that.
+    /// The first move after it was listed again is always one of its runs if they
+    /// leave somebody behind, and seldom if somebody else writes there.
+    pub(super) fn touched(&mut self, own: bool) {
+        if std::mem::take(&mut self.untouched) && !own {
+            self.rounds = 0;
         }
+    }
+    /// Somebody asks for a result. A moment of stillness is enough then, and there
+    /// is one more round.
+    pub(super) fn asked(&mut self) {
+        self.rounds = self.rounds.min(ROUNDS - 1);
+        if self.hidden {
+            (self.pause, self.checked) = (self.pause.min(STILL_MS), 0);
+        }
+    }
+    pub(super) fn remembers(&self, since: u64) -> bool {
+        self.rounds > 0 && since < KEPT_MS
     }
     /// What such a look found. It hides the folder if somebody writes there.
     pub(super) fn probed(&mut self, read: Option<Read>, now: u64) {
@@ -51,9 +68,10 @@ impl Folder {
             // The runs that it refused were moves too.
             self.moves = MOVES - 1;
             self.moved(now, u64::MAX, false);
-            if let Some(more @ 1..) = self.rests.checked_sub(RESTS) {
-                self.pause = (LONGEST_MS << more.min(5)).min(RARE_MS);
-            }
+            // However many tests list it, this is one round.
+            let longer = (STILL_MS << self.rounds.min(5)).min(LONGEST_MS);
+            self.pause = self.pause.max(longer);
+            self.rounds += 1;
             self.seen = read;
             self.found(now);
             return;
