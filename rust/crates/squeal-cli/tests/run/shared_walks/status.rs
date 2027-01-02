@@ -300,6 +300,69 @@ fn a_list_that_never_comes() {
         }
     }
 }
+/// What a status of all tests says while lists are open is no pass, in text and JSON.
+fn no_pass(r: &Repo, args: &[&str]) -> Value {
+    let (_, text) = cli(r, &r.root, &[&["status"], args].concat());
+    assert!(text.contains(OPEN), "{args:?}: {text}");
+    for line in text.lines().filter(|l| l.contains("nown failures")) {
+        let open = line.contains(OPEN) && line.contains(HELP);
+        assert!(open && !line.contains("current"), "{args:?}: {text}");
+    }
+    let (_, told) = status(r, args);
+    assert!(told["unconfirmedImports"].as_i64() > Some(0), "{told}");
+    let note = told["unconfirmedNote"].as_str().unwrap();
+    assert!(note.contains(OPEN), "{note}");
+    if let wait @ Value::Object(_) = &told["wait"] {
+        assert_eq!(wait["complete"].as_bool(), Some(false), "{wait}");
+        assert_eq!(wait["unconfirmedImports"], told["unconfirmedImports"]);
+    }
+    told
+}
+/// The limit can come before the daemon has said whether lists are open. That is not
+/// known then, and no pass.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_limit_that_ends_before_the_daemon_says_it_leaves_no_pass() {
+    let r = started("hangs");
+    open(&r);
+    for limit in ["--wait=0", "--wait=1", "--wait=25"] {
+        for _ in 0..5 {
+            let told = no_pass(&r, &[limit]);
+            assert!(!told["wait"].is_null(), "{told}");
+            let untold = told["unconfirmedUntold"].as_bool() == Some(true);
+            assert!(untold || limit != "--wait=0", "{told}");
+        }
+        let (code, text) = cli(&r, &r.root, &["status", limit, "t0.test.mjs"]);
+        assert_eq!(code, Some(3), "{limit}: {text}");
+    }
+}
+/// Nor is it known from one that does not answer. Without a wait nothing vouches for
+/// the store then either.
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires pnpm install"]
+fn a_daemon_that_does_not_answer_leaves_no_pass() {
+    use crate::daemon::deadline::{daemon_pid, signal};
+    struct Stopped(String);
+    impl Drop for Stopped {
+        fn drop(&mut self) {
+            signal(&self.0, "CONT");
+        }
+    }
+    let r = started("hangs");
+    open(&r);
+    let stopped = Stopped(daemon_pid(&r.root.join(".git")));
+    signal(&stopped.0, "STOP");
+    let (_, text) = cli(&r, &r.root, &["status"]);
+    assert!(text.contains("No verdict"), "{text}");
+    assert!(!text.contains("all 4 test files current"), "{text}");
+    let told = no_pass(&r, &["--wait=1000"]);
+    assert_eq!(told["unconfirmedUntold"].as_bool(), Some(true), "{told}");
+    for args in [&["t0.test.mjs"][..], &["--wait=1000", "t0.test.mjs"]] {
+        let (code, text) = cli(&r, &r.root, &[&["status"], args].concat());
+        assert_eq!(code, Some(3), "{text}");
+    }
+}
 /// A process that the configuration leaves behind holds nothing up by itself.
 #[test]
 #[ignore = "requires pnpm install"]

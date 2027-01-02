@@ -188,6 +188,10 @@ daemon that listens.
   Before its first listing since the start the daemon knows of no file at all
   (`total` is 0). Then that is the number of all current results but those of
   node:test: Squeal makes their lists itself, and the start compared them (032-1051).
+  If the daemon did not say the number before the limit, or is too busy to say it,
+  that is not "none" (`Daemon.unconfirmed` is None): the answer has the same shape,
+  with the number of results that can be open, `unconfirmedUntold: true`, and a
+  sentence that says so. `--wait=0` never gets a report, so it always ends like that.
   A list that never comes ends at the limit, without a verdict and with exit 3.
   Everything reads `WorktreeEngine::has_unconfirmed` or `unconfirmed()`.
   A confirmed list can turn back (032-1413): one that is another here puts all

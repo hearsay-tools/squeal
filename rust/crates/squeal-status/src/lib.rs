@@ -80,7 +80,8 @@ pub struct Daemon {
     pub busy: bool,
     /// Test files whose imports it has not read anew since it took them from the
     /// store. Their results can be of other imports until then (032-1425).
-    pub unconfirmed: i64,
+    /// None: it did not say, which is not the same as none.
+    pub unconfirmed: Option<i64>,
     /// It has listed no test file since its start, so that is each of them.
     pub unlisted: bool,
 }
