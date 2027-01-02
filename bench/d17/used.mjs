@@ -43,6 +43,10 @@ function gits() {
   kit.git(first, "update-index", "--untracked-cache");
   execFileSync("git", ["status"], { cwd: first, env: side.env, stdio: "ignore" });
   ask("with git's untracked cache, as the daemon asks", [...status, ...all]);
+  const every = ["-c", "status.showUntrackedFiles=all", "-c", "core.untrackedCache=true"];
+  execFileSync("git", [...every, "status"], { cwd: first, env: side.env, stdio: "ignore" });
+  ask("with git's untracked cache of every file, as the daemon asks", [...every, ...status, ...all]);
+  ask("with git's untracked cache of every file, without ignored files", [...every, ...status, "--untracked-files=all"]);
   ask("with git's untracked cache, without ignored files", [...status, "--untracked-files=all"]);
 }
 
@@ -129,6 +133,7 @@ await kit.measure(async () => {
   if (taken.code !== 0) kit.wrong("import", taken.text);
   writeFileSync(join(side.env.HOME, "probe.log"), "");
   const began = now();
+  kit.note(execFileSync("git", ["--version"], { encoding: "utf8" }).trim());
   await side.squeal(["start"], { cwd: first });
   if (!(await listed(first, "first start"))) return;
   kit.cell("first start until all test files are listed", seconds(began));

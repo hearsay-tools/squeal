@@ -1,5 +1,6 @@
 // The measured run of one runner: `node leg.mjs <arm> <install> <lane> <files> <out.json>`, started by job.sh.
 import { execFileSync } from "node:child_process";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { project, put } from "../runners/project.mjs";
 import { now, sleep } from "../runners/side.mjs";
@@ -178,10 +179,12 @@ async function hooks() {
 }
 
 async function session() {
+  writeFileSync(join(side.env.HOME, "probe.log"), "");
   if (!(await kit.begin(first, "first run"))) return;
   await kit.quiet(first);
   await sleep(3000);
   await edits();
+  copyFileSync(join(side.env.HOME, "probe.log"), `${out}.probe.log`);
   return;
   if (!docker) {
     await hooks();
