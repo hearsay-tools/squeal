@@ -73,6 +73,8 @@ pub struct Exchange {
     route: Route,
     reply: H,
     private: Option<Private>,
+    /// When a wait for news ends. The daemon counts from the same start.
+    news_by: Option<Instant>,
     /// Of the last poll, while that one is still to be followed by another.
     line: Option<socket::Line>,
 }
@@ -181,16 +183,28 @@ impl Client {
         let Reply::Hook { route, reply } = first else {
             return Err(Error::Invalid);
         };
+        self.opened(op, hook, route, reply, private)
+            .received(cancelled)
+    }
+
+    fn opened(
+        self,
+        op: Operation,
+        original: Hook,
+        route: Route,
+        reply: H,
+        private: Option<Private>,
+    ) -> Exchange {
         Exchange {
+            news_by: controls::news_by(&original),
             client: self,
             op,
-            original: hook,
+            original,
             route,
             reply,
             private,
             line: None,
         }
-        .received(cancelled)
     }
 
     fn check(&self, hook: &Hook, cancelled: &AtomicBool) -> Result<Instant> {

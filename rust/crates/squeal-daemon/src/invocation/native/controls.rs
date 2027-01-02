@@ -1,13 +1,29 @@
 use super::*;
-use squeal_hooks::Action;
-use std::thread;
+use squeal_hooks::{Action, Event, MAX_WAIT_MS};
+use std::{thread, time::SystemTime};
 
 /// A wait says at least this often that it is still there.
 const HELD: Duration = Duration::from_secs(60);
 /// Between two looks at the caller's own cancellation.
 const LOOK: Duration = Duration::from_secs(1);
-/// Left for the last poll of a wait, which ends it in the daemon.
+/// Left for the last poll before the caller itself ends.
 const LAST: Duration = Duration::from_secs(3);
+/// The longest wait ends before the hour that a harness gives its waiter.
+const _: () = assert!(MAX_WAIT_MS as u128 + LAST.as_millis() < 3_600_000);
+
+/// Also right for a wait that is admitted again: it keeps its first start.
+pub(super) fn news_by(hook: &Hook) -> Option<Instant> {
+    let (Action::Prepare(p) | Action::PrepareKept(p)) = &hook.action else {
+        return None;
+    };
+    let Event::Wait { timeout_ms } = p.event else {
+        return None;
+    };
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let waited = now.ok()?.as_millis() as i64 - p.started_ms;
+    let left = (i64::from(timeout_ms) - waited).clamp(0, timeout_ms.into());
+    Some(Instant::now() + Duration::from_millis(left as u64))
+}
 
 impl Exchange {
     /// Inspect before deciding whether to poll, hand off output or finish.
@@ -50,7 +66,9 @@ impl Exchange {
             let remaining = due.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 // Still open: until it closes there is no news to ask for.
-                let until = (due + HELD).min(by.checked_sub(LAST).unwrap_or(due));
+                // The poll at the end of the wait is the one that records it.
+                let end = by.checked_sub(LAST).unwrap_or(due);
+                let until = (due + HELD).min(self.news_by.map_or(end, |at| at.min(end)));
                 let now = Instant::now();
                 if let Some(line) = &self.line
                     && now < until
