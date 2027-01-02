@@ -1,0 +1,26 @@
+#[test]
+fn review269_time() {
+    use std::{time::Instant,sync::Barrier,thread};
+    let t = Tree::new("wide-time", "", &["src/seed"]);
+    let dir = t.root().join("src");
+    for i in 1..50_000 { fs::File::create(dir.join(i.to_string())).unwrap(); }
+    let l=&t.listing;
+    for n in [1,8] {
+        let b=&Barrier::new(n);
+        let mut ms=thread::scope(|s| {
+            let handles:Vec<_>=(0..n).map(|_|s.spawn(move || {
+                let mut times=vec![];
+                for i in 0..22 {
+                    b.wait();
+                    let a=Instant::now();
+                    std::hint::black_box(l.read_launch(TOTAL,None).unwrap().unwrap());
+                    if i>0 {times.push(a.elapsed().as_secs_f64()*1000.);}
+                }
+                times
+            })).collect();
+            handles.into_iter().flat_map(|h|h.join().unwrap()).collect::<Vec<_>>()
+        });
+        ms.sort_by(f64::total_cmp);
+        println!("MEASURE {n} concurrent 50000 files {} launches median {:.3}ms p95 {:.3}ms", ms.len(),ms[ms.len()/2],ms[ms.len()*95/100]);
+    }
+}

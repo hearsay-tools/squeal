@@ -1,0 +1,60 @@
+#[test]
+fn review269_pause() {
+    let (from,file)=donor("");let r=clone(&from.root);let mut child=r.start();r.has_none("before stop");
+    let signal=|s:&str| assert!(Command::new("kill").args([s,&child.id().to_string()]).status().unwrap().success());
+    signal("-STOP");
+    let start=Instant::now();
+    let out=r.cmd("timeout").arg("12").arg(env!("CARGO_BIN_EXE_squeal")).arg("import").arg(&file).output().unwrap();
+    let elapsed=start.elapsed();signal("-CONT");
+    println!("SIGSTOP elapsed={elapsed:?} {out:?}");
+    assert!(out.status.success());assert!(r.count("select count(*) from imports")>0);
+    r.stop();child.wait().unwrap();
+}
+#[test]
+fn review269_fresh() {
+    let (from,file)=donor("");let r=clone(&from.root);
+    println!("DRY {}",r.run(&["import",file.to_str().unwrap(),"--dry-run"],0));
+    println!("FRESH {}",r.run(&["import",file.to_str().unwrap()],0));
+    println!("DOWN {}",r.status(&[],0)["daemon"]["state"]);
+    assert!(!r.layout().is_some_and(|s|socket::ping(&s,Instant::now()+Duration::from_secs(1)).is_ok()));
+    let mut child=r.start();let (state,origin)=r.state();println!("COLD {state} {origin} runs={}",r.count(RUNS));
+    assert!(origin.starts_with("import:"));assert_eq!(r.count(RUNS),0);r.stop();child.wait().unwrap();
+}
+#[test]
+fn review269_race() {
+    let (from,file)=donor("");let r=clone(&from.root);let mut child=r.start();r.has_none("before");
+    let test=r.root.join("x.test.mjs");let path=r.root.join(".git/squeal/store.sqlite");
+    let relay=relay::Relay::replying(&r,move |c,_| {
+        if c.tag==15 && c.body.contains("\"stored\"") {
+            let db=rusqlite::Connection::open(&path).unwrap();
+            let n:i64=db.query_row("SELECT count(*) FROM imports",[],|row|row.get(0)).unwrap();
+            assert!(n>0);println!("EDIT after {n} imports before forwarding stored");
+            fs::write(&test,"import test from 'node:test';test('red',()=>{throw Error('edited')});").unwrap();
+        }
+        None
+    });
+    let out=r.cmd(env!("CARGO_BIN_EXE_squeal")).env("XDG_RUNTIME_DIR",relay.runtime()).arg("import").arg(&file).output().unwrap();relay.drain();
+    println!("EDIT {out:?} {}",relay.timeline());assert!(out.status.success());
+    assert!(relay.calls().iter().any(|c|c.tag==15 && c.forwarded));
+    let hand=r.cmd("node").args(["--test","x.test.mjs"]).output().unwrap();println!("HAND {:?}",hand.status.code());assert_eq!(hand.status.code(),Some(1));
+    let wait=r.status(&["--wait","15000","x.test.mjs"],1);println!("EDIT wait {} runs={}",wait["selection"]["result"],r.count(RUNS));assert_eq!(wait["selection"]["result"],"fail");
+    r.stop();child.wait().unwrap();
+}
+#[test]
+fn review269_trees() {
+    let (from,file)=donor("");let r=clone(&from.root);let mut child=r.start();r.has_none("before");
+    let peer=r.peer();peer.run(&["start"],0);
+    let relay=relay::Relay::new(&r, |_|false);
+    let out=r.cmd(env!("CARGO_BIN_EXE_squeal")).env("XDG_RUNTIME_DIR",relay.runtime()).arg("import").arg(&file).output().unwrap();relay.drain();
+    assert!(out.status.success());let calls=relay.calls();let asked:Vec<_>=calls.iter().filter(|c|c.tag==15).collect();
+    println!("TREES {} {asked:?}",relay.timeline());assert_eq!(asked.len(),1);assert!(asked[0].body.contains(r.root.to_str().unwrap()));assert!(!asked[0].body.contains(peer.root.to_str().unwrap()));r.shown();
+    r.stop();child.wait().unwrap();
+}
+#[test]
+fn review269_busy() {
+    let (from,file)=donor("");let r=clone(&from.root);let mut child=r.start();r.has_none("before");
+    let relay=relay::Relay::replying(&r,|c,_| (c.tag==15).then_some(relay::Instead::Refuse(squeal_daemon::socket::Refusal::Busy)));
+    let a=Instant::now();let out=r.cmd(env!("CARGO_BIN_EXE_squeal")).env("XDG_RUNTIME_DIR",relay.runtime()).arg("import").arg(&file).output().unwrap();let elapsed=a.elapsed();relay.drain();
+    println!("BUSY {elapsed:?} {} attempts {out:?}",relay.calls().iter().filter(|c|c.tag==15).count());assert!(out.status.success());assert!(r.count("select count(*) from imports")>0);
+    r.stop();child.wait().unwrap();
+}

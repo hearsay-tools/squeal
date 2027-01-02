@@ -1,0 +1,101 @@
+name: Review small269
+on:
+  push:
+    branches: [probe/review-small269-1502850a]
+permissions: {contents: read}
+env:
+  CARGO_BUILD_JOBS: '4'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gates, engine, cli]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 8}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/r/target" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(which node)" >> "$GITHUB_ENV"
+          cp -r .review269 "$RUNNER_TEMP/r/probes"
+          git switch --detach 141dbd6241d54efcd65f04a58f5b17c6790836f8
+          git rev-parse HEAD
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.part == 'gates'
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code
+      - if: matrix.part != 'gates'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - if: matrix.part != 'gates'
+        working-directory: rust
+        run: rustup toolchain install && cargo fmt --check
+      - if: matrix.part == 'engine'
+        name: launch proofs and timing
+        working-directory: rust
+        run: |
+          p=crates/squeal-engine/src/listing/scratch
+          run() { cargo test --locked -p squeal-engine --lib "$@" -- --nocapture --test-threads=1; }
+          run listing::scratch::tests::
+          cat "$TMPDIR/probes/timing" >> "$p/tests.rs"
+          export CARGO_PROFILE_TEST_OPT_LEVEL=0
+          measure() { cargo --config 'profile.test.package.squeal-engine.opt-level=3' test --locked -p squeal-engine --lib review269_time -- --nocapture; }
+          echo MERGED
+          measure
+          sed -i '/if self.left == least {/{n;s/return Ok(());/break;/;}' "$p/launch.rs"
+          git diff -- "$p/launch.rs"
+          if run a_directory_too_costly_to_read_at_launch_proves_nothing > "$TMPDIR/cut" 2>&1; then exit 1; fi
+          cat "$TMPDIR/cut"
+          grep 'test result: FAILED. 0 passed; 1 failed' "$TMPDIR/cut"
+          echo BASE
+          git show HEAD^^2^:rust/"$p/launch.rs" > "$p/launch.rs"
+          if run a_directory_too_costly_to_read_at_launch_proves_nothing > "$TMPDIR/base" 2>&1; then exit 1; fi
+          cat "$TMPDIR/base"
+          grep 'test result: FAILED. 0 passed; 1 failed' "$TMPDIR/base"
+          measure
+      - if: always() && matrix.part == 'engine'
+        name: real Vitest
+        working-directory: rust
+        run: |
+          git restore crates/squeal-engine/src/listing/scratch/{launch,tests}.rs
+          cat "$TMPDIR/probes/scene" >> crates/squeal-engine/tests/assembly/scratch.rs
+          cargo test --locked -p squeal-engine --test assembly review269_ -- --nocapture --test-threads=1
+      - if: matrix.part == 'cli'
+        name: imports and real daemon
+        working-directory: rust
+        run: |
+          cd crates/squeal-cli/tests/status_wait
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' mod.rs relay.rs pruned.rs
+          cat "$TMPDIR/probes/import" >> imported.rs
+          cd ../../../..
+          cargo test --locked -p squeal-cli --test cli beside_a_daemon_counts_without_a_run review269_ -- --include-ignored --nocapture --test-threads=1
+      - if: always() && matrix.part == 'cli'
+        name: without request
+        working-directory: rust
+        run: |
+          f=crates/squeal-cli/src/transfer/daemon.rs
+          git show HEAD^2^:rust/"$f" > "$f"
+          if cargo test --locked -p squeal-cli --test cli an_import_beside_a_daemon_counts_without_a_run review269_pause -- --nocapture --test-threads=1 > "$TMPDIR/before" 2>&1; then exit 1; fi
+          cut -c1-800 "$TMPDIR/before"
+          grep 'test result: FAILED. 1 passed; 1 failed' "$TMPDIR/before"
+      - if: always() && matrix.part != 'gates'
+        run: du -sh "$CARGO_TARGET_DIR"

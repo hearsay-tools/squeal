@@ -1,0 +1,30 @@
+fn review269_scene(which: &str, body:&str) -> (Scratch, WorktreeEngine) {
+    let t=Scratch::new(which);
+    project(&t,"",&[],&[],body);
+    for i in 0..5000 {put(&t,&format!("big/{i}"));}
+    let e=WorktreeEngine::start(t.reg(), Seed::default(),0).unwrap();
+    (t,e)
+}
+#[test]
+fn review269_left() {
+    let (_t,mut e)=review269_scene("left","if(fs.existsSync('big/marker'))throw Error('found'); fs.writeFileSync('big/marker','1');read('big/marker','1');");
+    let d=result(&mut e,0).files[0].decision;
+    println!("LEFT first {d:?}"); assert_eq!(d,Decision::Unstable);
+    until(||{pump(&mut e,0);e.status().files[0].current});
+    assert_eq!(e.status().files[0].known.clone().unwrap().states[0].outcome,Outcome::Fail);
+    e.shutdown().unwrap();
+}
+#[test]
+fn review269_gone() {
+    let (_t,mut e)=review269_scene("gone","fs.writeFileSync('big/marker','1');read('big/marker','1');fs.unlinkSync('big/marker');");
+    saves(&mut e);e.shutdown().unwrap();
+}
+#[test]
+fn review269_before() {
+    let (t,mut e)=review269_scene("before","read('big/4999','old');");
+    saves(&mut e);t.write("big/4999","changed");e.reconcile();
+    until(||{pump(&mut e,0);!e.status().files[0].current});
+    until(||{pump(&mut e,0);e.status().files[0].current});
+    assert_eq!(e.status().files[0].known.clone().unwrap().states[0].outcome,Outcome::Fail);
+    e.shutdown().unwrap();
+}
