@@ -45,8 +45,6 @@ pub(super) struct Looks {
     /// `unanswered`. A full look that succeeds comes before each, so it must
     /// not end this count.
     pub last: (u32, u32),
-    /// Files for which the runners started again in a first listing (`first_edit`).
-    pub rewritten: HashSet<PathId>,
 }
 
 impl Looks {
