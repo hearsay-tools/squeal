@@ -12,7 +12,8 @@
 //! - the list itself, as it was taken over now.
 //!
 //! What cannot be read gives no mark. Nor does a project whose own plugin can
-//! lead an import by something that none of these tells (`Project::doubted`).
+//! lead an import by something that none of these tells (`Project::doubted`), nor a
+//! list whose sources do not tell what they name (`Printed::sure`).
 use super::{
     Project, WalkPrint, WalkScope,
     print::{Digest, there},
