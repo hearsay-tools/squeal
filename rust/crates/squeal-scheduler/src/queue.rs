@@ -177,6 +177,18 @@ impl Scheduler {
         moved
     }
 
+    /// The same for one file that only waits until nobody edits. Without that wait
+    /// it runs as soon, and on a warm runner.
+    pub fn move_up_held(&mut self, now: u64, id: FileId, key: &str) {
+        let held = self.files.get(&id).is_some_and(|e| {
+            let wake = &mut Wake::default();
+            e.phase == Phase::Queued && self.quiet.holds(now, e, Kind::Backlog, wake)
+        });
+        if held {
+            self.move_up(&[(id, key)]);
+        }
+    }
+
     /// A HEAD move releases even the delayed runner part of that revision.
     /// A named wait uses None: release current waits but do not set a watermark.
     pub fn release_catch_up(&mut self, through: Option<u64>) {

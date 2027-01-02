@@ -59,16 +59,20 @@ pub(crate) struct Launch {
     pub(super) never: HashSet<String>,
     /// Flat listings from the selected revision still held through every pass.
     views: HashMap<PathId, String>,
+    /// Before the first look at the disk.
+    began: Duration,
     /// When it began, for a run on a remote machine (`Listing::launch_there`).
     pub(in crate::listing) there: Option<Duration>,
     /// Both questions after a run ask it. Kept only between them (`judged`).
     folded: OnceLock<Folded>,
 }
 
-/// Bounds of one launch: entries of one directory, entries in all, and depth.
-/// What is beyond them stays unread, so nothing in it is scratch.
-pub(super) const ENTRIES: usize = 4096;
+/// Bounds of one launch: entries in all, and depth. What is beyond them stays unread, so
+/// nothing in it is scratch.
 pub(super) const TOTAL: usize = 200_000;
+/// So many one directory may have. If git does not ignore it, it may have half of what
+/// is left, so a huge one leaves enough to the others (032-1423).
+pub(super) const ENTRIES: usize = 4096;
 const DEPTH: usize = 64;
 /// So many names `Launch::stand` looks at.
 const FOLDERS: usize = 1024;
@@ -76,6 +80,10 @@ const FOLDERS: usize = 1024;
 /// Two spellings of one file on a caseless disk must not look like two files.
 pub(super) fn fold(path: &Path) -> PathBuf {
     path.to_string_lossy().to_lowercase().into()
+}
+
+fn clock() -> Option<Duration> {
+    SystemTime::now().duration_since(UNIX_EPOCH).ok()
 }
 
 struct Walk<'a> {
@@ -100,7 +108,8 @@ impl Walk<'_> {
         let mut dir = Dir::new(dir)?;
         let mut names = vec![];
         let mut below = vec![];
-        let mut count = 0;
+        let most = if opaque { 0 } else { self.left / 2 };
+        let least = self.left.saturating_sub(most.max(ENTRIES));
         for item in dir.by_ref() {
             let item = item?;
             let name = item.file_name().to_bytes();
@@ -111,8 +120,7 @@ impl Walk<'_> {
                 b".git" => return Ok(()),
                 _ => (),
             }
-            count += 1;
-            if count > ENTRIES || self.left == 0 {
+            if self.left == least {
                 return Ok(());
             }
             self.left -= 1;
@@ -276,6 +284,7 @@ impl Folded {
 pub(super) struct Stood<'a> {
     shared: &'a BTreeSet<PathBuf>,
     stood: &'a HashSet<PathBuf>,
+    began: Duration,
     names: &'a Folded,
 }
 
@@ -291,6 +300,7 @@ impl<'a> Stood<'a> {
         Ok(Self {
             shared: &launch.shared,
             stood: &launch.stood,
+            began: launch.began,
             names,
         })
     }
@@ -310,6 +320,27 @@ impl<'a> Stood<'a> {
         self.names.above.contains(rel.as_os_str())
             || above.any(|p| self.names.members.contains(p.as_os_str()) || self.shared.contains(p))
             || shared.is_some_and(|p| p.starts_with(rel))
+    }
+
+    /// Was each part of this folder there at launch? Only the names that the launch read
+    /// say so, or a folder whose names have not changed since (032-1424).
+    pub(super) fn proved(&self, root: &Root, folder: &Path) -> bool {
+        let mut dir = PathBuf::new();
+        for part in folder {
+            let known = self.names.read.get(fold(&dir).as_os_str());
+            let stood = match (known, root.inspect(&dir)) {
+                (Some(names), _) => names.contains(fold(Path::new(part)).as_os_str()),
+                (None, Ok(Entry::Directory(fd))) => {
+                    Stamp::of(&fd).is_ok_and(|stamp| stamp.proof(self.began).is_some())
+                }
+                _ => false,
+            };
+            dir.push(part);
+            if !stood || !matches!(root.inspect(&dir), Ok(Entry::Directory(_))) {
+                return false;
+            }
+        }
+        true
     }
 
     /// The topmost part of this name that nothing has now, for a run elsewhere
@@ -381,6 +412,7 @@ impl Listing {
     /// reader the same local view a keyed reader had (032-1106), never a look
     /// from a later revision, even if a writer delayed the send.
     pub(crate) fn launch_there(&self, ledger: &Ledger, epoch: u64) -> Option<Launch> {
+        let now = clock()?;
         Some(Launch {
             root: self.repo.root.clone(),
             names: self.names.clone()?,
@@ -396,7 +428,8 @@ impl Listing {
             } else {
                 HashMap::new()
             },
-            there: Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?),
+            began: now,
+            there: Some(now),
             folded: OnceLock::new(),
         })
     }
@@ -435,6 +468,9 @@ impl Listing {
         let Some(names) = self.names.clone() else {
             return Ok(None);
         };
+        let Some(began) = clock() else {
+            return Ok(None);
+        };
         let root = Root::open(&self.repo.root)?;
         let git = Git::settled(&self.repo.root);
         let mut walk = Walk {
@@ -456,6 +492,7 @@ impl Listing {
             git,
             never: HashSet::new(),
             views: HashMap::new(),
+            began,
             there: None,
             folded: OnceLock::new(),
         }))

@@ -22,6 +22,75 @@ fn a_cold_named_wait_wakes_before_discovery() {
     assert_eq!(verdict["testFilesListed"].as_bool(), Some(true));
 }
 
+/// 032-1439: the daemon notes that its remote sleeps when the wait has looked
+/// for that, also after its short first look. Nothing lists until the wait wakes
+/// the remote, and the one call that waits for the list had the whole wait.
+#[test]
+fn a_remote_that_is_told_to_sleep_during_the_long_look_is_woken() {
+    let r = dormant(Repo::new(), "local");
+    let out = told_late(&r, &r.home, 15_000);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(asked(&r) > 0);
+}
+
+/// The daemon has the wake and lists. Its word for that alone does not come, and
+/// the wait has its answer without it.
+#[test]
+fn a_wake_that_the_daemon_does_not_confirm_holds_no_answer() {
+    use relay::{Instead, Relay};
+    let r = dormant(Repo::new(), "local");
+    let hold = Duration::from_secs(12);
+    let relay = Relay::replying(&r, move |call, _| {
+        if !call.body.contains("[\"wake\"]") {
+            return None;
+        }
+        Some(Instead::Hold(hold))
+    });
+    let began = Instant::now();
+    let out = told_late(&r, &relay.runtime(), 15_000);
+    let took = began.elapsed();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let wakes = (relay.calls().iter())
+        .filter(|c| c.body.contains("[\"wake\"]"))
+        .count();
+    assert_eq!(wakes, 1);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(took < hold, "{took:?}: {text}");
+    assert!(out.stderr.is_empty() || !String::from_utf8_lossy(&out.stderr).contains("wake"));
+}
+
+/// A wait that finds no note of the remote, until 2 s have gone.
+fn told_late(r: &Repo, runtime: &std::path::Path, ms: u32) -> std::process::Output {
+    let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let key = "substr(key,1,15)='remote-summary:'";
+    let note = format!("SELECT key,value FROM meta WHERE {key}");
+    let note = || db.query_row(&note, [], |r| Ok((r.get(0)?, r.get(1)?)));
+    let end = Instant::now() + Duration::from_secs(10);
+    let (name, told): (String, String) = loop {
+        match note() {
+            Ok(row) => break row,
+            Err(e) => assert!(Instant::now() < end, "{e}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(told.contains("dormant"), "{told}");
+    db.execute(&format!("DELETE FROM meta WHERE {key}"), [])
+        .unwrap();
+    let mut wait = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    wait.env("XDG_RUNTIME_DIR", runtime);
+    wait.args(["status", "--json", &format!("--wait={ms}"), "x.test.mjs"]);
+    let wait = std::thread::spawn(move || wait.output().unwrap());
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(note().is_err(), "the daemon told it again");
+    assert!(!r.home.join("ssh.log").exists());
+    let row = [&name, &told];
+    db.execute("INSERT INTO meta(key,value) VALUES(?,?)", row)
+        .unwrap();
+    wait.join().unwrap()
+}
+
 /// Every connection to the machine starts with one call of `ssh`.
 fn asked(r: &Repo) -> usize {
     let log = fs::read_to_string(r.home.join("ssh.log")).unwrap_or_default();

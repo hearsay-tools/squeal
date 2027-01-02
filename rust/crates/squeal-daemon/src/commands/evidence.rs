@@ -56,6 +56,8 @@ impl Selection<'_> {
                 .map(|r| r.verified_key().map_or(0, str::len))
                 .sum::<usize>()
                 > 1024 * 1024
+            // By an open import list a file has no current result yet (032-1425).
+            || self.selected.iter().any(|i| view.open.binary_search(i).is_ok())
             || self.selected.iter().any(|&i| {
                 let row = &view.files[i];
                 !row.current

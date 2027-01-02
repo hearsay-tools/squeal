@@ -1,6 +1,5 @@
 //! No path ids, Index, Scan, host or filesystem work cross the transaction boundary.
-use super::{File, Inventory, Project, made::Made};
-use miniz_oxide::deflate::compress_to_vec;
+use super::{File, Inventory, Project, made::Made, packed};
 use squeal_engine::{
     assembly::{Saving, WorktreeEngine, Write},
     keying::{Imports, Packed, ProjectKey},
@@ -8,7 +7,6 @@ use squeal_engine::{
     revision::Ledger,
 };
 use squeal_json::{Value, array, object, to_string};
-use squeal_keys::walk::walk_hash;
 use std::{collections::HashMap, io, sync::Arc};
 
 fn path(ledger: &Ledger, id: PathId) -> io::Result<&str> {
@@ -23,7 +21,7 @@ fn names(ledger: &Ledger, ids: &[PathId]) -> io::Result<Value> {
 }
 
 // serializeImports: a JS Map, first insertion position and last value per path.
-pub(super) fn pack(ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Packed> {
+pub(super) fn pack(ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Arc<Packed>> {
     let mut positions = HashMap::new();
     let mut rows = Vec::with_capacity(imports.len());
     for entry in imports {
@@ -40,11 +38,7 @@ pub(super) fn pack(ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Pack
         }
     }
     let json = to_string(&Value::Array(rows));
-    let bytes = compress_to_vec(json.as_bytes(), 3);
-    Ok(Packed {
-        hash: walk_hash(json.as_bytes()),
-        bytes,
-    })
+    Ok(packed::pack(json.as_bytes()))
 }
 
 impl Project {

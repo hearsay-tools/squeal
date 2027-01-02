@@ -44,6 +44,10 @@ on:
         description: Write in ignored folders beside the steps, and compare after the news alone
         type: boolean
         default: false
+      disturb:
+        description: After each step that changes files, write in a listed folder for a while
+        type: boolean
+        default: false
       faults:
         description: Also build the known faults, which the hunt has to find
         type: boolean
@@ -66,6 +70,7 @@ env:
   HUNT_GROUPS: ${{ inputs.groups && '1' || '' }}
   HUNT_FIRST: ${{ inputs.first && '1' || '' }}
   HUNT_BESIDE: ${{ inputs.beside && '1' || '' }}
+  DISTURB: ${{ inputs.disturb }}
   HUNT_LISTS: ${{ inputs.lists && '1' || '' }}
 
 jobs:
@@ -166,6 +171,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/hunt/hunt"
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
+          if [ "$DISTURB" = true ]; then export HUNT_DISTURB=1; fi
           for seed in $SEED; do
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}

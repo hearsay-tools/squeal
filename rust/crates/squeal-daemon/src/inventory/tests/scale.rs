@@ -117,7 +117,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
                 pending: None,
                 key: Some(sha256_hex(&[paths.as_bytes()])),
                 paths: paths.into(),
-                walk: Some(walk.into()),
+                walk: Some(walk),
                 has_view: true,
             },
         );

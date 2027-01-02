@@ -334,26 +334,32 @@ fn a_failed_pass_leaves_no_knowledge() {
     t.launch();
 }
 
+/// A folder that git ignores may have fewer entries than one of the project's own files
+/// (032-1423), and one that is too large leaves enough to the others.
 #[test]
 fn a_directory_too_costly_to_read_at_launch_proves_nothing() {
-    let new = [row("a", &[], &[], &["d.x/new", "src/new", "new"])];
-    let files: Vec<_> = (0..ENTRIES).map(|i| format!("d.x/{i}")).collect();
+    let new = [row("a", &[], &[], &["d.x/new", "src/new", "new", "b/new"])];
+    let files: Vec<_> = (0..ENTRIES)
+        .flat_map(|i| [format!("d.x/{i}"), format!("src/{i}")])
+        .collect();
     let files: Vec<_> = files.iter().map(String::as_str).collect();
     let t = Tree::new("wide", "*.x/\n", &files);
-    put(&t.root(), "src/f");
-    assert_eq!(
-        t.own(&t.launch(), &new),
-        ["a d.x/new", "a new", "a src/new"]
-    );
+    put(&t.root(), "b/f");
+    let launch = |total| t.listing.read_launch(total, None).unwrap().unwrap();
+    let all = ["a b/new", "a d.x/new", "a new", "a src/new"];
+    assert_eq!(t.own(&launch(TOTAL), &new), all);
     put(&t.root(), "d.x/one-more");
-    assert_eq!(t.own(&t.launch(), &new), ["a new", "a src/new"]);
-    // .gitignore, d.x and src, then nothing below them.
-    let launch = t.listing.read_launch(3, None).unwrap().unwrap();
-    assert_eq!(t.own(&launch, &new), ["a new"]);
-    assert!(
-        t.own(&t.listing.read_launch(2, None).unwrap().unwrap(), &new)
-            .is_empty()
-    );
+    put(&t.root(), "src/one-more");
+    let small = ["a b/new", "a new", "a src/new"];
+    assert_eq!(t.own(&launch(TOTAL), &new), small);
+    // Now more than half of what there is for all.
+    for i in 0..ENTRIES {
+        put(&t.root(), &format!("src/more-{i}"));
+    }
+    assert_eq!(t.own(&launch(4 * ENTRIES), &new), ["a b/new", "a new"]);
+    // The four names of the root, then nothing below them.
+    assert_eq!(t.own(&launch(4), &new), ["a new"]);
+    assert!(t.own(&launch(3), &new).is_empty());
 }
 
 #[test]
@@ -546,12 +552,10 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
     };
     let a = verified("a");
     let check = |launch: &Launch| t.own(launch, std::slice::from_ref(&a));
-    let mut unproved = row("a", &[], &[], &[dir, path])
-        .as_object()
-        .unwrap()
-        .clone();
-    unproved.insert("temporary", array![dir]);
-    assert!(t.own(&launch, &[Value::Object(unproved)]).is_empty());
+    assert!(
+        t.own(&launch, &[row("a", &[], &[], &[dir, path])])
+            .is_empty()
+    );
     assert_eq!(check(&launch), [format!("a {dir}"), format!("a {path}")]);
     assert!(t.own(&launch, &[a.clone(), verified("b")]).is_empty());
     let guest = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
@@ -559,6 +563,74 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
     let overlap = t.scratch(&launch, &[verified("b")]);
     launch.share(&overlap);
     assert!(check(&launch).is_empty());
+}
+
+/// 032-1424. Nobody looks into a folder below an ignored one before a run, and the
+/// run leaves what it made there.
+#[test]
+fn a_folder_with_a_random_name_is_new_in_any_folder_that_the_run_did_not_make() {
+    let t = Tree::new(
+        "by-chance",
+        "tmp/\n",
+        &["tmp/nested/old", "tmp/nested/deep/old", "a"],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let launch = t.launch();
+    let of = |dir: &str, made: &[&str], random: bool, unshown: bool| {
+        let (path, none) = (format!("{dir}/t-Ab/out"), format!("{dir}/t-Ab/none"));
+        put(&t.root(), &path);
+        let row = row("a", &[&none], &[dir], &[&path]);
+        let mut fields = row.as_object().unwrap().clone();
+        let names = |all: &[&str]| all.iter().map(|&p| Value::from(p)).collect::<Vec<_>>();
+        let named = format!("{dir}/t-Ab");
+        fields.insert("made", names(made));
+        let temporary = random.then_some(named.as_str());
+        fields.insert("temporary", names(temporary.as_slice()));
+        if unshown {
+            fields.insert("unshown", Value::from(true));
+        }
+        let scratch = t.scratch(&launch, &[Value::Object(fields)]);
+        let own = scratch.files.into_values().flatten();
+        let own = own.inspect(|(_, own)| {
+            // No run makes the folder where the one around it is missing.
+            assert!(!own.may_stay || own.input.as_deref() == Some(dir));
+        });
+        let mut own: Vec<_> = own.map(|(p, own)| (p, own.top, own.may_stay)).collect();
+        own.sort();
+        own.into_iter()
+            .map(|(p, top, stays)| (p == none, top.to_str().unwrap().to_owned(), stays))
+            .collect::<Vec<_>>()
+    };
+    let all = |top: &str, stays| {
+        vec![
+            (true, top.to_owned(), stays),
+            (false, top.to_owned(), stays),
+        ]
+    };
+    assert_eq!(of("tmp", &[], true, true), all("tmp/t-Ab", true));
+    // No launch looks there, but what `tmp/nested` has is older than this one.
+    assert_eq!(
+        of("tmp/nested/deep", &[], true, true),
+        all("tmp/nested/deep/t-Ab", true)
+    );
+    assert_eq!(
+        of("tmp/nested", &[], true, true),
+        all("tmp/nested/t-Ab", true)
+    );
+    // Now it has changed.
+    assert_eq!(of("tmp/nested/deep", &[], true, true), []);
+    // The run may have listed the folder that it is in.
+    assert_eq!(of("tmp/nested", &[], true, false), []);
+    assert_eq!(of("tmp", &[], true, false), all("tmp/t-Ab", false));
+    // The name alone says nothing, nor does it of a folder that is new as well, whether or
+    // not the row says so.
+    assert_eq!(of("tmp/nested", &[], false, true), []);
+    assert_eq!(of("tmp/nested/new", &["tmp/nested/new"], true, true), []);
+    assert_eq!(of("tmp/nested/more", &[], true, true), []);
+    assert_eq!(
+        of("tmp/new", &["tmp/new"], true, true),
+        all("tmp/new", false)
+    );
 }
 
 /// 032-1220. Of a run on another machine only a random part says who made a name.

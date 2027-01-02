@@ -78,13 +78,13 @@ test('t',()=>{if(readdirSync('dir').length!==1)throw Error('another file')});\n"
     no_pass(|| beside(&files, LISTS), "dir/b", "b");
 }
 
-/// The daemon does not answer in time, and is not asked again. No old pass, and once the
-/// others rest the failure is told.
+/// The daemon does not answer in time: an answer may take two rounds, which is a second. No
+/// old pass, and once the others rest the failure is told without another question.
 #[test]
 fn an_edit_beside_an_unanswered_question_is_no_pass() {
     let event = |r: &Repo| {
         edit(FILE, FAIL)(r);
-        sleep(Duration::from_millis(600));
+        sleep(Duration::from_millis(1200));
     };
     let told = wait(&with(PASS), (20_000, &[FILE]), Step::Asked, event);
     assert_eq!(told.own().len(), 1, "{}", told.why);

@@ -191,6 +191,9 @@ loses it, and the next publication looks at every row.
   and stable's zlib packs an equal graph differently. So each publication unpacked
   the same pairs again. `walks.rs` keeps each answer by the two contents
   (032-1307). It is no proof of what the store has: that row is still read.
+- **Equal graphs are packed once** (`packed.rs`, 032-1413). Each worktree writes the
+  text of its graph, and its hash finds the pack that another worktree of this
+  daemon holds. The map has weak references only, so an engine that ends frees them.
 - A file with everything in place is left as it is. After a foreign commit,
   `prepare` still compares the full list and stored walk. It can recover the
   producer only for the matching binding (writer, times, key and walk hash),

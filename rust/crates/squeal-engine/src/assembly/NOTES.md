@@ -540,12 +540,14 @@ time made each small edit a wide one, with a second listing. Differences to the 
   result is accepted on an old one.
 - While edits keep coming, one first part follows the other and no whole list is
   made (032-1356). What is published then names a few tests only. So the tests
-  of these parts are remembered with what they read there (`First::had`), and an
-  edit reaches them too. One that waits or runs since an earlier part stays in
+  of these parts are remembered with what they read there (`First::had`), and the
+  ones that read an edited file go into the next part (`First::readers`). They are
+  not in `affected`: that ends runs, also the one of a test that writes a file which
+  it declares as its own. One that waits or runs since an earlier part stays in
   the next one: else the end of any run, which can list again, gives its place to
   the tests that no part had yet. They count as nobody's edit and wait for a pause.
-  A test whose run two edits in a row ended goes last, or it begins and ends with
-  each edit. All of this is an order too, and ends with the next whole list.
+  A test of which edits ended two runs in a row goes last, or it begins and ends
+  with each edit. All of this is an order too, and ends with the next whole list.
 - What a checkout or a pull moved (`Moves`, 032-734) is no edit, here neither:
   it opens no first part, and an edit after it brings only its own tests.
 - Not when the last inventory names no test for the edit and no source file is
@@ -635,6 +637,31 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - the walk is not stored for others. The next daemon takes it over again and
     confirms it again.
   - the worktree does not rest.
+- **A confirmation is remembered** (`shared_walks/marks.rs`, 032-1413). The next
+  daemon takes the walk over and asks nobody. A mark is one digest of all that
+  the confirmation rests on. So a change of any of it, also while no daemon ran,
+  gives another mark, and the walk is confirmed again:
+  - the worktree: its path, its folder and its `.git`. One that was removed and
+    made again at the same path is another one. A mark of one worktree says
+    nothing in another;
+  - Node, and the manifest of Vitest, Vite and each package that a manifest of
+    the project names;
+  - the `WalkScope` and the `WalkPrint` as read here now: the version of Squeal,
+    of Vitest and of the adapter, the settings, the lockfile, linked packages and
+    the bytes of each file;
+  - the list itself, as it is in the store now.
+  A mark only proves what is compared. So a project whose own plugin runs after
+  the settings were read (`Project::doubted`) has none and uses none, and once a
+  walk differs, the marks of all others fall too.
+  A running Vitest keeps where an import led it, and nothing tells it of a file
+  that Git ignores. So its walk can be older than the print that is made of it.
+  A mark needs a print with nothing newer than the start of that session
+  (`Client::began`), and the scope that the first reading after it had
+  (`Walks::first`). A session without such a reading gives no marks.
+  What cannot be read gives no mark. A mark is written only if nothing of this
+  changed between the question to the runner and the write. The files of the
+  marks are in the folder of the walks, one for each worktree. Without them every
+  walk is confirmed again.
 - **Nothing waits where nothing is confirmed.** The first part of a listing
   makes all its walks here, as its runs are saved before the whole list exists.
   After a stop, a run whose walk is not confirmed is dropped at once. If the
@@ -811,6 +838,33 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   read whole in it is `unlisted`, so only the tests that list it have no usable
   key and no result. For the next second no hint is taken, or somebody who
   writes all the time would hold up the listing and the edits of others.
+- **A folder that moves between the looks** (032-1394). These looks succeed, but
+  each ends the listing under way, and a run is judged by a look that finds
+  nothing moved. Once such moves in a row have held somebody up for ten seconds (a
+  listing, the end of a run, an edit) and no result was saved meanwhile, the folder is
+  hidden (`restless.rs` here and in `listing/`): `unlisted` in each look, until it was
+  still for a moment, 0.2 to 1 s by the gaps in this writing. A build that ends sooner
+  hides nothing. What a test writes where it lists does not hide it, so note each run
+  that was open since the last look, also one that began and ended between two.
+  A folder is listed again only when no listing and no judgement is under way.
+  A look that took half a second is no time in which the folder stood still: its
+  moment is the end of the look.
+  `look_for_still_folders` reads each watched folder by itself, every 50 ms for a minute
+  after it began or somebody asked, then every 500 ms, and no more often than 50 times
+  the time that it takes. Without such a folder there is no wake for it.
+- **A test that rests because of somebody else** (032-1394). A move during its own run
+  counts as its own, and no event tells of a name that git ignores. So while it rests
+  its folders are looked at (`listing/restless/rests.rs`). If one moves, the test waits
+  for its end and then starts anew (`try_now`), however many refused runs it had. The
+  folder is listed as before, so an edit or a request meanwhile has its runs as ever.
+  If none moved in the first two looks, one run tells whether the test did it itself:
+  the last write can have come with the third run. That is instead of the first rest.
+  One wait is one round, however many tests list the folder. What a run left behind can
+  write after each, so the rounds in a row are counted, up to ten, and each after the
+  first takes a longer pause. A saved result of such a test, a move between the runs
+  and a request (`somebody_asks`, from the daemon's `control`) end that.
+  A request waits for the end as it does for a listing, to its own limit
+  (`FileView::awaits_folder`), also for the first two looks, when nobody knows yet.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

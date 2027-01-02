@@ -35205,6 +35205,7 @@ function recordedFile(recorded2, file) {
     entry4 = {
       paths: /* @__PURE__ */ new Set(),
       listed: /* @__PURE__ */ new Set(),
+      shown: /* @__PURE__ */ new Set(),
       recursive: /* @__PURE__ */ new Set(),
       written: /* @__PURE__ */ new Set(),
       direct: /* @__PURE__ */ new Set(),
@@ -35250,6 +35251,7 @@ function addLine(recorded2, value, repeated2) {
   }
   addAll(entry4.paths, value.f);
   addAll(entry4.listed, value.l);
+  addAll(entry4.shown, value.p);
   addAll(entry4.recursive, value.r);
   addAll(entry4.written, value.w);
   addAll(entry4.direct, value.d);
@@ -35347,6 +35349,7 @@ function observedInputs(recorded2, completed2, paths) {
         ])
       ].sort(compare);
       const temporary = among2(entry4.temporary);
+      const unshown = temporary.length > 0 && entry4.shown.size === 0;
       const made = among2(madeAlone(testFile));
       const proven2 = (abs) => entry4.verified?.has(abs) === true && !entry4.missed.has(abs) && !entry4.modules.has(abs) && [...entry4.temporary].every((top3) => !abs.startsWith(`${top3}${sep10}`) || proven2(top3));
       const verifiedScratch = entry4.recursive.size > 0 ? [] : rewritten.filter((path) => proven2(paths.toAbsolute(path)));
@@ -35365,6 +35368,7 @@ function observedInputs(recorded2, completed2, paths) {
         ...recursive.length > 0 ? { recursive } : {},
         ...written2.length > 0 ? { written: written2 } : {},
         ...temporary.length > 0 ? { temporary } : {},
+        ...unshown ? { unshown } : {},
         ...made.length > 0 ? { made } : {},
         ...absent4.length > 0 ? { absent: absent4 } : {},
         ...rewritten.length > 0 ? { rewritten } : {},
@@ -69074,6 +69078,10 @@ var init_runtime_imports = __esm({
 import { readFileSync as readFileSync64 } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { isAbsolute as isAbsolute32, join as join124 } from "node:path";
+function isLate(plugin) {
+  if (KNOWN_PLUGINS.has(plugin.name)) return false;
+  return LATE.some((key5) => plugin[key5] !== void 0);
+}
 function leads(plugin, react6) {
   if (KNOWN_PLUGINS.has(plugin.name)) return false;
   const known4 = react6 && plugin.name === "vite:react-babel" ? "options" : null;
@@ -69111,12 +69119,14 @@ function walkSettings(project, inputs2, paths) {
   const react6 = hasReact6(project);
   const targets3 = /* @__PURE__ */ new Set();
   const said = [];
+  const late = /* @__PURE__ */ new Set();
   for (const each of [config, ...Object.values(environments3).map((e) => e.config)]) {
     const { resolve: resolve73, plugins } = each;
     if (resolve73.tsconfigPaths || resolve73.preserveSymlinks) return;
     const options = compilerOptions(each);
     if (options === void 0) return;
     if (plugins.some((p) => leads(p, react6))) return;
+    for (const plugin of plugins) if (isLate(plugin)) late.add(plugin.name);
     const known4 = plugins.map((p) => p.name).filter((name3) => KNOWN_PLUGINS.has(name3));
     if (new Set(known4).size < known4.length) return;
     if (!known4.includes("alias")) return;
@@ -69135,6 +69145,8 @@ function walkSettings(project, inputs2, paths) {
   if (publicDir && !paths.isProjectFile(publicDir)) return;
   const served2 = publicDir ? paths.toRelative(publicDir) : null;
   said.push(config.publicDir, config.root, project.config.root);
+  said.push(config.mode, String(config.isProduction));
+  said.push([...late].sort(compare));
   const settings = JSON.stringify(
     said,
     (_, v) => v instanceof RegExp ? String(v) : typeof v === "string" ? paths.relativizeText(v) : v
@@ -69178,7 +69190,7 @@ function leftWorktree(graph, paths) {
   }
   return false;
 }
-var KNOWN_PLUGINS, HARMLESS;
+var KNOWN_PLUGINS, HARMLESS, LATE;
 var init_shared_walk = __esm({
   "src/runners/vitest/shared-walk.ts"() {
     "use strict";
@@ -69265,6 +69277,7 @@ var init_shared_walk = __esm({
       "closeBundle",
       "buildEnd"
     ]);
+    LATE = ["configResolved", "configureVitest"];
   }
 });
 

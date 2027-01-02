@@ -456,9 +456,11 @@ fn a_run_that_leaves_its_scratch_behind_is_not_saved() {
     assert_eq!(known.states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();
 
-    // A new name each time, so no later run ever finds it.
+    // A new name each time, so no later run ever finds it. But the program can have
+    // looked for what the last one left (`stays.rs`, 032-1424).
     let t = Scratch::new("litter");
     let body = "const d=fs.mkdtempSync('s-');fs.writeFileSync(d+'/f','1');read(d+'/f','1');";
+    let body = &(body.to_owned() + "execFileSync('/bin/ls',['.']);");
     let mut e = start(&t, "s-*/\n", &[], &[], body);
     gives_up(
         &mut e,
@@ -549,6 +551,8 @@ fn a_name_two_files_of_one_run_write_is_neither_ones_own() {
 mod nested;
 #[path = "scratch/removed.rs"]
 mod removed;
+#[path = "scratch/stays.rs"]
+mod stays;
 #[path = "scratch/stood.rs"]
 mod stood;
 #[path = "scratch/written.rs"]

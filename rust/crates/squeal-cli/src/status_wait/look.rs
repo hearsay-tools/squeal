@@ -122,16 +122,15 @@ fn unseen(cwd: &Path, resume: bool) -> Option<Edits> {
         return Some(Edits::Unseen);
     }
     if !limited(&root) {
-        let seen = live?.and_then(|live| told(&live, end));
+        // The wait for the first look took none of this: an answer needs time
+        // of its own, inside that of the command.
+        let by = end.min(Instant::now() + SETTLE);
+        let seen = live?.and_then(|live| told(&live, by, end));
         return Some(match seen {
             Ok(seen) => Edits::of(&seen),
             // It listens, and has no time to say. The limit can have cut the
             // question short, which does not say that the daemon ended.
-            Err(e)
-                if silent(&e)
-                    && (!is_ended(&e) || cut_short(&e, end - LOOK + SETTLE))
-                    && listens(&root) =>
-            {
+            Err(e) if silent(&e) && (!is_ended(&e) || cut_short(&e, by)) && listens(&root) => {
                 Edits::Comparing
             }
             Err(_) => Edits::Seen,
@@ -146,8 +145,9 @@ fn unseen(cwd: &Path, resume: bool) -> Option<Edits> {
 }
 
 /// What the daemon knows of the edits, after another look if it owes one.
-fn told(live: &Live, end: Instant) -> io::Result<Value> {
-    let seen = ask(live, end - LOOK + SETTLE)?;
+/// `by`: for what it knows now.
+fn told(live: &Live, by: Instant, end: Instant) -> io::Result<Value> {
+    let seen = ask(live, by)?;
     if !failed(&seen) && seen["missed"].as_bool() != Some(true) {
         return Ok(seen);
     }

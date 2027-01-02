@@ -2,6 +2,7 @@ use super::{Display, Header, InvalidTime, J, RenderError, registration::Form};
 use squeal_json::{Value, array, to_string};
 use squeal_text::{
     daemon::Daemon,
+    detail::checks::unconfirmed_text,
     group::group_tier_lines,
     js,
     js::num,
@@ -120,12 +121,20 @@ impl Header {
         } else {
             "are"
         };
-        let files = format!(
-            "{} {verb} current (run on the files as they are now)",
-            plural(total, "test file")
-        );
+        // No count is a pass while import lists are open (032-1425).
+        let open = (self.unconfirmed > 0.).then(|| unconfirmed_text(self.unconfirmed, false, c));
+        let files = match &open {
+            Some(_) if verb == "is" => format!("{} has a result", plural(total, "test file")),
+            Some(_) => format!("{} have a result", plural(total, "test file")),
+            None => format!(
+                "{} {verb} current (run on the files as they are now)",
+                plural(total, "test file")
+            ),
+        };
+        let open = open.map_or_else(J::new, |open| js![open, "; "]);
         if f.current < total {
             return Some(js![
+                open,
                 num(f.current),
                 " of ",
                 files,
@@ -137,8 +146,9 @@ impl Header {
         let all = matches!(&self.daemon,Some(Daemon::Alive(a)) if a.late.is_none())
             && !self.pending
             && !self.awaiting
-            && self.failed.is_none();
-        Some(js![if all { "all " } else { "" }, files, "."])
+            && self.failed.is_none()
+            && self.unconfirmed == 0.;
+        Some(js![open, if all { "all " } else { "" }, files, "."])
     }
 
     pub fn may_say_late(&self) -> bool {
