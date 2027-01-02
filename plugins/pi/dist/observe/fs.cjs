@@ -91,7 +91,8 @@ const replace = (target, name, make) => {
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
  * `tells`, when present, gets each path of a call that can say what was there before, or none for
- * all paths. `plain` is `scoped` without any record of the look. `removed`, when present, gets
+ * all paths. `shows`, when present, gets each folder whose names a call can have told that is no
+ * listing (032-1424). `plain` is `scoped` without any record of the look. `removed`, when present, gets
  * each path that Node's own removal of a folder deletes.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
@@ -116,6 +117,8 @@ function wrapFs(api) {
       if (kind === "w" ? !calls.name?.startsWith("mk") : /^c(opy|p)/.test(calls.name)) {
         api.tells?.(abs);
       }
+      // Who copies or moves a folder finds its names elsewhere.
+      if (calls.name?.startsWith(kind === "w" ? "rename" : "cp")) api.shows?.(abs);
       api.record(kind, abs);
     } catch {
       // never the test's failure
@@ -559,7 +562,9 @@ function wrapOthers(api) {
       for (const each of args) {
         const isPath = typeof each === "string" || each instanceof URL || Buffer.isBuffer(each);
         const abs = isPath ? api.plain(each) : null;
-        if (abs !== null) api.tells(abs);
+        if (abs === null) continue;
+        api.tells(abs);
+        api.shows?.(abs);
       }
     } catch {
       // never the test's failure

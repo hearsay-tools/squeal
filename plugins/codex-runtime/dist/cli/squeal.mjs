@@ -35205,6 +35205,7 @@ function recordedFile(recorded2, file) {
     entry4 = {
       paths: /* @__PURE__ */ new Set(),
       listed: /* @__PURE__ */ new Set(),
+      shown: /* @__PURE__ */ new Set(),
       recursive: /* @__PURE__ */ new Set(),
       written: /* @__PURE__ */ new Set(),
       direct: /* @__PURE__ */ new Set(),
@@ -35250,6 +35251,7 @@ function addLine(recorded2, value, repeated2) {
   }
   addAll(entry4.paths, value.f);
   addAll(entry4.listed, value.l);
+  addAll(entry4.shown, value.p);
   addAll(entry4.recursive, value.r);
   addAll(entry4.written, value.w);
   addAll(entry4.direct, value.d);
@@ -35423,18 +35425,15 @@ function rewrittenOf(read8, written2, paths) {
   return [...out2].sort(compare);
 }
 function isUnshown(temporary, entry4, paths) {
-  const own2 = new Set(temporary.map((path) => paths.toAbsolute(path)));
-  const clear = new Set(own2);
+  const hidden = /* @__PURE__ */ new Set();
+  for (const dir2 of entry4.listed) if (entry4.written.has(dir2)) hidden.add(dir2.toLowerCase());
+  for (const dir2 of entry4.shown) hidden.add(dir2.toLowerCase());
+  if (hidden.size === 0) return true;
+  const own2 = new Set(temporary.map((path) => paths.toAbsolute(path).toLowerCase()));
   for (const path of own2) {
     const above = [];
-    let shown4 = false;
-    for (let dir2 = dirname28(path); ; dir2 = dirname28(dir2)) {
-      if (clear.has(dir2) || dir2 === dirname28(dir2)) break;
-      above.push(dir2);
-      shown4 ||= entry4.listed.has(dir2) && entry4.written.has(dir2);
-    }
-    if (shown4) return false;
-    for (const dir2 of above) clear.add(dir2);
+    for (let dir2 = dirname28(path); dir2 !== dirname28(dir2); dir2 = dirname28(dir2)) above.push(dir2);
+    if (!above.some((dir2) => own2.has(dir2)) && above.some((dir2) => hidden.has(dir2))) return false;
   }
   return true;
 }

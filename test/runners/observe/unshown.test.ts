@@ -3,7 +3,7 @@ import { observe } from "./helpers.js";
 
 // Row 032-1424: a listing of a folder that the run also wrote is in no field. A test that leaves a
 // folder from `mkdtemp` there finds it in the next run.
-describe("observedInputs: made-up folders that no left-out listing shows", {
+describe("observedInputs: made-up folders beside which the test saw nothing unsaid", {
   timeout: 60_000,
 }, () => {
   const make = 'const d = fs.mkdtempSync("out/in/t-"); fs.writeFileSync(`${d}/f`, "x");';
@@ -25,14 +25,31 @@ describe("observedInputs: made-up folders that no left-out listing shows", {
     [`${again}${make} fs.opendirSync("out/in").closeSync();`, undefined],
     [`${again}${make} fs.globSync("out/in/*");`, undefined],
     [`${above}${make} fs.readdirSync("out", { recursive: true });`, undefined],
-    [`${again}${make} ${child('readdirSync("out/in")')}`, undefined],
-    [
-      `${make} ${child('mkdirSync("out/in",{recursive:true})')} fs.readdirSync("out/in");`,
-      undefined,
-    ],
+    [`${again}${make} await new Promise((r) => fs.glob("out/in/*", r));`, undefined],
+    [`${again}${make} for await (const _ of fs.promises.glob("out/in/*"));`, undefined],
+    [`${again}${make} fs.readdirSync(Buffer.from("out/in"));`, undefined],
+    [`${again}${make} process.chdir("out"); fs.readdirSync("in"); process.chdir("..");`, undefined],
+    [`${again}${make} fs.symlinkSync("out/in", "link"); fs.readdirSync("link");`, undefined],
+    // The names come to the test by another folder.
+    [`${make} fs.cpSync("out/in", "copy", { recursive: true });`, undefined],
+    [`${make} await fs.promises.cp("out", "copy", { recursive: true });`, undefined],
+    [`${make} fs.renameSync("out/in", "moved"); fs.renameSync("moved", "out/in");`, undefined],
+    [`${make} fs.watch("out/in").close();`, undefined],
+    // Not of the folder that lies around it.
+    [`${make} fs.cpSync(d, "copy", { recursive: true }); fs.renameSync("copy", "moved");`, true],
+    [`${make} fs.writeFileSync("a", ""); fs.renameSync("a", "out/b");`, true],
+    // Nobody knows what these looked at, also if one of them says so.
+    [`${make} ${child('readdirSync("out/in")')}`, undefined],
+    [`${make} ${child('existsSync("x")')}`, undefined],
+    [`${make} execFileSync("ls", ["out/in"]);`, undefined],
+    [`${make} execSync("true");`, undefined],
+    [`${make} spawnSync("true");`, undefined],
+    [`${make} await new Promise((r) => exec("true", r));`, undefined],
+    [`${make} await new Worker("1", { eval: true }).terminate();`, undefined],
+    [`${make} await new Worker("1", { eval: true, env: SHARE_ENV }).terminate();`, undefined],
   ])("%s", (body, unshown) => {
     const seen = observe({
-      "main.mjs": `import fs from "node:fs"; import { execFileSync } from "node:child_process"; ${body} fs.existsSync(d + "/f"); process.stdout.write(d);`,
+      "main.mjs": `import fs from "node:fs"; import { exec, execFileSync, execSync, spawnSync } from "node:child_process"; import { SHARE_ENV, Worker } from "node:worker_threads"; ${body} fs.existsSync(d + "/f"); process.stdout.write(d);`,
       "out/in/old": "x",
     });
     expect(seen.inputs[0]?.temporary).toContain(seen.stdout);

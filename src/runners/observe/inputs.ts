@@ -228,25 +228,26 @@ function rewrittenOf(
   return [...out].sort(compare);
 }
 
-/** Did the run list no folder above one of `temporary` that it also wrote (032-1424)? */
+/**
+ * Is there nothing that can have shown the run a name beside one of `temporary`, and that the row
+ * leaves out (032-1424)? That is a listing of a folder above it that the run also wrote, and each
+ * of `shown`. On a disk that takes `Out` for `out` both names are one folder.
+ */
 function isUnshown(
   temporary: readonly RelativePath[],
   entry: RecordedFile,
   paths: WorktreePaths,
 ): boolean {
-  const own = new Set(temporary.map((path) => paths.toAbsolute(path)));
-  const clear = new Set<AbsolutePath>(own);
+  const hidden = new Set<string>();
+  for (const dir of entry.listed) if (entry.written.has(dir)) hidden.add(dir.toLowerCase());
+  for (const dir of entry.shown) hidden.add(dir.toLowerCase());
+  if (hidden.size === 0) return true;
+  const own = new Set(temporary.map((path) => paths.toAbsolute(path).toLowerCase()));
   for (const path of own) {
-    const above: AbsolutePath[] = [];
-    let shown = false;
-    for (let dir = dirname(path) as AbsolutePath; ; dir = dirname(dir) as AbsolutePath) {
-      // What lies in a folder of the run's own says nothing of another run.
-      if (clear.has(dir) || dir === dirname(dir)) break;
-      above.push(dir);
-      shown ||= entry.listed.has(dir) && entry.written.has(dir);
-    }
-    if (shown) return false;
-    for (const dir of above) clear.add(dir);
+    const above: string[] = [];
+    for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) above.push(dir);
+    // What lies in a folder of the run's own says nothing of another run.
+    if (!above.some((dir) => own.has(dir)) && above.some((dir) => hidden.has(dir))) return false;
   }
   return true;
 }

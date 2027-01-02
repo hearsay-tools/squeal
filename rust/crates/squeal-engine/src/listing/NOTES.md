@@ -237,11 +237,22 @@ folder that was not there, or it fails, and no later run gets the same name; nor
 one that holds the value of a `randomUUID` of this run. So such a folder needs neither
 1 nor 3 for itself: it may lie where no launch looked, and it may stay. Each folder
 above it that the run made needs both, since the next run finds that one. What the test
-lists beside it is an input like any other. But the row leaves out a listing of a folder
-that the run also wrote: `mkdir -p out`, a folder from `mkdtemp` in it, and then the
-number of names in `out`, which the next run finds larger. So the row has to say
-`unshown`: there was no such listing above these names. Only of a local run that reports
-more than its loads.
+lists beside it is an input like any other. Only of a local run that reports more than
+its loads.
+
+But the row leaves out a listing of a folder that the run also wrote: `mkdir -p out`, a
+folder from `mkdtemp` in it, and then the number of names in `out`, which the next run
+finds larger. So the row has to say `unshown`: nothing that it leaves out can have shown
+the test a name beside such a folder. Without it there is no exception, so what the
+recorder cannot know is refused. Of a folder above a name by chance:
+
+| The test | `unshown` |
+| --- | --- |
+| lists it with `readdir`, `opendir` or `glob`, of `fs` or `fs.promises`, by any name or through a link | yes if the row has the listing, which is an input then; missing if the run also wrote that folder |
+| copies it (`cp`), moves it, watches it, or gives it to a function of `fs` that the recorder does not know | missing |
+| starts a process or a thread, whatever that does, also a Node with the recorder in it: one that is killed says nothing | missing |
+| asks whether it is there, or for its `stat` | yes. Its times and its number of links change with each name in it, and no row tells that of any folder |
+| gets at the disk past `fs`: an addon, `process.binding` | yes, as with every other input |
 
 A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
 A load looked for it and it was not there: `require('./box')` asks for

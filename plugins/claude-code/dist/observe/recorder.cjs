@@ -107,6 +107,7 @@ const KINDS = [
   "b",
   "a",
   "o",
+  "p",
   "v",
   "y",
   "x",
@@ -301,6 +302,7 @@ function install(settings) {
         b: new Set(),
         a: new Set(),
         o: new Set(),
+        p: new Set(),
         v: new Set(),
         y: new Set(),
         x: new Set(),
@@ -368,9 +370,9 @@ function install(settings) {
 
   /** Adds `abs` under `file`; false when it was already there. */
   const add = (file, kind, abs) => {
-    if (abs === top && kind !== "l" && kind !== "r") return false;
+    if (abs === top && !"lrp".includes(kind)) return false;
     const known = knownOf(file);
-    if (!"vyx".includes(kind)) {
+    if (!"pvyx".includes(kind)) {
       const nested = proving !== null && isWithin(proving.abs, abs);
       if (kind !== "w") {
         if (!nested || proving.kind !== "remove") known.cleared.delete(abs);
@@ -816,13 +818,21 @@ function install(settings) {
     if (typeof file === "string" && !abs.includes(nodeModules)) add(file, "o", abs);
   };
 
+  /** 032-1424: names of `abs` and below can have come to the test, and no `l` says so. */
+  const shows = (abs) => {
+    const file = current();
+    if (typeof file === "string" && isThere(abs)?.isDirectory()) add(file, "p", abs);
+  };
+
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, removed, making, tells, plain, calls });
+  wrapFs({ scoped, record, proof, removed, making, tells, shows, plain, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
     if (typeof file === "string") {
       branched.add(file);
+      // So nobody knows what it looked at.
+      add(file, "p", top);
       seen.get(file)?.own.clear();
       const known = seen.get(file);
       for (const path of known ? [...known.v, ...known.wrote] : []) add(file, "x", path);

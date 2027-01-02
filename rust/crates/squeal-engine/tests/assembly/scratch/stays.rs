@@ -36,23 +36,13 @@ fn a_left_folder_with_a_random_name_keeps_the_result() {
         ),
         &[true],
     );
-    // Whoever wrote there or asked before: nobody can have another file by this name.
-    for (before, after) in [
-        (
-            "",
-            "execFileSync('/bin/sh',['-c','printf other > \"$1\"','sh',f]);",
-        ),
-        ("fs.existsSync(f);", ""),
+    // Whoever asked before: nobody can have a file by this name.
+    for body in [
+        "const d=fs.mkdtempSync('out/a/t-');const f=d+'/f';fs.existsSync(f);fs.writeFileSync(f,'1');fs.readFileSync(f);",
+        &format!("const d=await fs.promises.mkdtemp('out/t-');{NEW}"),
     ] {
-        let body = format!(
-            "const d=fs.mkdtempSync('out/a/t-');const f=d+'/f';{before}fs.writeFileSync(f,'1');{after}fs.readFileSync(f);"
-        );
-        all_runs(&body, &[true]);
+        all_runs(body, &[true]);
     }
-    all_runs(
-        "const d=await fs.promises.mkdtemp('out/t-');execFileSync('touch',[d+'/c']);read(d+'/c','');",
-        &[true],
-    );
 }
 
 /// The next run finds the folder around it.
@@ -77,6 +67,9 @@ fn what_the_next_run_can_find_says_nothing() {
         "fs.mkdirSync('out',{recursive:true});fs.readdirSync('out');",
         "fs.mkdirSync('out',{recursive:true});fs.readdirSync('out',{recursive:true});",
         "fs.mkdirSync('out',{recursive:true});fs.statSync('out');fs.readdirSync('out');",
+        "fs.cpSync('out','copy',{recursive:true});fs.rmSync('copy',{recursive:true});",
+        // Nobody knows what another program looked at.
+        "execFileSync('ls',['out']);",
         "if(fs.existsSync('out/m'))throw Error('second');fs.writeFileSync('out/m','');",
         "const n='out/n'+process.pid+Date.now();fs.mkdirSync(n);fs.writeFileSync(n+'/f','1');read(n+'/f','1');",
     ] {
