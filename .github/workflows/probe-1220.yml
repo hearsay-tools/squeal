@@ -1,0 +1,28 @@
+name: Probe what an edit costs with a full record
+on: { push: { branches: ["probe/full-steps-1397"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  steps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: git apply trace3.patch; cd rust && rustup toolchain install && cargo build --locked -q --release -p squeal-cli
+      - run: |
+          set +e; W=$GITHUB_WORKSPACE; cp plant11.py $RUNNER_TEMP/; cd $RUNNER_TEMP; export TMPDIR=$RUNNER_TEMP RH=$W/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"; S=$W/rust/target/release/squeal
+          export ONE=1; V=full timeout 300 python3 plant11.py $S "full one" 1; V=x timeout 300 python3 plant11.py $S "empty one" 0; V=folders timeout 300 python3 plant11.py $S "folders one" 1; V=full WT=1 timeout 300 python3 plant11.py $S "full alone" 1; true
+  stable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: |
+          set +e; W=$GITHUB_WORKSPACE; cp plant11.py $RUNNER_TEMP/; cd $RUNNER_TEMP; export TMPDIR=$RUNNER_TEMP RH=; lscpu | grep "Model name"
+          mkdir s; git -C $W archive squeal--v0.1.812 plugins/claude-code | tar -x -C s; printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > squeal-stable; chmod +x squeal-stable
+          export ONE=1; V=full timeout 1200 python3 plant11.py $RUNNER_TEMP/squeal-stable "stable full" 1;  V=x timeout 300 python3 plant11.py $RUNNER_TEMP/squeal-stable "stable empty" 0; true
