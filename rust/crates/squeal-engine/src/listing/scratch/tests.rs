@@ -142,6 +142,23 @@ fn a_name_two_runs_claim_is_no_runs_own() {
     assert_eq!(t.own(&launch, &[a]), ["a mine", "a tmp/x"]);
 }
 
+/// The folded names are kept from the first question to the second. What another
+/// run said in between still counts.
+#[test]
+fn a_name_that_another_run_claims_between_the_two_questions_is_not_own() {
+    let mut t = Tree::new("between", "tmp/\n", &["a", "b"]);
+    let mut launch = t.launch();
+    let a = [row("a", &["tmp/x"], &["tmp"], &["new", "mine"])];
+    launch.watched(&t.ledger, &a, &mut t.watch);
+    assert_eq!(t.own(&launch, &a), ["a mine", "a new", "a tmp/x"]);
+    let other = t.scratch(&t.launch(), &[row("b", &[], &[], &["new"])]);
+    launch.share(&other);
+    assert_eq!(t.own(&launch, &a), ["a mine", "a tmp/x"]);
+    // The same without the names that were kept.
+    launch.judged();
+    assert_eq!(t.own(&launch, &a), ["a mine", "a tmp/x"]);
+}
+
 #[test]
 fn only_a_complete_view_of_the_launch_proves_absence() {
     let mut t = Tree::new(
