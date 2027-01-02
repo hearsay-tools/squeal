@@ -44,10 +44,11 @@ def soak():
  a=Scene('head',32);pid=a.daemon();print('no sessions',pid,stats(pid));ws=[]
  for r in a.roots:
   for i in range(3):
-   s='session'+str(i);a.open(r,s);a.hook(r,s,'stop');ws.append((r,s,a.hook(r,s,'waiter','Stop')))
+   s='session'+r.name+'x'+str(i);a.open(r,s);a.hook(r,s,'stop');ws.append((r,s,a.hook(r,s,'waiter','Stop')))
  time.sleep(8);t=now()
  for at in [0,60,300,600,900,1200]:
-  time.sleep(max(0,t+at-now()));alive=[p for _,_,p in ws if p.poll() is None]; print('SOAK',at,len(alive),collections.Counter(Path(f'/proc/{p.pid}/wchan').read_text() for p in alive),stats(pid));assert len(alive)==96
+  time.sleep(max(0,t+at-now()));alive=[p for _,_,p in ws if p.poll() is None]; print('SOAK',at,len(alive),collections.Counter(Path(f'/proc/{p.pid}/wchan').read_text() for p in alive),stats(pid))
+  if len(alive)!=96:print([(p.returncode,p.stdout.read()[:100],p.stderr.read()[:200]) for _,_,p in ws if p.returncode!=None][:4]);raise Exception('not alive')
  for r,s,p in ws:
   a.hook(r,s,'user-prompt-submit'); assert p.wait(4)==0 and not p.stderr.read()
  print('released',stats(pid));a.stop()
