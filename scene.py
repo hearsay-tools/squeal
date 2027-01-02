@@ -129,3 +129,46 @@ if __name__=='__main__':
  m=sys.argv[1]
  if m=='mixed':mixed()
  if m.startswith('pair'):pair(int(m.split('-')[1]),m.split('-')[2:])
+
+def frame(s):
+ def get(n):
+  b=b''
+  while len(b)<n:
+   part=s.recv(n-len(b))
+   if not part:raise EOFError
+   b+=part
+  return b
+ head=get(4);return head+get(int.from_bytes(head,'big'))
+class Relay:
+ def __init__(self,a,kind):
+  self.real=next((a.d/'squeal').glob('*.sock'));self.folder=a.d/kind;self.folder.mkdir(mode=0o700);(self.folder/'squeal').mkdir(mode=0o700);p=self.folder/'squeal'/self.real.name
+  self.server=socket.socket(socket.AF_UNIX);self.server.bind(str(p));p.chmod(0o600);self.server.listen(20);self.kind=kind;self.calls=[];self.polls=[];self.acts=[];self.started=threading.Event();self.done=threading.Event()
+  threading.Thread(target=self.accept,daemon=True).start()
+ def accept(self):
+  while not self.done.is_set():
+   try:c,_=self.server.accept()
+   except OSError:return
+   self.calls.append(now());threading.Thread(target=self.forward,args=(c,),daemon=True).start()
+ def forward(self,c):
+  try:
+   with c,socket.socket(socket.AF_UNIX) as u:
+    u.connect(str(self.real));c.sendall(frame(u));req=frame(c);body=req[5:];poll=b'"poll"' in body;self.acts.append((req[4],poll))
+    if poll:
+     self.polls.append(now());self.started.set()
+     if self.kind=='busy':
+      b=json.dumps([1,json.loads(body)[3],False,0],separators=(',',':')).encode();c.sendall(len(b).to_bytes(4,'big')+b);return
+     if self.kind=='eof':return
+     if self.kind=='hang':self.done.wait(10);return
+    u.sendall(req);c.sendall(frame(u))
+    if poll and self.kind=='linger':self.done.wait(85)
+  except (OSError, EOFError):pass
+
+def relay():
+ a=Scene('head',1);r=a.roots[0];time.sleep(1)
+ for kind in ['close','busy','eof','hang','linger']:
+  s='t'+kind;a.open(r,s);a.hook(r,s,'stop');q=Relay(a,kind);pid=a.daemon();start=now();child=a.hook(r,s,'waiter','Stop',more=dict(XDG_RUNTIME_DIR=str(q.folder)),ms=80000)
+  reached=q.started.wait(4);print('RELAY',kind,'started',reached,'acts',q.acts[:12]);assert reached
+  time.sleep(4 if kind!='linger' else 62);print('RELAY',kind,'elapsed',round(now()-start,2),'call-count',len(q.calls),'poll times',[round(t-start,3) for t in q.polls[:40]],'daemon',stats(pid),'waiter',child.poll());assert len(q.polls)<20
+  a.hook(r,s,'user-prompt-submit');q.done.set();q.server.close();print('RELAY',kind,'exit',child.wait(8),child.stdout.read()[:80],child.stderr.read()[:160]);assert child.returncode==0
+ a.stop()
+if __name__=='__main__' and sys.argv[1]=='relay':relay()
