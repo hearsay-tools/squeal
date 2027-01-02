@@ -721,8 +721,7 @@ impl WorktreeEngine {
             self.changed.extend(changes());
             self.first.note_edit(changes());
             for path in changes() {
-                self.affected.extend(self.first.reads(path));
-                self.first.note_runs(&self.scheduler, path);
+                self.first.note_readers(&self.scheduler, path);
             }
             let first = self.ledger.head().is_none();
             self.earlier.note(first, changes());
