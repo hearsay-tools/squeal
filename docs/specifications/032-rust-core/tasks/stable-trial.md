@@ -68,7 +68,7 @@ still pass their check; and no function of `install.sh` has the name of another.
 
 | Run | Tree | Result |
 |---|---|---|
-| 53279174507 | `abca645d67` | fmt, clippy, lint, typecheck and bundles passed. `update::`: 126 of 126. Install, harness and bench tests: 2,869 passed, 34 skipped, 2 failed. |
+| 53279174507 | `abca645d67` | fmt, clippy, lint, typecheck and bundles passed. `update::`: 126 of 126. Install, harness and bench tests: 2,869 passed, 34 skipped, 2 failed. `install-sh-rust.test.ts`: 136 passed, 1 skipped, 22 minutes. |
 | 53279533012 | the same with the stamp 0.2.0 | lint, typecheck, build, clippy and 53 release tests passed. The installer jobs stopped at the stamp, see finding 5. |
 | 53280834059 | the same, base of the stamp fixed | pending |
 
