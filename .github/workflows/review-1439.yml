@@ -1,7 +1,7 @@
 name: Review 1439 relay
 on:
   push:
-    branches: [probe/review-1439-relay]
+    branches: [probe/review-1439-ack]
 permissions:
   contents: read
 env:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [0ea2f8a78161b7e0a99623c20820aba7a1e2ddde, 792d97724e667801eadde74078552bab01eb7c9b]
+        sha: [792d97724e667801eadde74078552bab01eb7c9b]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -48,7 +48,7 @@ jobs:
               use super::relay::{Relay, Instead, REFRESH};
               use std::thread::{sleep,spawn};
               use squeal_daemon::socket::Refusal;
-              for scene in ["no-note","readme","pathless","hang","gone","busy","ordinary","multi","delay-ack"] {
+              for scene in ["immediate","delay-ack","delay-ack","immediate","immediate","delay-ack"] {
                   let repo = Repo::new();
                   if scene=="multi" {
                       fs::copy(repo.root.join("x.test.mjs"),repo.root.join("y.test.mjs")).unwrap();
@@ -74,7 +74,7 @@ jobs:
                       None
                   });
                   let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
-                  let limit=if matches!(scene,"multi"|"ordinary"){5500}else{3300};
+                  let limit=if matches!(scene,"multi"|"ordinary"){5500}else{5200};
                   cmd.env("XDG_RUNTIME_DIR",relay.runtime()).args(["status","--json",&format!("--wait={limit}")]);
                   match scene {
                       "pathless"=>(), "readme"=>{ cmd.args(["notes.md","README.md"]); }, "multi"=>{cmd.args(["y.test.mjs","x.test.mjs"]);}, _=>{cmd.arg("x.test.mjs");}
@@ -90,9 +90,12 @@ jobs:
                   let calls=relay.calls();
                   let wakes=calls.iter().filter(|c|c.tag==15 && c.body.contains("\"wake\"")).count();
                   let refreshes=calls.iter().filter(|c|c.tag==REFRESH).count();
+                  for c in &calls {if c.tag==REFRESH || c.body.contains("\"wake\"") {println!("TIMELINE {scene} tag={} start={}ms ack={:?} written={} success={}",c.tag,c.at.as_millis(),c.took.map(|d|(d+c.at).as_millis()),c.written,c.success());}}
                   let tags=calls.iter().map(|c|format!("{}@{}+{}",c.tag,c.at.as_millis(),c.took.map(|t|t.as_millis().to_string()).unwrap_or_default())).collect::<Vec<_>>().join(",");
                   println!("SCENE {scene}: exit={:?} wall={ms}ms limit={limit} ssh={} wake={wakes} refresh={refreshes} calls={} result={} outcome={} files={} err={} tags={tags}",out.status.code(),asked(&r),calls.len(),value["wait"]["result"],value["wait"]["outcome"],value["selection"]["testFiles"].as_array().map_or(0,|f|f.len()),String::from_utf8_lossy(&out.stderr).trim());
                   if let Some(error)=relay.failure(){println!("RELAY {scene}: {error}");}
+                  let follow=r.status(&["--wait=5000", "x.test.mjs"],0);
+                  println!("FOLLOW {scene} {}",follow["selection"]["result"]);
                   drop(relay);
               }
           }
@@ -101,7 +104,7 @@ jobs:
           from pathlib import Path
           f=Path('tests/status_wait/relay/transport.rs')
           a='    log.around(index, true);'
-          b='    if {let calls=log.calls.lock().unwrap();let c=&calls[index];c.tag==15 && c.body.contains("\\"wake\\"") && c.body.split(\'"\').any(|p|p.ends_with("/repo") && std::path::Path::new(p).join("../hold-ack-review").exists())} {\n              eprintln!("HOLD wake response 2600ms");std::thread::sleep(std::time::Duration::from_millis(2600));\n          }\n'
+          b='    if {let calls=log.calls.lock().unwrap();let c=&calls[index];c.tag==15 && c.body.contains("\\"wake\\"") && c.body.split(\'"\').any(|p|p.ends_with("/repo") && std::path::Path::new(p).join("../hold-ack-review").exists())} {\n              eprintln!("HOLD wake response 5000ms");std::thread::sleep(std::time::Duration::from_millis(5000));\n          }\n'
           f.write_text(f.read_text().replace(a,b+a))
           PY
           git diff --stat
