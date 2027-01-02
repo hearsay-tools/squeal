@@ -141,6 +141,7 @@ pub fn run(kind: &str, i: &Fields, collation: &Recorded) -> Decoded<Value> {
         )),
         "notCurrentText" => s(not_current_text(
             &i.req("header", NotCurrentHeader::decode)?,
+            &"squeal".into(),
         )),
         "fullSuiteText" => s(full_suite_text(
             &i.req("header", FullSuiteHeader::decode)?,

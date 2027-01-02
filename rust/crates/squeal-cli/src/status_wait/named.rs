@@ -57,8 +57,8 @@ fn confirms(sel: &Selection) -> String {
     match sel.files.iter().filter(confirms).count() {
         0 => String::new(),
         k => format!(
-            "; not confirmed yet: {}",
-            squeal_status::text::unconfirmed_text(k as f64)
+            "; not confirmed yet: the results of {}, as Squeal still reads what they import in this worktree",
+            plural(k as f64, "test file")
         ),
     }
 }
@@ -376,12 +376,12 @@ pub(super) fn named(
     line += &if !sel.unseen.is_empty() {
         format!(". Selected files on record at revision {rev}: {result}")
     } else if unlisted || yes(&a.status["testFilesListed"]) {
-        worktree(&a.status)
+        worktree(&a.status, &cmd.into())
     } else {
         // The decision took an empty list for a list, so its line does too.
         let mut listed = a.status.clone();
         insert(&mut listed, "testFilesListed", true);
-        worktree(&listed)
+        worktree(&listed, &cmd.into())
     };
     if matches!(
         reason,

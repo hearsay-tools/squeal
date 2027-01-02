@@ -175,9 +175,12 @@ daemon that listens.
   lists are confirmed. With readers it waits for theirs only, and the answer is
   `complete: false` while others are open: one of those can read it as well.
   A wait without a name does not hold: confirming is no edit, and it would
-  last as long as the runner needs for the whole project. It says
-  `unconfirmedImports` in its JSON, in its text and in its last line, as the
-  plain status does, and neither says then that all files are current.
+  last as long as the runner needs for the whole project. So its answer is no
+  pass while lists are open: right after `known failures 0` it says how many
+  files are not confirmed, that a failure may still come, and which command
+  waits for one file. Its JSON has `wait.complete: false` and
+  `unconfirmedImports`. Plain status and the hooks use the same words
+  (`unconfirmed_text` in squeal-text), and none of them says "current" then.
   Before its first listing since the start the daemon knows of no file at all
   (`total` is 0). Then that is the number of all current results.
   A list that never comes ends at the limit, without a verdict and with exit 3.
