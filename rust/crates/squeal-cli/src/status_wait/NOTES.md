@@ -252,6 +252,11 @@ daemon that listens.
   ordinary looks between them buy no other. A new failure's second run is
   told soon too. A daemon that says ready while no look can prove anything,
   as while a failed runner starts again, costs no more than that.
+- The dormant wake (032-1439): the daemon can note that its remote sleeps
+  after the wait has looked for that, also after the short first probe. The
+  next refresh has the whole wait, and the daemon lists nothing until it is
+  woken. So `Live::waking` reads the stored note beside that one call and
+  wakes the remote once. Not by more refreshes: each starts the listing over.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
