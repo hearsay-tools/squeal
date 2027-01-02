@@ -1,0 +1,145 @@
+name: Review 1395 scene
+on:
+  push:
+    branches: [probe/review-1395-d311-scene]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  SHA: c539dc3470512faeccb98d5293595f652f9e0852
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      matrix:
+        primary: [dev]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c539dc3470512faeccb98d5293595f652f9e0852
+          fetch-depth: 5
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$SHA"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short; git diff --exit-code --stat
+          primary=$(command -v node); peer=$FLOOR
+          if [ '${{ matrix.primary }}' = floor ]; then peer=$primary; primary=$FLOOR; fi
+          echo "SQUEAL_NODE=$primary" >> "$GITHUB_ENV"
+          echo "SQUEAL_PEER_NODE=$peer" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust; rustup toolchain install
+      - name: Alternate same host
+        shell: bash
+        run: |
+          cat > "$TMPDIR/append" <<'RS'
+          #[test]
+          fn review_scene() {
+              let label = std::env::var("SIDE").unwrap();
+              let mut seed = std::env::var("SEED").unwrap().parse::<u64>().unwrap();
+              let mut next = || {seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1); seed>>32};
+              let r = Arc::new(Repo::new());
+              for i in 0..20 {
+                  fs::write(r.root.join(format!("t{i}.test.mjs")),PASS.replace("./m.mjs",&format!("./m{i}.mjs"))).unwrap();
+                  fs::write(r.root.join(format!("m{i}.mjs")),"export const n=1;\n").unwrap();
+              }
+              r.run(&["warmup"],0);
+              r.status(&["--wait=30000","."],0);
+              let start=Instant::now();
+              let mut clients=vec![];
+              for i in 0..20 {
+                  let file=format!("t{i}.test.mjs");
+                  let here=r.clone();
+                  let did=Arc::new(AtomicU64::new(0));
+                  let made=did.clone();
+                  let delay=next()%121;
+                  let once=AtomicBool::new(true);
+                  let relay=Relay::crowded(&r,move |step| {
+                      if step==Step::Asked && once.swap(false,Ordering::SeqCst) {
+                          sleep(Duration::from_millis(delay));
+                          let m=here.root.join(format!("m{i}.mjs"));
+                          let t=here.root.join(format!("t{i}.test.mjs"));
+                          match i%4 {
+                              0=>fs::write(&m,"export const n=2;\n").unwrap(),
+                              1=>fs::write(&t,"import test from 'node:test';test('red',()=>{throw Error('red')});\n").unwrap(),
+                              2=>{ fs::write(&m,"export const n=2;\n").unwrap(); sleep(Duration::from_millis(6));fs::write(&m,"export const n=1;\n").unwrap(); },
+                              _=>fs::write(here.root.join(format!("other{i}.mjs")),"export default 3;\n").unwrap(),
+                          }
+                          made.store(start.elapsed().as_micros() as u64,Ordering::SeqCst);
+                      }
+                      start.elapsed()<Duration::from_secs(8)
+                  });
+                  clients.push((i,spawn_via(&r,&relay,&["--wait=18000",&file]).0,relay,did));
+              }
+              let (mut wrong,mut missing,mut edits,mut stale)=(0,0,0,0);
+              for (i,child,relay,did) in clients {
+                  let told=ended(child,&relay);
+                  let at=did.load(Ordering::SeqCst);
+                  if at>0 { edits+=1; }
+                  let m=fs::read_to_string(r.root.join(format!("m{i}.mjs"))).unwrap();
+                  let t=fs::read_to_string(r.root.join(format!("t{i}.test.mjs"))).unwrap();
+                  let red=m.contains("n=2;") || t.contains("throw Error('red')");
+                  let truth=if red {"fail"} else {"pass"};
+                  let s=told.selection();let f=&s["testFiles"][0];
+                  if told.code==Some(3) && s["result"]=="none" {missing+=1;}
+                  else if told.code!=Some(i32::from(red)) || s["result"]!=truth || f["state"]!="current" || f["verdict"]!=truth || s!=&told.v["wait"] {wrong+=1;}
+                  if f["state"]=="current" && f["verdict"]!=truth {stale+=1;}
+                  eprintln!("ROW {label} {i} edit_us={at} truth={truth} result={} exit={:?} state={} verdict={} reason={} waited={} own={} relay={:?}",s["result"],told.code,f["state"],f["verdict"],s["reason"],s["waitedMs"],told.own().len(),relay.failure());
+              }
+              eprintln!("COUNT {label} total=20 edits={edits} wrong={wrong} missing={missing} stale={stale}");
+          }
+          #[test]
+          fn review_short() {
+              let r=with(PASS);
+              let first=AtomicBool::new(true);
+              let relay=Relay::crowded(&r,move |step| {
+                  if step==Step::Asked {sleep(Duration::from_millis(1250));}
+                  if step==Step::Proof {if first.swap(false,Ordering::SeqCst) {return true;} sleep(Duration::from_millis(1350));}
+                  false
+              });
+              let (child,_)=spawn_via(&r,&relay,&["--wait=2200",FILE]);
+              let t=ended(child,&relay);
+              eprintln!("SHORT {:?} {} {} {}",t.code,t.selection()["result"],t.selection()["reason"],relay.timeline());
+          }
+          RS
+          for SIDE in base head; do
+            if [ "$SIDE" = base ]; then git switch --detach 55c0a145b1344fb512367abf22a45374c970de88; else git switch --detach "$SHA"; fi
+            git rev-parse HEAD
+            cd rust
+            dir=crates/squeal-cli/tests/status_wait
+            cat "$TMPDIR/append" >> "$dir/named_proof/mod.rs"
+            sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' "$dir/mod.rs" "$dir/relay.rs"
+            cargo test --locked -p squeal-cli --test cli --no-run --message-format=json > "$TMPDIR/compiled"
+            prog=$(jq -r 'select(.target.name=="cli" and .executable!=null)|.executable' "$TMPDIR/compiled" | tail -1)
+            cp "$prog" "$TMPDIR/test-$SIDE"
+            cp target/debug/squeal "$TMPDIR/bin-$SIDE"
+            git restore "$dir/named_proof/mod.rs" "$dir/mod.rs" "$dir/relay.rs"
+            cd ..
+          done
+          cd rust/crates/squeal-cli
+          for SEED in 8733 4213 20270102; do
+            for SIDE in base head; do
+              export SEED SIDE
+              echo "CASE $SIDE $SEED"
+              cp "$TMPDIR/bin-$SIDE" ../../target/debug/squeal
+              "$TMPDIR/test-$SIDE" status_wait::named_proof::review_scene --nocapture --exact
+              if [ "$SEED" = 8733 ]; then "$TMPDIR/test-$SIDE" status_wait::named_proof::review_short --nocapture --exact; fi
+            done
+          done
