@@ -33,18 +33,18 @@ jobs:
           set +e -u
           export SQUEAL_NODE=$(command -v node); (cd rust && rustup toolchain install)
           mkdir "$RUNNER_TEMP/out"
-          for arm in head line; do
-            git checkout -q HEAD -- rust/crates/squeal-engine/src
-            if [ $arm = line ]; then git rm -rq --cached rust/crates/squeal-engine/src; rm -r rust/crates/squeal-engine/src; git checkout -q "$LINE" -- rust/crates/squeal-engine/src; fi
-            python3 say.py
-            (cd rust && cargo test --locked -q -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built") || exit 1
-            program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
-            cp "$program" "$RUNNER_TEMP/$arm"
-            for v in none made there root; do
-              (cd rust/crates/squeal-daemon && V=$v HUNT_FIRST=1 HUNT_SEED=1 HUNT_ONLY=writes HUNT_STEPS=4 timeout 300 "$RUNNER_TEMP/$arm" hunt::random_steps --exact --ignored --nocapture) > "$RUNNER_TEMP/out/$arm-$v.txt" 2>&1 || echo "exit $?"
-              echo "== $arm $v: $(grep -aoE 'no start.*|HUNT CLEAN.*|HUNT FOUND.{0,120}' "$RUNNER_TEMP/out/$arm-$v.txt" | head -1)"
-              grep -a 'SAY' "$RUNNER_TEMP/out/$arm-$v.txt" | grep -a 'w.test\|folders' | cut -c1-900 | head -12 || true
-            done
+          for arm in fixed before; do
+            [ $arm = before ] && git checkout -q 2f26a15daadaa14fa4fcb829a538b5c9e1792133 -- rust/crates/squeal-engine/src/assembly/early.rs
+            (cd rust && cargo test --locked -q -p squeal-engine --test assembly -- outputs:: --ignored --test-threads=1) > "$RUNNER_TEMP/out/$arm-engine.txt" 2>&1
+            echo "== $arm engine: $?"; tail -25 "$RUNNER_TEMP/out/$arm-engine.txt"
+            if [ $arm = fixed ]; then
+              (cd rust && cargo test --locked -q -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built") || exit 1
+              program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+              for seed in 1 2; do
+                (cd rust/crates/squeal-daemon && HUNT_FIRST=1 HUNT_SEED=$seed HUNT_ONLY=writes HUNT_STEPS=12 timeout 500 "$program" hunt::random_steps --exact --ignored --nocapture) > "$RUNNER_TEMP/out/$arm-$seed.txt" 2>&1
+                echo "== $arm hunt $seed: $?"; grep -a 'HUNT' "$RUNNER_TEMP/out/$arm-$seed.txt" | tail -12 | cut -c1-900
+              done
+            fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
