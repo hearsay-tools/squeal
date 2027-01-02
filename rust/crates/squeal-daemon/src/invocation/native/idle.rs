@@ -30,16 +30,8 @@ impl Client {
         else {
             return Err(Error::Invalid);
         };
-        Exchange {
-            client: self,
-            op,
-            original: hook,
-            route,
-            reply,
-            private,
-            line: None,
-        }
-        .received(cancelled)
-        .map(Break)
+        self.opened(op, hook, route, reply, private)
+            .received(cancelled)
+            .map(Break)
     }
 }

@@ -132,3 +132,54 @@ fn a_line_that_closes_at_once_is_no_reason_to_ask_sooner() {
     drop(w);
     done();
 }
+
+/// Nobody needs it. Its last question is at the end of its own time, and that one
+/// writes down that the session was there.
+fn ends_in_time(ms: u64, in_turn: bool, restarted: bool) {
+    let (repo, _, _) = session();
+    if in_turn {
+        claude(&repo, "user-prompt-submit", "UserPromptSubmit", object! {});
+    } else {
+        end_turn(&repo);
+    }
+    let seen = || -> i64 {
+        let sql = "SELECT last_seen_at FROM consumers WHERE worktree_id=?1 AND session_id='s366'";
+        let of = [worktree(&repo)];
+        db(&repo).query_row(sql, of, |row| row.get(0)).unwrap()
+    };
+    let (before, began) = (seen(), Instant::now());
+    let waiter = Waiter::start(&repo, "Stop", &ms.to_string());
+    let waiter = if restarted {
+        let waiter = waiter.settled(&repo, "Stop");
+        stop(&repo, &[]);
+        start(&repo);
+        waiter
+    } else {
+        waiter
+    };
+    quiet(waiter.output());
+    let (took, at) = (began.elapsed().as_millis() as u64, seen() - before);
+    assert!((ms..ms + 1_900).contains(&took), "{took} ms for {ms}");
+    assert!(at >= ms as i64, "last seen {at} ms after the turn");
+}
+
+#[test]
+fn an_idle_waiter_ends_at_its_own_time() {
+    thread::scope(|s| {
+        s.spawn(|| ends_in_time(1_800, false, false));
+        s.spawn(|| ends_in_time(12_000, false, false));
+    });
+}
+
+#[test]
+fn a_waiter_in_a_turn_ends_at_its_own_time() {
+    thread::scope(|s| {
+        s.spawn(|| ends_in_time(1_800, true, false));
+        s.spawn(|| ends_in_time(12_000, true, false));
+    });
+}
+
+#[test]
+fn a_waiter_of_a_new_daemon_keeps_its_own_time() {
+    ends_in_time(12_000, false, true);
+}
