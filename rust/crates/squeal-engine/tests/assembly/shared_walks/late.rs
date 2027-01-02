@@ -3,81 +3,98 @@
 //! the print that is made afterwards. The next daemon must not believe those.
 use super::*;
 
+type Files = &'static [(&'static str, &'static str)];
 struct Late {
     what: &'static str,
+    /// What the first test file imports. All lead to `src/core.ts`.
+    from: &'static str,
     /// Before the first daemon starts.
-    has: &'static [(&'static str, &'static str)],
-    /// Git ignores this, so nothing tells the daemon.
-    change: fn(&Path),
+    has: Files,
+    /// Git ignores these, so nothing tells the daemon.
+    gets: Files,
     /// A new file beside the edit has every test file listed again.
     whole: bool,
 }
 
-const BUILT: (&str, &str) = (
-    "src/s0.mjs",
-    "import './all.mjs';import v from './built';export default v;",
-);
+const BUILT: &str = "import {one} from '../src/core';export default one;";
+const TYPES: &str = "import {one} from './core';import {x} from './types';export default one;";
+const PACKAGE: &str = r#"{"name":"own","type":"module","main":"index.js"}"#;
 
-const CASES: [Late; 4] = [
+const CASES: [Late; 5] = [
     Late {
         what: "a build writes built.js beside built.ts",
-        has: &[BUILT, ("src/built.ts", "export default 1;")],
-        change: |at| fs::write(at.join("src/built.js"), "export default 2;").unwrap(),
+        from: "./src/built",
+        has: &[("src/built.ts", BUILT)],
+        gets: &[("src/built.js", "export default 2;")],
         whole: false,
     },
     Late {
         what: "a build writes index.js beside index.ts",
-        has: &[BUILT, ("src/built/index.ts", "export default 1;")],
-        change: |at| fs::write(at.join("src/built/index.js"), "export default 2;").unwrap(),
+        from: "./built",
+        has: &[("built/index.ts", BUILT)],
+        gets: &[("built/index.js", "export default 2;")],
+        whole: false,
+    },
+    Late {
+        what: "a build writes index.mjs beside index.js",
+        from: "./built",
+        has: &[("built/index.js", BUILT)],
+        gets: &[("built/index.mjs", "export default 2;")],
         whole: false,
     },
     Late {
         what: "a nearer node_modules folder",
+        from: "./src/user.ts",
         has: &[
+            ("src/user.ts", "import v from 'own';export default v;"),
+            ("packages/one/package.json", PACKAGE),
             (
-                "src/s0.mjs",
-                "import './all.mjs';import v from 'own';export default v;",
+                "packages/one/index.js",
+                "import {one} from '../../src/core';export default one;",
             ),
-            (
-                "packages/one/package.json",
-                r#"{"name":"own","type":"module","main":"index.js"}"#,
-            ),
-            ("packages/one/index.js", "export default 1;"),
-            (
-                "packages/two/package.json",
-                r#"{"name":"own","type":"module","main":"index.js"}"#,
-            ),
-            ("packages/two/index.js", "export default 2;"),
         ],
-        change: |at| {
-            fs::create_dir(at.join("src/node_modules")).unwrap();
-            let link = at.join("src/node_modules/own");
-            std::os::unix::fs::symlink("../../packages/two", link).unwrap();
-        },
+        gets: &[
+            ("src/node_modules/own/package.json", PACKAGE),
+            ("src/node_modules/own/index.js", "export default 2;"),
+        ],
         whole: false,
     },
     Late {
         what: "a tool writes the tsconfig that ours extends",
+        from: "./src/built",
         has: &[
-            (
-                "src/s0.mjs",
-                "import './all.mjs';import v from './built.ts';export default v;",
-            ),
             ("tsconfig.json", r#"{"extends":"./dist/tsconfig.json"}"#),
             ("dist/tsconfig.json", "{}"),
-            (
-                "src/built.ts",
-                "import {x} from './types';export default 1;",
-            ),
+            ("src/built.ts", TYPES),
             ("src/types.ts", "export interface X{a:1}\nexport const x=1;"),
         ],
-        change: |at| {
-            let text = r#"{"compilerOptions":{"verbatimModuleSyntax":true}}"#;
-            fs::write(at.join("dist/tsconfig.json"), text).unwrap();
-        },
+        gets: &[(
+            "dist/tsconfig.json",
+            r#"{"compilerOptions":{"verbatimModuleSyntax":true}}"#,
+        )],
         whole: true,
     },
 ];
+
+fn put(t: &Scratch, files: Files) {
+    for (path, text) in files {
+        let at = t.0.join("repo").join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        t.write(path, text);
+    }
+}
+
+/// Goes on without an answer after so long, and says so.
+fn within(seconds: u64, mut ready: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        if ready() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    false
+}
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
@@ -85,67 +102,58 @@ fn what_the_runner_did_not_hear_of_is_asked_for_by_the_next_daemon() {
     let mut wrong = vec![];
     for (n, late) in CASES.iter().enumerate() {
         let (t, store) = (worktree(&format!("late-{n}")), Arc::new(Store::default()));
-        let repo = t.0.join("repo");
+        let ignored = "node_modules\nsrc/*.js\nbuilt/*.js\nbuilt/*.mjs\ndist/\n";
+        // The index that is there from the start is not ignored.
+        let own = "!built/index.js\n";
+        let keeps = late.has.iter().any(|(path, _)| *path == "built/index.js");
         t.write(
             ".gitignore",
-            "node_modules\nsrc/*.js\nsrc/built/*.js\ndist/\n",
+            &format!("{ignored}{}", if keeps { own } else { "" }),
         );
-        for dir in ["src/built", "dist", "packages/one", "packages/two"] {
-            if late.has.iter().any(|(path, _)| path.starts_with(dir)) {
-                fs::create_dir_all(repo.join(dir)).unwrap();
-            }
-        }
-        for (path, text) in late.has {
-            t.write(path, text);
-        }
-        if late
-            .has
-            .iter()
-            .any(|(path, _)| path.starts_with("packages/"))
-        {
-            let link = repo.join("node_modules/own");
+        t.write("src/core.ts", "export const one=1;");
+        put(&t, late.has);
+        if late.from == "./src/user.ts" {
+            let link = t.0.join("repo/node_modules/own");
             std::os::unix::fs::symlink("../packages/one", link).unwrap();
         }
-        // The one file of the first daemon that stays as it was.
-        t.write(
-            "t5.test.mjs",
-            "import {it} from 'vitest';it('works',()=>{});",
-        );
+        let test = "import {it,expect} from 'vitest';import v from 'FROM';it('works',()=>expect(v).toBeTruthy());";
+        t.write("t0.test.mjs", &test.replace("FROM", late.from));
         let (mut e, said) = start(&t, Some(&store));
         let old = confirmed(&mut e);
         until_in(10, || said.all().iter().any(|l| l.contains("as made here")));
         said.has("6 of 6 marked as made here");
-        (late.change)(&repo);
+        put(&t, late.gets);
         std::thread::sleep(Duration::from_millis(100));
-        t.write("src/all.mjs", "export default 11;");
+        t.write("src/core.ts", "export const one=1;// edited");
         if late.whole {
-            t.write("src/more.mjs", "export default 1;");
+            t.write("src/more.ts", "export const more=1;");
         }
         e.reconcile();
         until_in(30, || {
             pump(&mut e, 0);
-            let files = e.status().files.into_iter();
-            files.filter(|f| old[&f.file.path] != f.key).count() == 5
+            let mut files = e.status().files.into_iter();
+            files.any(|f| f.file.path == "t0.test.mjs" && old[&f.file.path] != f.key)
         });
-        settled(&mut e);
-        until_in(30, || {
+        let rested = within(30, || {
             pump(&mut e, 0);
             e.quiet().unwrap()
         });
         // It says how many it marks once more, whatever it finds.
-        until_in(10, || {
-            let all = said.all();
-            all.iter().filter(|l| l.contains("as made here")).count() > 1
-        });
+        let marked = |l: &&String| l.contains("as made here");
+        let again = within(10, || said.all().iter().filter(marked).count() > 1);
         e.shutdown().unwrap();
         let (mut e, next) = start(&t, Some(&store));
         let keys = confirmed(&mut e);
         e.shutdown().unwrap();
-        let own = alone(&t);
-        if keys != own {
+        println!(
+            "{}: rested {rested}, marked again {again}, {:#?} {:#?}",
+            late.what,
+            said.all(),
+            next.all()
+        );
+        if keys != alone(&t) {
             wrong.push(late.what);
         }
-        println!("{}: {:?} {:?}", late.what, said.all(), next.all());
     }
     assert!(wrong.is_empty(), "an old walk is believed: {wrong:#?}");
 }

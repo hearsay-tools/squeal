@@ -295,7 +295,8 @@ fn a_project_that_cannot_be_sure_of_its_plugins_has_no_marks() {
 /// belong to that print for sure. Others may have it, as they make their own.
 #[test]
 fn a_change_since_the_runner_started_gives_no_mark() {
-    let changes: [(&str, fn(&Repo), usize); 11] = [
+    type Case = (&'static str, fn(&Repo), usize);
+    let changes: [Case; 11] = [
         ("nothing", |_| {}, 1),
         ("no part of it", |r| r.write("packages/q/x.txt", ""), 1),
         ("a file beside one", |r| r.write("src/a.js", ""), 0),
