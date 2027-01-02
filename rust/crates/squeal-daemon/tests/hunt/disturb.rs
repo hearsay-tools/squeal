@@ -46,7 +46,7 @@ impl Hunt {
         let writer = thread::spawn(move || {
             let new = root.join(".hunt-busy");
             let mut count = 0;
-            while begun.elapsed() < WRITES {
+            while begun.elapsed() < WRITES || count < 12 {
                 fs::write(&new, "2").unwrap();
                 fs::rename(&new, root.join(LISTED).join("busy-a")).unwrap();
                 count += 1;
