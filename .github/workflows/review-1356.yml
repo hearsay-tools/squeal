@@ -1,0 +1,62 @@
+name: Review 1356 groups
+on:
+  push:
+    branches: [probe/review-1356-record]
+    paths: [.github/workflows/review-1356.yml]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  groups:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8dcfa71e6e694d2e03f0ddd2af68b5e11ffbb7be
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          mkdir -p "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build && git diff --exit-code --stat && git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Groups
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          rc=0
+          cargo test --locked -p squeal-engine --lib --test assembly -- first walks_again groups --include-ignored --test-threads=1 || rc=1
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --test daemon_service -- first_edit first_look --include-ignored --test-threads=1 || rc=1
+          exit $rc
+      - name: Empty reads
+        if: always()
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          set -o pipefail
+          sed -i 's/had.map(|(id, _)| \*id)/had.take(0).map(|(id, _)| *id)/' crates/squeal-engine/src/assembly/first.rs
+          git diff -- crates/squeal-engine/src/assembly/first.rs
+          if cargo test --locked -p squeal-engine --test assembly -- walks_again::steady --ignored --test-threads=1 2>&1 | tee "$TMPDIR/red"; then exit 1; fi
+          grep 'test walks_again::steady::.*FAILED' "$TMPDIR/red"
+      - run: pnpm run lint
+        if: always()
+      - run: pnpm run typecheck
+        if: always()
